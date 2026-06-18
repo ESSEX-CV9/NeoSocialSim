@@ -38,7 +38,7 @@ export interface GrammarEntry { name: string; slots: GrammarSlot[]; scope: PoolS
 export interface PoolEntry {
   id: string;
   dimensions: PoolDimensions;
-  tiers?: string[];
+  allowedModes?: string[];
   grammars: PoolGrammarRef[];
   fragments?: ComponentRegistry;
   scope: PoolScope;
@@ -138,13 +138,13 @@ export async function readPools(dataDir: string, worldId: string): Promise<Pools
         for (const [id, bodyRaw] of Object.entries(obj)) {
           const body = bodyRaw as {
             dimensions?: PoolDimensions;
-            tiers?: string[];
+            allowedModes?: string[];
             grammars?: PoolGrammarRef[];
             fragments?: Record<string, unknown[]>;
           };
           if (!body || !body.dimensions || !Array.isArray(body.grammars)) continue;
           const entry: PoolEntry = { id, dimensions: body.dimensions, grammars: body.grammars, scope, group };
-          if (Array.isArray(body.tiers)) entry.tiers = body.tiers;
+          if (Array.isArray(body.allowedModes)) entry.allowedModes = body.allowedModes;
           if (body.fragments) {
             const ov: ComponentRegistry = {};
             for (const [k, fr] of Object.entries(body.fragments)) if (Array.isArray(fr)) ov[k] = fr.map(normalizeFragment);

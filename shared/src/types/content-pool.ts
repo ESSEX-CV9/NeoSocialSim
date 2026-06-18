@@ -90,12 +90,13 @@ export interface Pool {
   dimensions: PoolDimensions;
   grammars: PoolGrammarRef[];
   /**
-   * 准用门槛：哪几类账号（tier）可从本池取内容，由作者显式列举。
+   * 准用门槛：哪几种账号**驱动模式**可从本池取内容，由作者显式列举（值取 DrivingMode）。
    * **缺省 / 空数组 = 谁都不能用**（必须勾选才生效，绝不靠规则推断池子归属）。
+   * 1.7 起由旧 `tiers`（core / ambient）切到驱动模式；确定性阶段实际只会列 pure_sim / ambient。
    * 与 poolAffinities 两层分工：本字段是粗粒度"准不准用"开关；poolAffinities 是准用池内的
-   * 偏好权重——同类两个号准用同一批池，靠各自权重表（如对家池权重 0）决定实际只发哪个。
+   * 偏好权重——同模式两个号准用同一批池，靠各自权重表（如对家池权重 0）决定实际只发哪个。
    */
-  tiers?: string[];
+  allowedModes?: string[];
   /**
    * 池级片段覆盖（混合式）：组件类型名 → 仅本池生效的候选片段。
    * 组装某槽取片段时：本池写了该组件 → 用本池的；没写 → 退回共享组件库。

@@ -1,0 +1,28 @@
+{
+  "贬低-短": {
+    "slots": [
+      {
+        "components": [
+          "作品主体"
+        ]
+      },
+      {
+        "components": [
+          "雷点"
+        ]
+      },
+      {
+        "components": [
+          "吐槽词"
+        ]
+      },
+      {
+        "components": [
+          "负面情绪"
+        ],
+        "optional": true,
+        "prob": 0.5
+      }
+    ]
+  }
+}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview';
-import type { GrammarSlot } from '@socialsim/shared';
+import { DRIVING_MODES, type GrammarSlot } from '@socialsim/shared';
 import { runPreview, setPreviewSource, type PreviewReq } from '../state/preview-bus.js';
 import { usePoolsView, reloadPools, type PoolsView, type Scope } from '../state/pools-bus.js';
 
@@ -16,7 +16,9 @@ import { usePoolsView, reloadPools, type PoolsView, type Scope } from '../state/
 
 type Tab = 'pool' | 'grammar' | 'component';
 
-const TIERS = ['core', 'ambient'];
+/** 准用门槛可勾选项 = 吃内容池的驱动模式（确定性阶段：纯模拟器 / 一次性氛围）。
+ *  半 LLM / 纯 LLM 内容由 LLM 生成、不碰池子，故池子准用门槛里不列它们。 */
+const POOL_MODE_OPTIONS = DRIVING_MODES.filter((m) => m.consumesPools);
 const NEW = ' new';
 const input = 'bg-(--chip) border border-(--border) rounded px-2 py-1 text-xs text-(--text) outline-none focus:border-(--blue)';
 const btn = 'px-2 py-1 text-xs rounded-lg bg-(--chip) border border-(--border) text-(--text) hover:bg-[#2a2e33] cursor-pointer';
@@ -173,7 +175,7 @@ function findEntryBody(view: PoolsView, layer: string, key: string): unknown {
   const p = view.pools.find((x) => x.id === key);
   if (!p) return undefined;
   const body: Record<string, unknown> = { dimensions: p.dimensions, grammars: p.grammars };
-  if (p.tiers) body.tiers = p.tiers;
+  if (p.allowedModes) body.allowedModes = p.allowedModes;
   if (p.fragments) body.fragments = p.fragments;
   return body;
 }
@@ -200,21 +202,21 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
   const existing = sel === NEW ? null : view.pools.find((p) => p.id === sel) ?? null;
   const [id, setId] = useState('');
   const [dims, setDims] = useState<[string, string][]>([]);
-  const [tiers, setTiers] = useState<string[]>([]);
+  const [allowedModes, setAllowedModes] = useState<string[]>([]);
   const [grammars, setGrammars] = useState<{ ref: string; weight: number }[]>([]);
   const [group, setGroup] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setMsg(null);
-    if (existing) { setId(existing.id); setDims(Object.entries(existing.dimensions)); setTiers(existing.tiers ?? []); setGrammars(existing.grammars.map((g) => ({ ref: g.ref, weight: g.weight ?? 1 }))); setGroup(existing.group); }
-    else { setId(''); setDims([['形态', 'standalone']]); setTiers([]); setGrammars([]); setGroup(''); }
+    if (existing) { setId(existing.id); setDims(Object.entries(existing.dimensions)); setAllowedModes(existing.allowedModes ?? []); setGrammars(existing.grammars.map((g) => ({ ref: g.ref, weight: g.weight ?? 1 }))); setGroup(existing.group); }
+    else { setId(''); setDims([['形态', 'standalone']]); setAllowedModes([]); setGrammars([]); setGroup(''); }
   }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function build() {
     const dimensions: Record<string, string> = {};
     for (const [k, v] of dims) if (k.trim()) dimensions[k.trim()] = v;
-    return { id: id.trim(), dimensions, tiers, grammars: grammars.filter((g) => g.ref.trim()).map((g) => ({ ref: g.ref.trim(), weight: g.weight })) };
+    return { id: id.trim(), dimensions, allowedModes, grammars: grammars.filter((g) => g.ref.trim()).map((g) => ({ ref: g.ref.trim(), weight: g.weight })) };
   }
   function buildReq(): PreviewReq | null { const p = build(); return p.grammars.length ? { pool: p } : null; }
   const buildReqRef = useRef(buildReq);
@@ -228,7 +230,7 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
   async function save() {
     const p = build();
     if (!p.id) { setMsg('请填池子名。'); return; }
-    const res = await api('/api/content-pools/save', { layer: 'pool', key: p.id, entry: { dimensions: p.dimensions, tiers: p.tiers, grammars: p.grammars }, scope: existing?.scope, group });
+    const res = await api('/api/content-pools/save', { layer: 'pool', key: p.id, entry: { dimensions: p.dimensions, allowedModes: p.allowedModes, grammars: p.grammars }, scope: existing?.scope, group });
     if (!res.ok) { setMsg(`保存失败：${res.status}`); return; }
     if (existing && existing.group !== group) await api('/api/content-pools/delete', { layer: 'pool', key: p.id, scope: existing.scope, group: existing.group });
     setMsg('已保存（模拟器热重载即生效）。'); await onSaved(); onSelect(p.id);
@@ -253,12 +255,12 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
         ))}
         <button className={btn} onClick={() => setDims([...dims, ['', '']])}><i className="ri-add-line" /> 加维度</button>
       </Field>
-      <Field label="准用账号类型（没勾 = 谁都不能用）">
+      <Field label="准用驱动模式（没勾 = 谁都不能用）">
         <div className="flex gap-3">
-          {TIERS.map((t) => (
-            <label key={t} className="flex items-center gap-1.5 text-xs cursor-pointer">
-              <input type="checkbox" checked={tiers.includes(t)} onChange={(e) => setTiers(e.target.checked ? [...tiers, t] : tiers.filter((x) => x !== t))} />
-              {t === 'core' ? '核心号 (core)' : '氛围号 (ambient)'}
+          {POOL_MODE_OPTIONS.map((m) => (
+            <label key={m.key} className="flex items-center gap-1.5 text-xs cursor-pointer">
+              <input type="checkbox" checked={allowedModes.includes(m.key)} onChange={(e) => setAllowedModes(e.target.checked ? [...allowedModes, m.key] : allowedModes.filter((x) => x !== m.key))} />
+              {m.label}
             </label>
           ))}
         </div>

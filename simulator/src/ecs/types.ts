@@ -2,37 +2,50 @@
  * ECS type definitions for the simulator.
  * Entity = a driven account, Components = data attached to it,
  * Systems = logic that operates on entities each tick.
+ *
+ * 数据归属（见 docs/m5-npc-model.md）：档案层（alignment / interests / factions / stances /
+ * poolAffinities / chronotype）来自世界文件夹 npc-profiles.json；性格细项与行为参数由 alignment
+ * 经 TuningService 派生（见 ecs/derive-npc.ts）；运行层情绪/关系/记忆属状态机层、暂以占位组件存。
  */
+
+import type { DrivingMode, NpcProfile, PersonaTraits } from '@socialsim/shared';
 
 export interface ProfileComponent {
   userId: string;
   handle: string;
   displayName: string;
-  tier: 'core' | 'ambient';
-  personality?: string;
-  stance?: string;
-  writingStyle?: string;
+  /** 账号默认驱动模式（账号类型）。选池准用门槛按此过滤，见 docs/m5-account-model.md。 */
+  drivingMode: DrivingMode;
+  /** 性格的根：善恶 / 秩序双轴。 */
+  alignment: { lawfulness: number; morality: number };
+  /** 由 alignment 派生（可被作者覆盖）的性格细项。 */
+  persona: PersonaTraits;
   interests: string[];
-  /** 订阅的派系（Layer 3）；选池/片段过滤用。数据由 NPC 设计器（1.7）填，缺省视为无订阅。 */
-  factions?: string[];
+  factions: string[];
+  /** 立场（争议轴 → 位置）；缺省由 factions 派生，状态机层消费。 */
+  stances: Record<string, number>;
   /** 池亲和权重表（场景名/维度值 → 权重）；选池加权用。缺省走中性默认权重。 */
   poolAffinities?: Record<string, number>;
 }
 
 export interface ScheduleComponent {
-  activeHoursStart: number;
-  activeHoursEnd: number;
+  /** 24 个 0..1 的活跃强度（按小时）；0 = 该小时离线。 */
+  activeHours: number[];
   nextActionAt: number;
-  timezone: number;
 }
 
+/** 行为参数（由性格细项经 tuning.npc.derive 派生，可被 behaviorOverrides 覆盖）。 */
 export interface BehaviorComponent {
-  postProbability: number;
-  likeProbability: number;
-  repostProbability: number;
-  replyProbability: number;
-  /** Average minutes between actions when online */
-  actionIntervalMinutes: number;
+  /** 平均每活跃日"发帖念头"次数（频率）。 */
+  postsPerActiveDay: number;
+  /** 每次念头真发出的概率（兑现率）。 */
+  postRealizeProb: number;
+  /** 撞到相关帖时各动作的基础反应倾向 0..1。 */
+  reactLike: number;
+  reactRepost: number;
+  reactReply: number;
+  /** 立场容忍（状态机层消费）。 */
+  stanceTolerance: number;
 }
 
 export interface EmotionComponent {
@@ -79,30 +92,15 @@ export interface SimulatorConfig {
   /** 世界数据根目录（基础设施配置，与具体世界无关）。决策轨迹库写在
    *  `${dataDir}/worlds/<id>/sim-trace.db`。默认 repoRoot/data，可经 SOCIALSIM_DATA_DIR 覆盖。 */
   dataDir: string;
-  /** 决策轨迹实时推送 sink（基础设施配置，与具体世界无关）：编辑器后端 ingest 地址，
-   *  落盘后尽力而为 POST 一份供时间轴实时长块。空/缺失则仅本地落盘不推流，模拟器照常运行。 */
+  /** 决策轨迹实时推送 sink（基础设施配置）：编辑器后端 ingest 地址，空/缺失则仅本地落盘。 */
   traceSinkUrl?: string | undefined;
   /** 本地控制接口端口（基础设施配置）：仅绑 127.0.0.1，供编辑器后端代理预览等控制请求。 */
   controlPort: number;
 }
 
-/** 一个被驱动账号的完整配置，来自活动世界的 npc 档案。 */
+/** 一个被驱动账号：登录态（string userId + displayName）+ 作者档案。组件由档案经 TuningService 派生。 */
 export interface DrivenAccount {
   userId: string;
-  handle: string;
   displayName: string;
-  tier: 'core' | 'ambient';
-  interests: string[];
-  factions?: string[];
-  poolAffinities?: Record<string, number>;
-  personality?: string;
-  stance?: string;
-  writingStyle?: string;
-  activeHoursStart: number;
-  activeHoursEnd: number;
-  postProbability: number;
-  likeProbability: number;
-  repostProbability: number;
-  replyProbability: number;
-  actionIntervalMinutes: number;
+  profile: NpcProfile;
 }

@@ -1,0 +1,23 @@
+{
+  "正常讨论-短": {
+    "slots": [
+      {
+        "components": [
+          "中性口头"
+        ],
+        "optional": true,
+        "prob": 0.5
+      },
+      {
+        "components": [
+          "作品主体"
+        ]
+      },
+      {
+        "components": [
+          "中性评述"
+        ]
+      }
+    ]
+  }
+}

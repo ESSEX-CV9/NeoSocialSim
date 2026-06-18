@@ -5,8 +5,8 @@
       "篇幅": "short",
       "模式": "灌水"
     },
-    "tiers": [
-      "ambient"
+    "allowedModes": [
+      "pure_sim"
     ],
     "grammars": [
       {

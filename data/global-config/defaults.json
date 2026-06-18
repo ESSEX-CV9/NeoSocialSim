@@ -8,5 +8,38 @@
     "exprVarDefault": 0.5,
     "optionalProb": 0.5,
     "defaultAffinity": 0.3
+  },
+  "alignment": {
+    "gridHalfSize": 25,
+    "derive": {
+      "combativeness": { "base": 50, "lawfulness": -0.3, "morality": -0.4 },
+      "partisanship":  { "base": 50, "absMorality": 0.2, "absLawfulness": 0.2 },
+      "chaosSeeking":  { "base": 50, "lawfulness": -0.5 },
+      "slangDensity":  { "base": 0.5, "lawfulness": -0.004 },
+      "egoSize":       { "base": 50, "absMorality": 0.1, "lawfulness": -0.1 },
+      "insecurity":    { "base": 50, "egoSize": -0.6 },
+      "socialNeed":    { "base": 50, "morality": 0.2 },
+      "attentionSpan": { "base": 50, "lawfulness": 0.3 }
+    }
+  },
+  "npc": {
+    "derive": {
+      "postsPerActiveDay": { "base": 1, "socialNeed": 0.04, "chaosSeeking": 0.04 },
+      "postRealizeProb":   { "base": 0.40, "egoSize": 0.003, "insecurity": -0.002 },
+      "reactLike":         { "base": 0.30, "socialNeed": 0.004, "combativeness": -0.001 },
+      "reactRepost":       { "base": 0.05, "partisanship": 0.002, "socialNeed": 0.001 },
+      "reactReply":        { "base": 0.05, "combativeness": 0.003, "socialNeed": 0.001 },
+      "stanceTolerance":   { "base": 0.60, "partisanship": -0.003, "combativeness": -0.001 }
+    },
+    "chronotypeCurves": {
+      "early":    [0, 0, 0, 0, 0, 0.3, 0.7, 1, 1, 0.8, 0.6, 0.5, 0.5, 0.5, 0.6, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0, 0, 0],
+      "balanced": [0, 0, 0, 0, 0, 0, 0.2, 0.5, 0.6, 0.6, 0.6, 0.6, 0.7, 0.6, 0.6, 0.6, 0.7, 0.8, 0.9, 1, 0.8, 0.5, 0.2, 0],
+      "night":    [0.3, 0.2, 0.1, 0, 0, 0, 0, 0.1, 0.2, 0.3, 0.4, 0.4, 0.5, 0.5, 0.6, 0.6, 0.7, 0.8, 0.9, 1, 1, 0.9, 0.7, 0.5]
+    },
+    "defaults": { "drivingMode": "pure_sim", "degradePolicy": "degrade", "chronotype": "balanced" }
+  },
+  "reaction": {
+    "relevanceWeights": { "interest": 1.0, "faction": 0.8, "universal": 0.7, "baseline": 0.05 },
+    "browseProbPerTick": 0.3
   }
 }

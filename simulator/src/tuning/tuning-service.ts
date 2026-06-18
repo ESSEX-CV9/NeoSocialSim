@@ -46,6 +46,28 @@ export class TuningService {
     return cur as T | undefined;
   }
 
+  /**
+   * 求值一条派生规则：`结果 = base + Σ 系数 × 输入`。键名即输入名（如 `lawfulness` / `socialNeed`）；
+   * 前缀 `abs` 的键取该输入的绝对值（如 `absMorality` 取 |morality|）。输入缺失则该项不计。
+   * 用于 alignment → 性格细项、性格细项 → 行为参数 两段派生（见 docs/m5-npc-model.md）。
+   */
+  evalDerive(rule: Record<string, number> | undefined, ctx: Record<string, number>): number {
+    if (!rule) return 0;
+    let result = typeof rule.base === 'number' ? rule.base : 0;
+    for (const [key, coef] of Object.entries(rule)) {
+      if (key === 'base' || typeof coef !== 'number') continue;
+      let varName = key;
+      let useAbs = false;
+      if (key.startsWith('abs') && key.length > 3) {
+        varName = key.charAt(3).toLowerCase() + key.slice(4);
+        useAbs = true;
+      }
+      const v = ctx[varName];
+      if (typeof v === 'number') result += coef * (useAbs ? Math.abs(v) : v);
+    }
+    return result;
+  }
+
   /** 当前已加载的世界 id（未加载为 null）。 */
   get worldId(): string | null {
     return this.loadedWorldId;

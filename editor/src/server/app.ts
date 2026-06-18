@@ -22,6 +22,30 @@ export const SOCIAL_API = (process.env.SOCIALSIM_API_URL ?? 'http://127.0.0.1:30
 export const DATA_DIR = process.env.SOCIALSIM_DATA_DIR ?? path.resolve(__dirname, '..', '..', '..', 'data');
 /** 模拟器本地控制接口地址（基础设施配置）：内容池预览代理到这里。 */
 export const SIM_CONTROL = (process.env.SOCIALSIM_CONTROL_URL ?? 'http://127.0.0.1:5177').replace(/\/$/, '');
+/** 社交站 admin key（与社交站同源，基础设施配置）：代理建号 / 写 NPC 档案等 admin 端点时携带。 */
+export const ADMIN_KEY = process.env.SOCIALSIM_ADMIN_KEY ?? 'dev-admin-key';
+
+/** 携带 admin key 调社交站 admin 端点。返回 { status, json }，社交站不可达回 502。 */
+async function adminFetch(
+  socialPath: string,
+  init: { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown },
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const res = await fetch(`${SOCIAL_API}${socialPath}`, {
+      method: init.method,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ADMIN_KEY}` },
+      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    });
+    reply.status(res.status);
+    if (res.status === 204) return null;
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  } catch {
+    reply.status(502);
+    return { error: 'social server unreachable' };
+  }
+}
 
 interface LayoutsDoc {
   saved: Array<{ name: string; layout: unknown }>;
@@ -54,6 +78,7 @@ async function registerEditorSwagger(app: FastifyInstance): Promise<void> {
         { name: 'layouts', description: '编辑器布局存档（随活动世界文件夹）' },
         { name: 'trace', description: '决策轨迹：只读 sim-trace.db + SSE 推流' },
         { name: 'pools', description: '内容池：读写世界文件夹三层池文件 + 预览（代理模拟器活引擎）' },
+        { name: 'npc', description: 'NPC 设计器：建号 + 读写 NPC 档案（代理社交站 admin，带 key）' },
         { name: 'meta', description: '健康检查' },
       ],
     },
@@ -599,6 +624,38 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
         return { error: String(err) };
       }
     },
+  );
+
+  // --- NPC 设计器：建号 + 读写 NPC 档案（代理社交站 admin，带 key；renderer 不直连社交站） ---
+
+  // 列全部 NPC 档案（被驱动账号）。
+  app.get(
+    '/api/npc-profiles',
+    { schema: { tags: ['npc'], summary: '列 NPC 档案（代理 admin）', operationId: 'listNpcProfiles' } },
+    (_req, reply) => adminFetch('/api/admin/npc-profiles', { method: 'GET' }, reply),
+  );
+
+  // 写某账号 NPC 档案（upsert，文件为准、模拟器下次切世界/刷新驱动）。
+  app.put<{ Params: { userId: string }; Body: unknown }>(
+    '/api/npc-profiles/:userId',
+    { schema: { tags: ['npc'], summary: '写某账号 NPC 档案（代理 admin）', operationId: 'upsertNpcProfile' } },
+    (req, reply) =>
+      adminFetch(`/api/admin/npc-profiles/${encodeURIComponent(req.params.userId)}`, { method: 'PUT', body: req.body ?? {} }, reply),
+  );
+
+  // 删某账号 NPC 档案（账号本身不删，仅退出被驱动）。
+  app.delete<{ Params: { userId: string } }>(
+    '/api/npc-profiles/:userId',
+    { schema: { tags: ['npc'], summary: '删某账号 NPC 档案（代理 admin）', operationId: 'deleteNpcProfile' } },
+    (req, reply) =>
+      adminFetch(`/api/admin/npc-profiles/${encodeURIComponent(req.params.userId)}`, { method: 'DELETE' }, reply),
+  );
+
+  // 建号（is_bot=1，拒绝暴露虚拟身份的命名，由社交站校验）。
+  app.post<{ Body: unknown }>(
+    '/api/npc-accounts',
+    { schema: { tags: ['npc'], summary: '代理建号（is_bot，命名校验在社交站）', operationId: 'createNpcAccount' } },
+    (req, reply) => adminFetch('/api/admin/users', { method: 'POST', body: req.body ?? {} }, reply),
   );
 
   // 预览：代理到模拟器本地控制接口，用其活引擎组装（模拟器未运行则 503，renderer 优雅提示）。

@@ -1,4 +1,4 @@
-import type { SimulatorHeartbeat } from '@socialsim/shared';
+import type { NpcProfile, SimulatorHeartbeat } from '@socialsim/shared';
 
 /**
  * HTTP API client for the simulator to interact with the social site.
@@ -15,24 +15,7 @@ export interface LoginResult {
 }
 
 /** 活动世界 npc 档案 = 被驱动账号的完整驱动配置（GET /api/admin/npc-profiles 形态）。 */
-export interface NpcProfileDto {
-  userId: number;
-  handle: string;
-  tier: 'core' | 'ambient';
-  personality?: string;
-  stance?: string;
-  writingStyle?: string;
-  interests: string[];
-  factions?: string[];
-  poolAffinities?: Record<string, number>;
-  activeHoursStart: number;
-  activeHoursEnd: number;
-  postProbability: number;
-  likeProbability: number;
-  repostProbability: number;
-  replyProbability: number;
-  actionIntervalMinutes: number;
-}
+export type NpcProfileDto = NpcProfile;
 
 /** GET /api/admin/worlds/active 形态：含世界 id 与时钟（流速/暂停态）。 */
 export interface ActiveWorld {

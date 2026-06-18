@@ -86,7 +86,7 @@ export class CascadeSystem implements System {
 
       const depthMultiplier = Math.pow(DECAY_PER_LEVEL, reaction.depth);
 
-      if (Math.random() < entity.behavior.likeProbability * 0.4 * depthMultiplier) {
+      if (Math.random() < entity.behavior.reactLike * 0.4 * depthMultiplier) {
         try {
           await this.api.likePost(entity.auth.token, reaction.postId);
           logger.info(`[${entity.profile.handle}] cascade-liked post ${reaction.postId} by @${reaction.postAuthorHandle}`);
@@ -97,7 +97,7 @@ export class CascadeSystem implements System {
         } catch { /* already liked or error */ }
       }
 
-      if (Math.random() < entity.behavior.repostProbability * 0.3 * depthMultiplier) {
+      if (Math.random() < entity.behavior.reactRepost * 0.3 * depthMultiplier) {
         try {
           await this.api.repost(entity.auth.token, reaction.postId);
           logger.info(`[${entity.profile.handle}] cascade-reposted post ${reaction.postId}`);
@@ -108,7 +108,7 @@ export class CascadeSystem implements System {
         } catch { /* already reposted or error */ }
       }
 
-      if (reaction.depth < MAX_CASCADE_DEPTH && Math.random() < entity.behavior.replyProbability * depthMultiplier) {
+      if (reaction.depth < MAX_CASCADE_DEPTH && Math.random() < entity.behavior.reactReply * depthMultiplier) {
         const replyContent = this.pickReply();
         if (replyContent) {
           try {

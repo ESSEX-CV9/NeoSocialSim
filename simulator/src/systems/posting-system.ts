@@ -1,4 +1,4 @@
-import type { LoadedPools, Pool } from '@socialsim/shared';
+import { consumesPools, type LoadedPools, type Pool } from '@socialsim/shared';
 import type { System, Entity, TickContext } from '../ecs/types.js';
 import type { ApiClient } from '../api-client.js';
 import type { TraceSink } from '../trace/trace-sink.js';
@@ -7,16 +7,13 @@ import { assembleDetailed, poolsForShape, seededRng, weightedPick } from '../con
 import { logger } from '../logger.js';
 
 /**
- * 顶层发帖系统（确定性，零 LLM）。账号到点按概率从内容池**组装**一条 standalone 帖发出。
+ * 顶层发帖系统（确定性，零 LLM）。发帖是**主动**动作，由"频率 + 概率"控制（见 docs/m5-npc-model.md）：
+ * - 频率：按 `postsPerActiveDay` 与活跃曲线算出"多久冒一次发帖念头"（scheduleNext）。
+ * - 概率：每次念头到点，按 `postRealizeProb` 决定这次真不真发（潜水型 = 高频率低兑现）。
+ * 念头兑现后，按 NPC 驱动模式 + poolAffinities 选池 → 组装引擎产文 → 发 standalone 帖 → 吐轨迹。
  *
- * 1.4：内容来源从扁平 string[] 整体换成 ECS 内容池——按 NPC 的 factions / poolAffinities 在
- * standalone 池里选池 → 组装引擎产文 → 发帖 → 吐含 poolId / 语法 / 所选模块的轨迹。
- * 内容池由模拟器直读世界文件夹加载（见 docs/m5-x-phase1-baseline.md），不再经 server API 取。
- * 取不到内容则跳过本次发帖、不崩（降级保留）。
- *
- * 1.5：选池加"准用门槛"——池子上由作者显式勾选哪几类账号（tier）可用，没勾的池子排除在该号
- * 候选外（氛围号只发水贴池、普通号只发场景池，互不串）。门槛是粗粒度准入，poolAffinities 才是
- * 准用池内的偏好权重，见 docs/m5-account-model.md。
+ * 选池准用门槛按驱动模式（见 docs/m5-account-model.md）：仅吃内容池的模式（确定性阶段=纯模拟器）在此发帖；
+ * 半 LLM / 纯 LLM 内容由 LLM 生成、不走本系统，待 LLM 行为层接入。取不到内容则跳过本次、不崩。
  */
 export class PostingSystem implements System {
   name = 'PostingSystem';
@@ -30,39 +27,30 @@ export class PostingSystem implements System {
   ) {}
 
   async update(entities: Entity[], ctx: TickContext): Promise<void> {
+    const hour = new Date(ctx.simTime).getHours();
     for (const entity of entities) {
       if (!entity.auth) continue;
-      if (!this.shouldAct(entity, ctx)) continue;
-      if (Math.random() < entity.behavior.postProbability) {
-        await this.post(entity, ctx);
+      const intensity = entity.schedule.activeHours[hour] ?? 0;
+      if (intensity <= 0) continue; // 该小时离线，不冒发帖念头
+      if (entity.schedule.nextActionAt === 0) {
+        this.scheduleNext(entity, ctx); // 预热：开局先排程，避免所有号同 tick 齐发
+        continue;
       }
+      if (ctx.simTime < entity.schedule.nextActionAt) continue;
+      await this.tryPost(entity, ctx);
+      this.scheduleNext(entity, ctx);
     }
   }
 
-  private shouldAct(entity: Entity, ctx: TickContext): boolean {
-    if (ctx.simTime < entity.schedule.nextActionAt) return false;
+  /** 念头到点：先按兑现率掷"这次发不发"，再选池组装发帖。 */
+  private async tryPost(entity: Entity, ctx: TickContext): Promise<void> {
+    if (Math.random() >= entity.behavior.postRealizeProb) return; // 有念头但这次没发
 
-    const { activeHoursStart, activeHoursEnd } = entity.schedule;
-    if (activeHoursStart === 0 && activeHoursEnd === 24) return true;
-
-    const hour = new Date(ctx.simTime).getHours();
-    if (activeHoursStart <= activeHoursEnd) {
-      if (hour < activeHoursStart || hour >= activeHoursEnd) return false;
-    } else {
-      if (hour < activeHoursStart && hour >= activeHoursEnd) return false;
-    }
-    return true;
-  }
-
-  private async post(entity: Entity, ctx: TickContext): Promise<void> {
     // 每帖一个种子化 RNG：同一（账号, tick）可复现，跨账号/tick 有变化。
     const rng = seededRng((hashStr(entity.profile.handle) ^ (ctx.tickNumber * 0x9e3779b1)) >>> 0);
 
     const pool = this.selectPool(entity, rng);
-    if (!pool) {
-      this.scheduleNext(entity, ctx);
-      return;
-    }
+    if (!pool) return;
 
     const result = assembleDetailed(pool, {
       pools: this.getPools(),
@@ -71,10 +59,7 @@ export class PostingSystem implements System {
       optionalProb: this.tuning.get<number>('pools.optionalProb'),
       vars: {},
     });
-    if (!result) {
-      this.scheduleNext(entity, ctx);
-      return;
-    }
+    if (!result) return;
 
     try {
       const posted = await this.api.createPost(entity.auth!.token, result.text);
@@ -96,39 +81,51 @@ export class PostingSystem implements System {
     } catch (err) {
       logger.error(`[${entity.profile.handle}] post failed:`, err);
     }
-    this.scheduleNext(entity, ctx);
   }
 
   /**
    * 选池两层（见 docs/m5-account-model.md）：
-   * 1. 准用门槛：先按 `形态=standalone` + 池的 `tiers` 勾没勾本号的 tier 筛候选（没勾 = 不准用，排除）。
-   * 2. 偏好权重：在准用池里按 poolAffinities 加权挑——同 tier 的号靠各自权重表区分实际发什么
-   *    （如原神号把对家池权重设 0 → 永不发对家）；无亲和数据时走中性默认权重（≈均匀）。
+   * 0. 模式门：仅吃内容池的驱动模式（纯模拟器）在本系统发帖；其余（半/纯 LLM）跳过。
+   * 1. 准用门槛：按 `形态=standalone` + 池的 `allowedModes` 勾没勾本号驱动模式筛候选（没勾 = 不准用）。
+   * 2. 偏好权重：在准用池里按 poolAffinities 加权挑；无亲和数据时走中性默认权重（≈均匀）。
    */
   private selectPool(entity: Entity, rng: () => number): Pool | null {
-    const tier = entity.profile.tier;
-    const candidates = poolsForShape(this.getPools().pools, 'standalone').filter((p) => p.tiers?.includes(tier));
+    const mode = entity.profile.drivingMode;
+    if (!consumesPools(mode)) return null;
+    const candidates = poolsForShape(this.getPools().pools, 'standalone').filter((p) => p.allowedModes?.includes(mode));
     if (!candidates.length) return null;
     const aff = entity.profile.poolAffinities;
     const fallback = this.tuning.get<number>('pools.defaultAffinity') ?? 0.3;
     return weightedPick(candidates, (p) => this.affinityWeight(p, aff, fallback), rng);
   }
 
-  /** 池的亲和权重：取 poolAffinities 对该池 id 与各维度值的最大命中；无命中/无亲和表用中性默认。 */
+  /**
+   * 池的亲和权重（按维度相乘，使作品 / 模式 等多个轴能独立设并组合，见 docs/m5-npc-model.md）：
+   * - 若对 pool.id 设了显式权重，直接用它（逐池精确覆盖）。
+   * - 否则取该池各维度值在亲和表里的权重之积（如 作品=原神(1) × 模式=挑衅(0) = 0 → 不发原神挑衅）；
+   *   未在亲和表里出现的维度值按中性 1 计（无偏好不惩罚）。
+   * - 该池没有任何维度命中亲和表 → 用中性默认（轻微下调未知池）。
+   * 这样"喜欢原神但不发挑衅"得以表达——取最大值时做不到（作品命中即封顶、模式压不下去）。
+   */
   private affinityWeight(pool: Pool, aff: Record<string, number> | undefined, fallback: number): number {
     if (!aff) return 1;
-    let best: number | undefined = aff[pool.id];
+    if (aff[pool.id] !== undefined) return aff[pool.id]!;
+    let weight = 1;
+    let matched = false;
     for (const v of Object.values(pool.dimensions)) {
       const a = aff[v];
-      if (a !== undefined && (best === undefined || a > best)) best = a;
+      if (a !== undefined) { weight *= a; matched = true; }
     }
-    return best ?? fallback;
+    return matched ? weight : fallback;
   }
 
+  /** 排下次发帖念头：间隔 = 每日加权活跃分钟 / 每日发帖念头数，带 0.5–1.5 抖动。 */
   private scheduleNext(entity: Entity, ctx: TickContext): void {
+    const ppd = Math.max(0.1, entity.behavior.postsPerActiveDay);
+    const activeMin = entity.schedule.activeHours.reduce((s, v) => s + v, 0) * 60;
+    const perOppMin = (activeMin > 0 ? activeMin : 24 * 60) / ppd;
     const jitter = 0.5 + Math.random();
-    const intervalMs = entity.behavior.actionIntervalMinutes * 60_000 * jitter;
-    entity.schedule.nextActionAt = ctx.simTime + intervalMs;
+    entity.schedule.nextActionAt = ctx.simTime + perOppMin * 60_000 * jitter;
   }
 }
 

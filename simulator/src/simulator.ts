@@ -197,26 +197,13 @@ export class Simulator {
         const login = await this.api.adminLoginAs(this.config.adminToken, p.userId);
         const account: DrivenAccount = {
           userId: String(p.userId),
-          handle: p.handle,
           displayName: login.displayName,
-          tier: p.tier,
-          interests: p.interests ?? [],
-          activeHoursStart: p.activeHoursStart,
-          activeHoursEnd: p.activeHoursEnd,
-          postProbability: p.postProbability,
-          likeProbability: p.likeProbability,
-          repostProbability: p.repostProbability,
-          replyProbability: p.replyProbability,
-          actionIntervalMinutes: p.actionIntervalMinutes,
-          ...(p.factions !== undefined ? { factions: p.factions } : {}),
-          ...(p.poolAffinities !== undefined ? { poolAffinities: p.poolAffinities } : {}),
-          ...(p.personality !== undefined ? { personality: p.personality } : {}),
-          ...(p.stance !== undefined ? { stance: p.stance } : {}),
-          ...(p.writingStyle !== undefined ? { writingStyle: p.writingStyle } : {}),
+          profile: p,
         };
-        const entity = registry.register(account);
+        // 性格细项 / 行为参数 / 活跃曲线由档案经 TuningService 派生（见 ecs/derive-npc.ts）。
+        const entity = registry.register(account, this.tuning);
         entity.auth = { token: login.token, expiresAt: Date.now() + 30 * 24 * 3600_000 };
-        logger.info(`Driving @${p.handle} (id ${p.userId}, ${p.tier})`);
+        logger.info(`Driving @${p.handle} (id ${p.userId}, ${p.drivingMode})`);
       } catch (err) {
         logger.error(`Failed to bind @${p.handle} (id ${p.userId}):`, err);
       }
@@ -226,7 +213,7 @@ export class Simulator {
     const systems: System[] = [
       // 传内容池提供者（取最新）而非固定快照，支持热重载后立即生效。
       new PostingSystem(this.api, () => this.loadedPools!, this.tuning, this.traceSink),
-      new InteractionSystem(this.api, this.traceSink),
+      new InteractionSystem(this.api, this.traceSink, entityMap, this.tuning),
       new CascadeSystem(this.api, entityMap, [...REPLY_POOL], this.traceSink),
     ];
 

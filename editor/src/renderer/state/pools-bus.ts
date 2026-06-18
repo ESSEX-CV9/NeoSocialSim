@@ -13,7 +13,7 @@ export interface GrammarEntry { name: string; slots: GrammarSlot[]; scope: Scope
 export interface PoolEntry {
   id: string;
   dimensions: Record<string, string>;
-  tiers?: string[];
+  allowedModes?: string[];
   grammars: PoolGrammarRef[];
   fragments?: Record<string, Fragment[]>;
   scope: Scope;

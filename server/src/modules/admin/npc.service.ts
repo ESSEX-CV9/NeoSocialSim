@@ -1,24 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Chronotype, DrivingMode, NpcProfile } from '@socialsim/shared';
+import { DRIVING_MODES } from '@socialsim/shared';
 import type { WorldManager } from '../../core/world/world-manager.js';
-import { NotFoundError, ValidationError, ConflictError } from '../../core/errors/app-error.js';
+import { NotFoundError } from '../../core/errors/app-error.js';
 
-export interface NpcProfile {
-  userId: number;
-  handle: string;
-  tier: 'core' | 'ambient';
-  personality: string | undefined;
-  stance: string | undefined;
-  writingStyle: string | undefined;
-  interests: string[];
-  activeHoursStart: number;
-  activeHoursEnd: number;
-  postProbability: number;
-  likeProbability: number;
-  repostProbability: number;
-  replyProbability: number;
-  actionIntervalMinutes: number;
-}
+export type { NpcProfile };
+
+const DRIVING_MODE_KEYS = new Set<string>(DRIVING_MODES.map((m) => m.key));
+const CHRONOTYPES = new Set<string>(['early', 'balanced', 'night']);
+const num = (v: unknown, dflt: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : dflt);
 
 interface NpcProfilesFile {
   profiles: NpcProfile[];
@@ -62,21 +53,23 @@ export class NpcService {
 
     const profiles = this.readAll();
     const idx = profiles.findIndex(p => p.userId === input.userId);
+    const drivingMode: DrivingMode = DRIVING_MODE_KEYS.has(input.drivingMode) ? input.drivingMode : 'pure_sim';
+    const chronotype: Chronotype = CHRONOTYPES.has(input.chronotype) ? input.chronotype : 'balanced';
+    const al = input.alignment ?? { lawfulness: 0, morality: 0 };
     const profile: NpcProfile = {
       userId: input.userId,
       handle: user.handle,
-      tier: input.tier ?? 'ambient',
-      personality: input.personality,
-      stance: input.stance,
-      writingStyle: input.writingStyle,
+      drivingMode,
+      degradePolicy: input.degradePolicy === 'silent' ? 'silent' : 'degrade',
+      alignment: { lawfulness: num(al.lawfulness, 0), morality: num(al.morality, 0) },
       interests: input.interests ?? [],
-      activeHoursStart: input.activeHoursStart ?? 0,
-      activeHoursEnd: input.activeHoursEnd ?? 24,
-      postProbability: input.postProbability ?? 0.15,
-      likeProbability: input.likeProbability ?? 0.5,
-      repostProbability: input.repostProbability ?? 0.1,
-      replyProbability: input.replyProbability ?? 0.05,
-      actionIntervalMinutes: input.actionIntervalMinutes ?? 60,
+      factions: input.factions ?? [],
+      chronotype,
+      ...(input.personaOverrides !== undefined ? { personaOverrides: input.personaOverrides } : {}),
+      ...(input.stances !== undefined ? { stances: input.stances } : {}),
+      ...(input.poolAffinities !== undefined ? { poolAffinities: input.poolAffinities } : {}),
+      ...(Array.isArray(input.activeHours) ? { activeHours: input.activeHours } : {}),
+      ...(input.behaviorOverrides !== undefined ? { behaviorOverrides: input.behaviorOverrides } : {}),
     };
 
     if (idx >= 0) {
