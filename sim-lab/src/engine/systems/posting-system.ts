@@ -1,4 +1,4 @@
-import { assembleFrom, selectPool } from '../content';
+import { assembleFrom, bindPoolToTopic, pickTopic, selectPool } from '../content';
 import type { LabPost, NpcRuntime } from '../types';
 import type { World } from '../world';
 
@@ -14,7 +14,9 @@ export function composeTopPost(
 ): LabPost | null {
   const pool = selectPool(world, npc, 'standalone', undefined, rng);
   if (!pool) return null;
-  const content = assembleFrom(world, npc, pool, rng);
+  // 先定话题（这帖具体聊哪个主体/卖点/黑点），绑进池再组装；回复将继承此话题。
+  const topic = pool.dimensions['作品'] ? pickTopic(world, pool.dimensions['作品'], rng) : null;
+  const content = assembleFrom(world, npc, bindPoolToTopic(pool, topic), rng);
   if (!content) return null;
 
   const post = world.addPost({
@@ -25,6 +27,7 @@ export function composeTopPost(
     rootId: '',
     ...(content.scene !== undefined ? { scene: content.scene } : {}),
     ...(content.mode !== undefined ? { mode: content.mode } : {}),
+    ...(topic ? { topic } : {}),
     trace: { poolId: content.poolId, grammar: content.grammar },
   });
   post.rootId = post.id; // 顶层帖串根 = 自身

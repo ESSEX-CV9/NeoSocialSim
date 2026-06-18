@@ -1,5 +1,5 @@
 import { get } from '../tuning';
-import { assembleFrom, modeForIntent, selectPool } from '../content';
+import { assembleFrom, bindPoolToTopic, modeForIntent, selectPool } from '../content';
 import { decideReplyIntent, relevance, sentimentOfIntent } from '../intent';
 import { addMemory, repliedToRecently } from './memory-system';
 import { applyInteraction } from './relationship-system';
@@ -50,11 +50,12 @@ export function doReply(
   log: (m: string) => void,
   forcedIntent?: ReplyIntent,
 ): LabPost | null {
-  const intent = forcedIntent ?? decideReplyIntent(npc, post);
+  const intent = forcedIntent ?? decideReplyIntent(npc, post, rng);
   const mode = modeForIntent(intent);
-  const pool = selectPool(world, npc, 'reply', mode, rng);
+  // 按父帖领域选回复池（治领域串），并继承父帖话题（回复接住父帖在聊的主体/卖点/黑点）。
+  const pool = selectPool(world, npc, 'reply', mode, rng, post.scene);
   if (!pool) return null;
-  const content = assembleFrom(world, npc, pool, rng);
+  const content = assembleFrom(world, npc, bindPoolToTopic(pool, post.topic), rng);
   if (!content) return null;
   const sentiment = sentimentOfIntent(intent);
 
@@ -68,6 +69,7 @@ export function doReply(
     sentiment,
     ...(content.scene !== undefined ? { scene: content.scene } : {}),
     ...(content.mode !== undefined ? { mode: content.mode } : {}),
+    ...(post.topic ? { topic: post.topic } : {}),
     trace: { poolId: content.poolId, grammar: content.grammar, intent },
   });
 
@@ -136,6 +138,8 @@ export function browseAndReact(
 
     if (rng() < likeBase * Math.min(1, rel)) doLike(world, npc, post, log);
 
+    // 只对「有话题」的帖回复（顶层讨论帖才带话题）；水贴等无话题帖只点赞、不接话以免答非所问。
+    if (!post.topic) continue;
     let p = replyProb(npc, rel);
     if (repliedToRecently(npc, post.authorId, world.simTime)) p *= novPenalty;
     if (rng() < p) {
@@ -160,6 +164,7 @@ export function watchThread(world: World, npc: NpcRuntime, rng: () => number, lo
     if (post.authorId === npc.profile.userId || npc.seen.has(post.id)) continue;
     npc.seen.add(post.id);
     acted = true;
+    if (!post.topic) continue;
     const rel = relevance(npc, post);
     if (rel < ignore) continue;
     if (rng() < replyProb(npc, rel)) {

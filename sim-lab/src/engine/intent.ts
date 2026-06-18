@@ -47,7 +47,7 @@ interface WarmthWeights {
 }
 
 /** 算「敌意」「亲善」两个分，决出回复意图。返回意图（总会回点什么——是否真回由 reply-system 的概率门控）。 */
-export function decideReplyIntent(npc: NpcRuntime, post: LabPost): ReplyIntent {
+export function decideReplyIntent(npc: NpcRuntime, post: LabPost, rng: () => number): ReplyIntent {
   const h = get<HostilityWeights>('intent.hostility');
   const w = get<WarmthWeights>('intent.warmth');
   const lowAff = get<number>('relationship.lowAffinityBelow');
@@ -70,7 +70,10 @@ export function decideReplyIntent(npc: NpcRuntime, post: LabPost): ReplyIntent {
     const split = get<number>('intent.attackVsMockVolatility');
     return npc.mood.volatility >= split ? 'attack' : 'mock';
   }
-  if (warmth > 0) return 'support';
+  // 非敌意：附和(support) 与 补观点(earnest) 混着来，避免一串全是夸夸。
+  if (warmth > 0) {
+    return rng() < get<number>('intent.supportShareWhenWarm') ? 'support' : 'earnest';
+  }
   return 'earnest';
 }
 

@@ -1,7 +1,8 @@
-import type { Pool, PoolShape } from '@socialsim/shared';
+import type { Fragment, Pool, PoolShape } from '@socialsim/shared';
 import { assembleDetailed, poolShape } from './assembler';
 import { get } from './tuning';
-import type { NpcRuntime, ReplyIntent } from './types';
+import { SCENE_TOPIC_VARS } from '../fixtures/topics';
+import type { NpcRuntime, PostTopic, ReplyIntent } from './types';
 import type { World } from './world';
 
 /**
@@ -27,7 +28,8 @@ function poolWeight(pool: Pool, npc: NpcRuntime): number {
 }
 
 /**
- * 选一个池：按形态过滤 → allowedModes 含本号驱动模式 → （给定 mode 时）模式匹配 → 按亲和加权抽。
+ * 选一个池：按形态过滤 → allowedModes 含本号驱动模式 → （给定 mode 时）模式匹配 →
+ * （给定 scene 时）作品匹配（回复按父帖领域选池，治领域串）→ 按亲和加权抽。
  * 返回 null 表示这一组合无可用池（调用方降级/跳过）。
  */
 export function selectPool(
@@ -36,11 +38,13 @@ export function selectPool(
   shape: PoolShape,
   mode: string | undefined,
   rng: () => number,
+  scene?: string,
 ): Pool | null {
   const candidates = world.pools.pools.filter((p) => {
     if (poolShape(p) !== shape) return false;
     if (!p.allowedModes?.includes(npc.profile.drivingMode)) return false;
     if (mode !== undefined && p.dimensions['模式'] !== mode) return false;
+    if (scene !== undefined && p.dimensions['作品'] !== scene) return false;
     return poolWeight(p, npc) > 0;
   });
   if (!candidates.length) return null;
@@ -79,4 +83,32 @@ export function assembleFrom(world: World, npc: NpcRuntime, pool: Pool, rng: () 
   if (scene) out.scene = scene;
   if (mode) out.mode = mode;
   return out;
+}
+
+/** 为某领域定一个话题：按 SCENE_TOPIC_VARS 列出的变量组件各随机选一个具体值。无 schema 的领域返回 null。 */
+export function pickTopic(world: World, scene: string, rng: () => number): PostTopic | null {
+  const vars = SCENE_TOPIC_VARS[scene];
+  if (!vars) return null;
+  const bindings: Record<string, string> = {};
+  for (const comp of vars) {
+    const frags = world.pools.components[comp];
+    if (frags && frags.length) {
+      const picked = frags[Math.floor(rng() * frags.length)];
+      if (picked) bindings[comp] = picked.text;
+    }
+  }
+  return { scene, bindings };
+}
+
+/**
+ * 把话题绑进池：克隆池，用池级片段覆盖把每个绑定变量钉成单值——组装时占位符 {该变量} 只会解析到这个值。
+ * 顶层帖据此「说定一个话题」，回复据此「接住父帖同一话题」。组装引擎不改，借其已有的池级覆盖机制。
+ */
+export function bindPoolToTopic(pool: Pool, topic: PostTopic | null | undefined): Pool {
+  if (!topic) return pool;
+  const overrides: Record<string, Fragment[]> = { ...(pool.fragments ?? {}) };
+  for (const [comp, value] of Object.entries(topic.bindings)) {
+    overrides[comp] = [{ text: value }];
+  }
+  return { ...pool, fragments: overrides };
 }

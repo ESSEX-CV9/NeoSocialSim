@@ -91,6 +91,7 @@
       "posValence": 0.003
     },
     "attackVsMockVolatility": 60,
+    "supportShareWhenWarm": 0.4,
     "modeByIntent": { "attack": "挑衅", "mock": "贬低", "support": "吹捧", "earnest": "正常讨论" },
     "_note": "回复意图：算 hostility / warmth 两个分。hostility>warmth 且 hostility>0 → 高易燃出 attack(挑衅) 否则 mock(贬低)；warmth>0 → support(吹捧)；否则 earnest(正常讨论)。modeByIntent 把意图映到内容池 模式 维度值。"
   },

@@ -79,6 +79,15 @@ export interface NpcRuntime {
   seen: Set<string>;
 }
 
+/**
+ * 帖子话题：发帖时定好这帖聊的具体东西（哪个主体 / 卖点 / 黑点），以「组件名 → 选定值」记录。
+ * 回复继承父帖的 bindings，使回复绑定到同一批变量上——确定性阶段「读懂父帖」的实现方式。
+ */
+export interface PostTopic {
+  scene: string;
+  bindings: Record<string, string>;
+}
+
 /** 内存内的一条帖子（顶层帖 / 回复 / 引用）。 */
 export interface LabPost {
   id: string;
@@ -96,6 +105,8 @@ export interface LabPost {
   mode?: string;
   /** 该帖语气（回复才有；驱动被回复者的 mood 事件）。 */
   sentiment?: Sentiment;
+  /** 这帖聊的话题（顶层帖发帖时定，回复继承父帖的，使对话围绕同一对象/卖点/黑点）。 */
+  topic?: PostTopic;
   /** 产出该帖的 NPC 当时所用池/语法（追溯，UI 显示「为什么」）。 */
   trace?: { poolId: string; grammar: string; intent?: ReplyIntent };
   /** 收到的赞（互动者 id）。 */
