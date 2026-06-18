@@ -1,0 +1,139 @@
+{
+  "_note": "状态机沙盒可调层。所有系统读的数值都在这里，代码不写死。结构对齐 docs/m5-npc-state-machine.md「Tuning 配置层」，将来装回 simulator 时这些键直接进 data/global-config/defaults.json。时间单位：sim 毫秒。",
+
+  "clock": {
+    "stepSimMs": 60000,
+    "_note": "每 tick 推进的模拟时间（默认 1 模拟分钟/tick）。UI 播放速度另由界面控制每秒跑几 tick。"
+  },
+
+  "pools": {
+    "exprVarDefault": 0.5,
+    "optionalProb": 0.5,
+    "defaultAffinity": 0.3
+  },
+
+  "alignment": {
+    "derive": {
+      "combativeness": { "base": 50, "lawfulness": -0.3, "morality": -0.4 },
+      "partisanship":  { "base": 50, "absMorality": 0.2, "absLawfulness": 0.2 },
+      "chaosSeeking":  { "base": 50, "lawfulness": -0.5 },
+      "slangDensity":  { "base": 0.5, "lawfulness": -0.004 },
+      "egoSize":       { "base": 50, "absMorality": 0.1, "lawfulness": -0.1 },
+      "insecurity":    { "base": 50, "egoSize": -0.6 },
+      "socialNeed":    { "base": 50, "morality": 0.2 },
+      "attentionSpan": { "base": 50, "lawfulness": 0.3 }
+    }
+  },
+
+  "npc": {
+    "chronotypeCurves": {
+      "early":    [0, 0, 0, 0, 0, 0.3, 0.7, 1, 1, 0.8, 0.6, 0.5, 0.5, 0.5, 0.6, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0, 0, 0],
+      "balanced": [0, 0, 0, 0, 0, 0, 0.2, 0.5, 0.6, 0.6, 0.6, 0.6, 0.7, 0.6, 0.6, 0.6, 0.7, 0.8, 0.9, 1, 0.8, 0.5, 0.2, 0],
+      "night":    [0.3, 0.2, 0.1, 0, 0, 0, 0, 0.1, 0.2, 0.3, 0.4, 0.4, 0.5, 0.5, 0.6, 0.6, 0.7, 0.8, 0.9, 1, 1, 0.9, 0.7, 0.5]
+    },
+    "onlineThreshold": 0.15
+  },
+
+  "mood": {
+    "decayPerSimMinute": { "energy": 0.4, "valence": 0.5, "volatility": 1.0, "boredom": 0.3, "confidence": 0.3 },
+    "baseline": {
+      "energy":     { "base": 30, "socialNeed": 0.7 },
+      "valence":    { "base": 0 },
+      "volatility": { "base": 100, "combativeness": -0.5 },
+      "boredom":    { "base": 30, "chaosSeeking": 0.3 },
+      "confidence": { "base": 0, "egoSize": 1.0 }
+    },
+    "clamp": {
+      "energy":     [0, 100],
+      "valence":    [-100, 100],
+      "volatility": [0, 100],
+      "boredom":    [0, 100],
+      "confidence": [0, 100]
+    },
+    "insecurityValenceMult": 0.01,
+    "_note": "baseline 用派生规则（同 alignment.derive），ctx 为该 NPC 的 persona 8 维。decay 每模拟分钟向 baseline 线性回归。insecurityValenceMult：valence 类事件按 (1 + insecurity*mult) 放大跌幅。"
+  },
+
+  "events": {
+    "ownPostLiked":            { "valence": 2, "energy": 1 },
+    "ownPostReplied_friendly": { "valence": 4, "energy": 3 },
+    "ownPostReplied_hostile":  { "valence": -6, "volatility": 12, "energy": 2 },
+    "ownPostReplied_neutral":  { "valence": 1, "energy": 1 },
+    "ownReplyDunked":          { "valence": -12, "confidence": -6, "volatility": 8 },
+    "wonBeef":                 { "valence": 12, "confidence": 10, "energy": 8 },
+    "lostBeef":                { "valence": -14, "confidence": -8, "energy": -6 },
+    "_note": "事件瞬时增减；valence 类按 insecurity 放大（见 mood.insecurityValenceMult）。"
+  },
+
+  "reaction": {
+    "relevanceWeights": { "interest": 1.0, "faction": 0.8, "rivalFaction": 0.9, "universal": 0.4, "baseline": 0.05 },
+    "browseScanLimit": 12,
+    "ignoreBelowRelevance": 0.35,
+    "replyBaseProb": 0.5,
+    "replyEnergyFactor": 0.006,
+    "likeBaseProb": 0.45,
+    "_note": "browseProb→进 Browsing 后每 tick 扫最近 browseScanLimit 条未读帖。relevance 低于 ignoreBelowRelevance 直接略过（非 beef 目标）。回复概率= replyBaseProb × (energy*factor) × relevance，再被新鲜度抑制。"
+  },
+
+  "intent": {
+    "hostility": {
+      "base": -0.2,
+      "rivalFaction": 0.7,
+      "lowAffinity": 0.4,
+      "volatility": 0.004,
+      "combativeness": 0.004,
+      "negValence": 0.003
+    },
+    "warmth": {
+      "base": -0.1,
+      "sameFaction": 0.5,
+      "highAffinity": 0.5,
+      "posValence": 0.003
+    },
+    "attackVsMockVolatility": 60,
+    "modeByIntent": { "attack": "挑衅", "mock": "贬低", "support": "吹捧", "earnest": "正常讨论" },
+    "_note": "回复意图：算 hostility / warmth 两个分。hostility>warmth 且 hostility>0 → 高易燃出 attack(挑衅) 否则 mock(贬低)；warmth>0 → support(吹捧)；否则 earnest(正常讨论)。modeByIntent 把意图映到内容池 模式 维度值。"
+  },
+
+  "activity": {
+    "transitions": {
+      "Lurking_to_Browsing":   { "baseProbPerTick": 0.4, "energyFactor": 0.005 },
+      "Browsing_to_Composing": { "cooldownMs": 1800000, "baseProbPerTick": 0.08, "boredomFactor": 0.002, "socialNeedFactor": 0.001 },
+      "InThread_to_Beefing":   { "hostileTriggerCount": 1, "volatilityFactor": 0.012, "minVolatility": 45 }
+    },
+    "stateMaxDuration": {
+      "Composing": 120000,
+      "InThread":  1200000,
+      "Beefing":   1800000,
+      "Hyped":     3600000,
+      "Tilted":    2400000
+    },
+    "beef": {
+      "loseValenceFloor": -45,
+      "winMinDurationMs": 300000
+    },
+    "_note": "Offline 由活跃时段决定（onlineThreshold）。Beefing：attention 钉对手、必回对手新帖、按 attack/mock 出内容；valence 跌破 loseValenceFloor=输→Tilted；对手退出=赢→Hyped；超时正常退出。"
+  },
+
+  "relationship": {
+    "salienceDecayPerHour": 0.04,
+    "interactionImpact": {
+      "liked":           { "affinity": 1.0, "salience": 0.08 },
+      "replied_friendly":{ "affinity": 3.0, "salience": 0.18 },
+      "replied_neutral": { "affinity": 0.5, "salience": 0.15 },
+      "replied_hostile": { "affinity": -5.0, "salience": 0.25 }
+    },
+    "lowAffinityBelow": -10,
+    "highAffinityAbove": 35,
+    "clampAffinity": [-100, 100],
+    "_note": "互动累积好感(affinity)与显著度(salience 0..1)。affinity 低于/高于阈值用于 intent 的 lowAffinity/highAffinity 触发。salience 随时间衰减、互动刷新。"
+  },
+
+  "memory": {
+    "maxEntries": 20,
+    "ttlSimMs": 21600000,
+    "replyNoveltyWindowSimMs": 1800000,
+    "replyNoveltyPenalty": 0.25,
+    "_note": "环形记忆队列。replyNovelty：最近 window 内回过同一个人，本次回复概率乘 penalty（避免对同一人刷屏）。"
+  }
+}

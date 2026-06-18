@@ -1,0 +1,195 @@
+import { get } from '../tuning';
+import { assembleFrom, modeForIntent, selectPool } from '../content';
+import { decideReplyIntent, relevance, sentimentOfIntent } from '../intent';
+import { addMemory, repliedToRecently } from './memory-system';
+import { applyInteraction } from './relationship-system';
+import { applyMoodEvent } from './mood-system';
+import { isOnline, setState, shouldEscalateToBeef } from './activity-system';
+import type { LabPost, NpcRuntime, ReplyIntent } from '../types';
+import type { World } from '../world';
+
+/**
+ * ReplySystem：浏览时间线 → 按相关性/情绪/关系判定点赞与回复 → 回复语气由 intent 决策决定。
+ * 回复落地后**立刻把效果作用到被回复者**（mood 事件 / 关系 / 记忆），并可能把对方激怒进 Beefing/InThread——
+ * 这正是「一来一回升级成吵架」的机制起点。
+ */
+
+export interface ReactOutcome {
+  /** 本 tick 回复了，且进入了这条串（供 FSM 切到 InThread 盯梢）。 */
+  enteredThreadId?: string;
+}
+
+function replyProb(npc: NpcRuntime, rel: number): number {
+  const base = get<number>('reaction.replyBaseProb');
+  const ef = get<number>('reaction.replyEnergyFactor');
+  return base * (npc.mood.energy * ef) * Math.min(1, rel);
+}
+
+/** 点赞：被赞者 mood +、关系 +；双方关系都刷新。 */
+function doLike(world: World, npc: NpcRuntime, post: LabPost, log: (m: string) => void): void {
+  if (post.likedBy.has(npc.profile.userId)) return;
+  post.likedBy.add(npc.profile.userId);
+  applyInteraction(npc, post.authorId, 'liked', world.simTime, 'friendly');
+  const author = world.npcById(post.authorId);
+  if (author) {
+    applyMoodEvent(author, 'ownPostLiked');
+    applyInteraction(author, npc.profile.userId, 'liked', world.simTime, 'friendly');
+  }
+  log(`👍 ${npc.displayName} 赞了 ${author?.displayName ?? post.authorId} 的帖`);
+}
+
+/**
+ * 回复一条帖。forcedIntent 用于 Beefing（强制 attack/mock）；否则走 intent 决策。
+ * 返回创建的回复帖（null = 无可用池等降级）。
+ */
+export function doReply(
+  world: World,
+  npc: NpcRuntime,
+  post: LabPost,
+  rng: () => number,
+  log: (m: string) => void,
+  forcedIntent?: ReplyIntent,
+): LabPost | null {
+  const intent = forcedIntent ?? decideReplyIntent(npc, post);
+  const mode = modeForIntent(intent);
+  const pool = selectPool(world, npc, 'reply', mode, rng);
+  if (!pool) return null;
+  const content = assembleFrom(world, npc, pool, rng);
+  if (!content) return null;
+  const sentiment = sentimentOfIntent(intent);
+
+  const reply = world.addPost({
+    authorId: npc.profile.userId,
+    text: content.text,
+    shape: 'reply',
+    createdAt: world.simTime,
+    replyToId: post.id,
+    rootId: post.rootId,
+    sentiment,
+    ...(content.scene !== undefined ? { scene: content.scene } : {}),
+    ...(content.mode !== undefined ? { mode: content.mode } : {}),
+    trace: { poolId: content.poolId, grammar: content.grammar, intent },
+  });
+
+  // 发起方：记忆 + 关系（攻击对方后自己对其好感也降）。
+  addMemory(npc, { type: 'replied_to', to: post.authorId, postId: reply.id, at: world.simTime });
+  applyInteraction(npc, post.authorId, 'replied', world.simTime, sentiment);
+  const author = world.npcById(post.authorId);
+  const intentZh: Record<ReplyIntent, string> = { attack: '挑衅', mock: '阴阳', support: '夸夸', earnest: '正常' };
+  log(`💬 ${npc.displayName} 回复 ${author?.displayName ?? post.authorId}（${intentZh[intent]}）：「${reply.text}」`);
+
+  // 接收方：立刻吃事件，可能被激怒。
+  if (author) receiveReply(world, author, reply, npc, log);
+  return reply;
+}
+
+/** 被回复者收到一条回复的全部后果：mood 事件 / 关系 / 记忆 / 可能激怒进 Beefing。 */
+function receiveReply(
+  world: World,
+  target: NpcRuntime,
+  reply: LabPost,
+  from: NpcRuntime,
+  log: (m: string) => void,
+): void {
+  const sentiment = reply.sentiment ?? 'neutral';
+  applyMoodEvent(target, `ownPostReplied_${sentiment}`);
+  applyInteraction(target, from.profile.userId, 'replied', world.simTime, sentiment);
+  addMemory(target, {
+    type: 'reply_received',
+    from: from.profile.userId,
+    postId: reply.id,
+    sentiment,
+    at: world.simTime,
+  });
+
+  if (sentiment !== 'hostile' || !isOnline(target, world.simTime)) return;
+  if (target.activity.state === 'Beefing' || target.activity.state === 'Tilted') return;
+
+  if (shouldEscalateToBeef(target)) {
+    setState(target, 'Beefing', world.simTime, { targetUserId: from.profile.userId, targetPostId: reply.rootId });
+    const ttl = world.simTime + get<Record<string, number>>('activity.stateMaxDuration').Beefing!;
+    target.attention = { kind: 'user', id: String(from.profile.userId), ttl };
+    log(`🔥 ${target.displayName} 被 ${from.displayName} 激怒，进入对线！`);
+  } else {
+    setState(target, 'InThread', world.simTime, { targetPostId: reply.rootId });
+  }
+}
+
+/** Browsing 状态：扫最近帖，逐条判定点赞/回复。回复成功则返回所进入的串。 */
+export function browseAndReact(
+  world: World,
+  npc: NpcRuntime,
+  rng: () => number,
+  log: (m: string) => void,
+): ReactOutcome {
+  const limit = get<number>('reaction.browseScanLimit');
+  const ignore = get<number>('reaction.ignoreBelowRelevance');
+  const likeBase = get<number>('reaction.likeBaseProb');
+  const novPenalty = get<number>('memory.replyNoveltyPenalty');
+  const outcome: ReactOutcome = {};
+
+  for (const post of world.recentPosts(limit)) {
+    if (post.authorId === npc.profile.userId || npc.seen.has(post.id)) continue;
+    npc.seen.add(post.id);
+    const rel = relevance(npc, post);
+    if (rel < ignore) continue;
+
+    if (rng() < likeBase * Math.min(1, rel)) doLike(world, npc, post, log);
+
+    let p = replyProb(npc, rel);
+    if (repliedToRecently(npc, post.authorId, world.simTime)) p *= novPenalty;
+    if (rng() < p) {
+      const reply = doReply(world, npc, post, rng, log);
+      if (reply) {
+        outcome.enteredThreadId = post.rootId;
+        break; // 一次浏览只主动回一条
+      }
+    }
+  }
+  return outcome;
+}
+
+/** InThread：只盯本串新回复，相关就接话；被怼会在 receiveReply 里被激怒升级。返回是否还有动静。 */
+export function watchThread(world: World, npc: NpcRuntime, rng: () => number, log: (m: string) => void): boolean {
+  const threadId = npc.activity.targetPostId;
+  if (!threadId) return false;
+  const ignore = get<number>('reaction.ignoreBelowRelevance');
+  let acted = false;
+  for (const post of world.posts) {
+    if (post.rootId !== threadId) continue;
+    if (post.authorId === npc.profile.userId || npc.seen.has(post.id)) continue;
+    npc.seen.add(post.id);
+    acted = true;
+    const rel = relevance(npc, post);
+    if (rel < ignore) continue;
+    if (rng() < replyProb(npc, rel)) {
+      doReply(world, npc, post, rng, log);
+      break;
+    }
+  }
+  return acted;
+}
+
+/** Beefing：找对手最近一条帖，强制 attack/mock 回怼。 */
+export function beefReply(
+  world: World,
+  npc: NpcRuntime,
+  opponentId: number,
+  rng: () => number,
+  log: (m: string) => void,
+): void {
+  // 对手最近一条帖（优先本串）。
+  let target: LabPost | undefined;
+  for (let i = world.posts.length - 1; i >= 0; i--) {
+    const p = world.posts[i]!;
+    if (p.authorId !== opponentId) continue;
+    if (npc.seen.has(p.id) && p.id !== target?.id) continue;
+    target = p;
+    break;
+  }
+  if (!target) return;
+  npc.seen.add(target.id);
+  const split = get<number>('intent.attackVsMockVolatility');
+  const intent: ReplyIntent = npc.mood.volatility >= split ? 'attack' : 'mock';
+  doReply(world, npc, target, rng, log, intent);
+}

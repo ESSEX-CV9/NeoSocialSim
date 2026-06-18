@@ -1,0 +1,33 @@
+{
+  "挑衅-中": {
+    "slots": [
+      {
+        "components": [
+          "挑衅引子"
+        ]
+      },
+      {
+        "components": [
+          "对家"
+        ]
+      },
+      {
+        "components": [
+          "雷点"
+        ]
+      },
+      {
+        "components": [
+          "阴阳词"
+        ]
+      },
+      {
+        "components": [
+          "黑话收尾"
+        ],
+        "optional": true,
+        "prob": 0.5
+      }
+    ]
+  }
+}

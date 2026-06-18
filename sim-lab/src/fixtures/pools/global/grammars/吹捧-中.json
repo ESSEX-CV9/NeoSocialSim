@@ -1,0 +1,33 @@
+{
+  "吹捧-中": {
+    "slots": [
+      {
+        "components": [
+          "中性口头"
+        ],
+        "optional": true,
+        "prob": 0.5
+      },
+      {
+        "components": [
+          "作品主体"
+        ]
+      },
+      {
+        "components": [
+          "卖点"
+        ]
+      },
+      {
+        "components": [
+          "夸夸词"
+        ]
+      },
+      {
+        "components": [
+          "正面情绪"
+        ]
+      }
+    ]
+  }
+}
