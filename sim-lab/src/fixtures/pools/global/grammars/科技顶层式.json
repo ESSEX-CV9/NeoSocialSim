@@ -1,0 +1,8 @@
+{
+  "科技顶层式": {
+    "slots": [
+      { "components": ["主干句"] },
+      { "components": ["科技收尾"], "optional": true, "prob": 0.2 }
+    ]
+  }
+}

@@ -107,12 +107,20 @@ export function buildLoadedPools(files: Array<{ path: string; data: unknown }>):
   return { components, grammars, pools };
 }
 
-/** lab 垫片：把每个「有 作品 维度的 standalone 场景池」克隆成 reply 形态孪生，供回复系统组装。 */
+/**
+ * lab 垫片：把每个「有 作品 维度的 standalone 场景池」克隆成 reply 形态孪生，供回复系统组装。
+ * 但**该 作品 已有手写的 reply 池时跳过**——科技讨论池已按规范写了篇幅正确的回复池，
+ * 不能再用顶层帖成段模板去当回复。仅旧 gacha 场景池（无手写回复）还靠孪生。
+ */
 function synthesizeReplyTwins(pools: Pool[]): Pool[] {
+  const scenesWithReply = new Set(
+    pools.filter((p) => p.dimensions[POOL_DIM_SHAPE] === 'reply' && p.dimensions['作品']).map((p) => p.dimensions['作品']),
+  );
   const twins: Pool[] = [];
   for (const p of pools) {
     if (p.dimensions[POOL_DIM_SHAPE] !== 'standalone') continue;
     if (!p.dimensions['作品']) continue; // 只孪生场景池（灌水水贴不作回复池）
+    if (scenesWithReply.has(p.dimensions['作品'])) continue; // 已有手写回复池，跳过孪生
     const twin: Pool = {
       id: `${p.id}·reply`,
       dimensions: { ...p.dimensions, [POOL_DIM_SHAPE]: 'reply' },
