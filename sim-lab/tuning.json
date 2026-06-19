@@ -9,7 +9,10 @@
   "pools": {
     "exprVarDefault": 0.5,
     "optionalProb": 0.5,
-    "defaultAffinity": 0.3
+    "defaultAffinity": 0.3,
+    "alignmentMatchWeight": { "match": 2.0, "neutral": 1.0, "mismatch": 0.2 },
+    "alignmentMatchWithin": 30,
+    "alignmentMismatchBeyond": 40
   },
 
   "alignment": {

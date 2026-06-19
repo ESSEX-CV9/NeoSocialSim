@@ -1,12 +1,13 @@
 {
+  "_note": "吐黑点。带 preferredAlignment 的按说话人性格加权。",
   "吐槽句": [
     "就是{黑点}有点劝退。",
     "可惜{黑点}还是老问题。",
-    "唯一难受的是{黑点}。",
-    "{黑点}确实有点顶不住。",
-    "槽点也明显，就是{黑点}。",
-    "要不是{黑点}早就冲了。",
-    "{黑点}这块是真心累。",
-    "扣分项还是{黑点}。"
+    "扣分项还是{黑点}。",
+    { "text": "客观说，{黑点}是明显短板。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
+    { "text": "理性看，{黑点}是要权衡的点。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
+    { "text": "就是{黑点}让人有点小失望啦。", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
+    { "text": "{黑点}？意料之中，懂的都懂。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+    { "text": "{黑点}是真垃圾，忍不了。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } }
   ]
 }

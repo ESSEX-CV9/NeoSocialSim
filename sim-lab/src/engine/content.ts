@@ -77,6 +77,11 @@ export function assembleFrom(world: World, npc: NpcRuntime, pool: Pool, rng: () 
     vars: { slangDensity: npc.persona.slangDensity },
     exprVarDefault: get<number>('pools.exprVarDefault'),
     optionalProb: get<number>('pools.optionalProb'),
+    // 按说话人 alignment 加权选片段，让不同性格的号腔调可辨地不同。
+    speaker: { lawfulness: npc.profile.alignment.lawfulness, morality: npc.profile.alignment.morality },
+    alignmentWeights: get<{ match: number; neutral: number; mismatch: number }>('pools.alignmentMatchWeight'),
+    alignmentMatchWithin: get<number>('pools.alignmentMatchWithin'),
+    alignmentMismatchBeyond: get<number>('pools.alignmentMismatchBeyond'),
   });
   if (!res) return null;
   const out: AssembledContent = { text: res.text, grammar: res.grammar, poolId: pool.id };

@@ -1,12 +1,14 @@
 {
+  "_note": "夸卖点。带 preferredAlignment 的按说话人性格加权。",
   "夸点句": [
     "说真的{卖点}是真有惊喜。",
-    "它的{卖点}确实比上代强不少。",
     "{卖点}这块是真没让我失望。",
-    "最大的优点还是{卖点}，体验拉满。",
-    "冲着{卖点}来的，没翻车。",
     "{卖点}的进步是肉眼可见的。",
-    "光{卖点}这一点就值回票价。",
-    "{卖点}属实是惊喜，比想象中强。"
+    { "text": "实测下来，{卖点}确实有提升。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
+    { "text": "客观说，{卖点}是它的加分项。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
+    { "text": "{卖点}真的绝了，爱死！", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
+    { "text": "冲着{卖点}就值了，太香！", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
+    { "text": "{卖点}确实可以，难得没翻车。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+    { "text": "{卖点}就是强，没什么好洗的。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } }
   ]
 }

@@ -1,9 +1,11 @@
 {
+  "_note": "通用收尾补充。带 preferredAlignment 的按说话人性格加权。",
   "补充句": [
-    "纯个人感受，轻喷。",
-    "预算有限，得好好选。",
     "主要还是看需求吧。",
-    "反正我是再观望一阵。",
-    "有不同意见欢迎讨论。"
+    "有不同意见欢迎讨论。",
+    { "text": "数据仅供参考，按需选择。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
+    { "text": "反正我是真心推荐！", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
+    { "text": "随便说说，别太当真。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+    { "text": "话糙理不糙。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } }
   ]
 }

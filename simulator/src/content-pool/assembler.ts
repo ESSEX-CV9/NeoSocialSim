@@ -29,6 +29,35 @@ export interface AssembleContext {
   exprVarDefault?: number | undefined;
   /** 标了 optional 但无 prob 的槽，出现概率（调用方从 tuning 取，缺省时回退中性值）。 */
   optionalProb?: number | undefined;
+  /** 说话人 alignment 双轴；提供后按片段 preferredAlignment 加权选片段（缺省=等权，向后兼容）。 */
+  speaker?: { lawfulness: number; morality: number } | undefined;
+  /** alignment 匹配三档权重（调用方从 tuning.pools.alignmentMatchWeight 取）。 */
+  alignmentWeights?: { match: number; neutral: number; mismatch: number } | undefined;
+  /** 平均轴距 ≤ 此值算 match（缺省 35）。 */
+  alignmentMatchWithin?: number | undefined;
+  /** 平均轴距 ≥ 此值算 mismatch（缺省 75）。 */
+  alignmentMismatchBeyond?: number | undefined;
+}
+
+/**
+ * 片段与说话人 alignment 的匹配权重：片段 preferredAlignment 与说话人双轴的平均距离落在
+ * match / neutral / mismatch 三档。无说话人 / 无权重 / 片段无 preferredAlignment 时返回 1（等权）。
+ * 这是「腔调由 alignment 加权」的落地（见 docs/m5-content-conflict-model），可选、向后兼容。
+ */
+function alignmentMatchFactor(frag: Fragment, ctx: AssembleContext): number {
+  const sp = ctx.speaker;
+  const w = ctx.alignmentWeights;
+  const pa = frag.preferredAlignment;
+  if (!sp || !w || !pa) return 1;
+  let dist = 0;
+  let n = 0;
+  if (pa.lawfulness !== undefined) { dist += Math.abs(sp.lawfulness - pa.lawfulness); n++; }
+  if (pa.morality !== undefined) { dist += Math.abs(sp.morality - pa.morality); n++; }
+  if (n === 0) return w.neutral;
+  const avg = dist / n;
+  if (avg <= (ctx.alignmentMatchWithin ?? 35)) return w.match;
+  if (avg >= (ctx.alignmentMismatchBeyond ?? 75)) return w.mismatch;
+  return w.neutral;
 }
 
 const SHAPES: readonly PoolShape[] = ['standalone', 'reply', 'quote'];
@@ -216,7 +245,8 @@ function pickSlot(
   const frags = fragmentsFor(component);
   if (!frags.length) return null;
   for (let i = 0; i < MAX_FRAGMENT_TRIES; i++) {
-    const frag = frags[Math.floor(ctx.rng() * frags.length)]!;
+    // 按说话人 alignment 对片段加权（无说话人时 alignmentMatchFactor 恒返回 1 = 等权）。
+    const frag = weightedPick(frags, (f) => alignmentMatchFactor(f, ctx), ctx.rng) ?? frags[0]!;
     const resolved = resolvePlaceholders(frag.text, fragmentsFor, ctx, 0);
     if (resolved !== null) return { raw: frag.text, text: resolved };
   }
@@ -242,7 +272,8 @@ function resolvePlaceholders(
       failed = true;
       return '';
     }
-    const frag = frags[Math.floor(ctx.rng() * frags.length)]!;
+    // 内联占位符（含两级组装里嵌套的句子角色）也按说话人 alignment 加权，使腔调差异落到实际句子上。
+    const frag = weightedPick(frags, (f) => alignmentMatchFactor(f, ctx), ctx.rng) ?? frags[0]!;
     const nested = resolvePlaceholders(frag.text, fragmentsFor, ctx, depth + 1);
     if (nested === null) {
       failed = true;

@@ -1,9 +1,15 @@
 {
+  "_note": "分享体裁收尾。带 preferredAlignment 的按说话人性格加权：理性70/30·热情20/70·阴阳-60/-40·直率-50/5。",
   "满意收尾": [
     "总体很满意。",
-    "这波不亏。",
     "用着挺香。",
-    "反正我是推荐。",
-    "真香警告。"
+    { "text": "综合评估，值得入。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
+    { "text": "性价比合理，推荐。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
+    { "text": "真香警告！冲！", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
+    { "text": "爱了爱了，无脑入！", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
+    { "text": "懂的都懂。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+    { "text": "不吹不黑，自己体会。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+    { "text": "好就是好，不解释。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } },
+    { "text": "就这么定了，别纠结。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } }
   ]
 }

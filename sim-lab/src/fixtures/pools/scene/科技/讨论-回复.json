@@ -8,15 +8,14 @@
         "主要还是看预算，{卖点}够用就行。",
         "{主体}我也在等，看看后面降不降。",
         "其实{黑点}才是真正劝退的点。",
-        "看需求吧，对{卖点}没要求就没必要。",
-        "{黑点}这个目前确实没什么好办法。",
-        "我倒觉得{卖点}没必要太纠结。",
-        "等等党不亏，{主体}迟早合适。",
-        "{主体}关键还是看{卖点}到不到位。",
-        "踩过坑，{黑点}是真得考虑清楚。",
-        "理性看，{卖点}和{黑点}得自己权衡。",
         "同样在纠结{主体}，蹲个后续。",
-        "建议再等等，{主体}现在不是好时机。"
+        { "text": "实测下来，{卖点}的提升其实有限。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
+        { "text": "理性看，{黑点}才是关键变量。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
+        { "text": "必须{主体}啊，{卖点}真的顶！", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
+        { "text": "{主体}冲就完事，别想太多！", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
+        { "text": "{卖点}？懂的都懂，别太当真。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+        { "text": "急啥，{黑点}不也有人吹（阴阳）。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+        { "text": "直说吧，{黑点}受不了就别上。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } }
       ]
     }
   }

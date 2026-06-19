@@ -1,10 +1,15 @@
 {
+  "_note": "观点体裁主句，点名主语。带 preferredAlignment 的按说话人性格加权。",
   "观点句": [
-    "说真的现在还是直接上{主体}。",
     "我一直觉得{主体}才是对的方向。",
-    "认真说，{主体}值得入，就冲{卖点}。",
-    "个人立场：{主体}没有不推荐的理由。",
     "别犹豫，{主体}就是现在的最优解。",
-    "讲道理，不上{主体}是要吃亏的。"
+    { "text": "客观讲，{主体}是当前同价位最优解。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
+    { "text": "理性分析，{主体}该入，就冲{卖点}。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
+    { "text": "真心安利{主体}，闭眼入不亏！", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
+    { "text": "{主体}真的绝，冲就完事了！", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
+    { "text": "{主体}？也就那样，吹得太过了。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+    { "text": "上{主体}的怕不是钱多，懂的都懂。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+    { "text": "说难听点，不上{主体}就是图省钱吃亏。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } },
+    { "text": "别废话，{主体}就是对的。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } }
   ]
 }

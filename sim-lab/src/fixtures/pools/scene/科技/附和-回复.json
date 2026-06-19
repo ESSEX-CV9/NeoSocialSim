@@ -7,13 +7,12 @@
       "主干句": [
         "确实，{卖点}这块我也觉得提升明显。",
         "同感，就是{黑点}有点劝退。",
-        "对对对，{主体}这波是真香。",
         "说到点上了，{黑点}确实顶不住。",
-        "赞同，{卖点}体验是真上来了。",
-        "+1，{主体}我也在用，挺满意。",
-        "懂哥啊，{卖点}就是它最大的优势。",
-        "没错，{黑点}就是劝退的关键。",
-        "握手，{主体}真心不错。"
+        { "text": "同意，从{卖点}看确实如此。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
+        { "text": "对对对！{主体}真的香爆！", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
+        { "text": "握手，{主体}我也无脑吹！", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
+        { "text": "懂的都懂，{黑点}嘛，呵呵。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+        { "text": "没错，{黑点}就是硬伤，不洗。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } }
       ]
     }
   }
