@@ -59,6 +59,8 @@ export function doReply(
   if (!content) return null;
   const sentiment = sentimentOfIntent(intent);
 
+  // 回复继承父帖领域（通用回复池本身无 作品），使回复也带领域、能被人接着回（多层楼）。
+  const replyScene = post.scene ?? content.scene;
   const reply = world.addPost({
     authorId: npc.profile.userId,
     text: content.text,
@@ -67,7 +69,7 @@ export function doReply(
     replyToId: post.id,
     rootId: post.rootId,
     sentiment,
-    ...(content.scene !== undefined ? { scene: content.scene } : {}),
+    ...(replyScene !== undefined ? { scene: replyScene } : {}),
     ...(content.mode !== undefined ? { mode: content.mode } : {}),
     ...(post.topic ? { topic: post.topic } : {}),
     trace: { poolId: content.poolId, grammar: content.grammar, intent },
@@ -80,17 +82,18 @@ export function doReply(
   const intentZh: Record<ReplyIntent, string> = { attack: '挑衅', mock: '阴阳', support: '夸夸', earnest: '正常' };
   log(`💬 ${npc.displayName} 回复 ${author?.displayName ?? post.authorId}（${intentZh[intent]}）：「${reply.text}」`);
 
-  // 接收方：立刻吃事件，可能被激怒。
-  if (author) receiveReply(world, author, reply, npc, log);
+  // 接收方：立刻吃事件，可能被激怒或被勾起接着聊。
+  if (author) receiveReply(world, author, reply, npc, rng, log);
   return reply;
 }
 
-/** 被回复者收到一条回复的全部后果：mood 事件 / 关系 / 记忆 / 可能激怒进 Beefing。 */
+/** 被回复者收到一条回复的全部后果：mood 事件 / 关系 / 记忆 / 敌意进 Beefing / 非敌意概率跟进。 */
 function receiveReply(
   world: World,
   target: NpcRuntime,
   reply: LabPost,
   from: NpcRuntime,
+  rng: () => number,
   log: (m: string) => void,
 ): void {
   const sentiment = reply.sentiment ?? 'neutral';
@@ -104,15 +107,24 @@ function receiveReply(
     at: world.simTime,
   });
 
-  if (sentiment !== 'hostile' || !isOnline(target, world.simTime)) return;
+  if (!isOnline(target, world.simTime)) return;
   if (target.activity.state === 'Beefing' || target.activity.state === 'Tilted') return;
 
-  if (shouldEscalateToBeef(target)) {
-    setState(target, 'Beefing', world.simTime, { targetUserId: from.profile.userId, targetPostId: reply.rootId });
-    const ttl = world.simTime + get<Record<string, number>>('activity.stateMaxDuration').Beefing!;
-    target.attention = { kind: 'user', id: String(from.profile.userId), ttl };
-    log(`🔥 ${target.displayName} 被 ${from.displayName} 激怒，进入对线！`);
-  } else {
+  if (sentiment === 'hostile') {
+    if (shouldEscalateToBeef(target)) {
+      setState(target, 'Beefing', world.simTime, { targetUserId: from.profile.userId, targetPostId: reply.rootId });
+      const ttl = world.simTime + get<Record<string, number>>('activity.stateMaxDuration').Beefing!;
+      target.attention = { kind: 'user', id: String(from.profile.userId), ttl };
+      log(`🔥 ${target.displayName} 被 ${from.displayName} 激怒，进入对线！`);
+    } else {
+      setState(target, 'InThread', world.simTime, { targetPostId: reply.rootId });
+    }
+    return;
+  }
+
+  // 非敌意：有概率进入该串接着聊（楼主回应、讨论延续成多层）；已在盯着这条串就不重复切换。
+  const alreadyHere = target.activity.state === 'InThread' && target.activity.targetPostId === reply.rootId;
+  if (!alreadyHere && rng() < get<number>('reaction.followUpOnReplyProb')) {
     setState(target, 'InThread', world.simTime, { targetPostId: reply.rootId });
   }
 }
@@ -167,7 +179,9 @@ export function watchThread(world: World, npc: NpcRuntime, rng: () => number, lo
     if (!post.topic) continue;
     const rel = relevance(npc, post);
     if (rel < ignore) continue;
-    if (rng() < replyProb(npc, rel)) {
+    let p = replyProb(npc, rel);
+    if (repliedToRecently(npc, post.authorId, world.simTime)) p *= get<number>('memory.replyNoveltyPenalty');
+    if (rng() < p) {
       doReply(world, npc, post, rng, log);
       break;
     }

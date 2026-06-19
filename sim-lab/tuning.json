@@ -67,12 +67,13 @@
 
   "reaction": {
     "relevanceWeights": { "interest": 1.0, "faction": 0.8, "rivalFaction": 0.9, "universal": 0.4, "baseline": 0.05 },
-    "browseScanLimit": 12,
+    "browseScanLimit": 25,
     "ignoreBelowRelevance": 0.35,
-    "replyBaseProb": 0.5,
-    "replyEnergyFactor": 0.006,
+    "replyBaseProb": 0.7,
+    "replyEnergyFactor": 0.01,
     "likeBaseProb": 0.45,
-    "_note": "browseProb→进 Browsing 后每 tick 扫最近 browseScanLimit 条未读帖。relevance 低于 ignoreBelowRelevance 直接略过（非 beef 目标）。回复概率= replyBaseProb × (energy*factor) × relevance，再被新鲜度抑制。"
+    "followUpOnReplyProb": 0.55,
+    "_note": "browseProb→进 Browsing 后每 tick 扫最近 browseScanLimit 条未读帖。relevance 低于 ignoreBelowRelevance 直接略过（非 beef 目标）。回复概率= replyBaseProb × (energy*factor) × relevance，再被新鲜度抑制。followUpOnReplyProb：收到非敌意回复时进入该串接着聊的概率（让楼主回应、讨论延续成多层）。"
   },
 
   "intent": {
