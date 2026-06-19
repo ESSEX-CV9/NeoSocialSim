@@ -88,9 +88,9 @@ export function applyBoredomDynamics(npc: NpcRuntime, simMinutes: number): void 
   npc.mood.boredom = Math.min(100, npc.mood.boredom + dyn.gainPerMin * damp * simMinutes);
 }
 
-/** 发帖后把无聊清回基线（找到事干了）。 */
+/** 发帖后把无聊清到 resetTo（找到事干了、不无聊了）。 */
 export function resetBoredom(npc: NpcRuntime): void {
-  npc.mood.boredom = moodBaseline(npc.persona).boredom;
+  npc.mood.boredom = get<number>('mood.boredom.resetTo');
 }
 
 /** 应用一个引擎事件到 mood（valence 类按 insecurity 放大）。 */

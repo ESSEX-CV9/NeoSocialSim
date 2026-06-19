@@ -66,7 +66,8 @@
     "boredom": {
       "gainPerMin": 0.6,
       "attentionSpanDamp": 0.006,
-      "_note": "无聊在线时随时间涨（耐心 attentionSpan 高的人涨得慢），驱动 Browsing→Composing；发帖后清回基线。boredom 不再走 decay。"
+      "resetTo": 8,
+      "_note": "无聊在线时随时间涨（耐心 attentionSpan 高的人涨得慢），驱动上线与 Browsing→Composing；发帖后清到 resetTo。boredom 不再走 decay。Lurking 时也涨——歇着歇着就无聊了，攒够才上线。"
     },
     "_note": "baseline 用派生规则（同 alignment.derive），ctx 为该 NPC 的 persona 8 维。decay 每模拟分钟向 baseline 线性回归（energy/boredom 除外，由各自动态接管）。insecurityValenceMult：valence 类事件按 (1 + insecurity*mult) 放大跌幅。"
   },
@@ -116,7 +117,7 @@
 
   "activity": {
     "transitions": {
-      "Lurking_to_Browsing":   { "baseProbPerTick": 0.4, "energyFactor": 0.005 },
+      "Lurking_to_Browsing":   { "wakeBaseProb": 0.02, "wakeBoredomFactor": 0.008, "boredomWakeFloor": 80 },
       "Browsing_to_Composing": { "cooldownMs": 1800000, "baseProbPerTick": 0.08, "boredomFactor": 0.002, "socialNeedFactor": 0.001 },
       "InThread_to_Beefing":   { "hostileTriggerCount": 1, "volatilityFactor": 0.012, "minVolatility": 45 }
     },

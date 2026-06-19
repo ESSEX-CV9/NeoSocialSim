@@ -39,10 +39,15 @@ export function stateExpired(npc: NpcRuntime, simTime: number): boolean {
   return npc.activity.enteredAt + max < simTime;
 }
 
-/** Lurking → Browsing 概率/tick：基础 + energy 系数。 */
-export function pLurkingToBrowsing(npc: NpcRuntime): number {
-  const t = get<{ baseProbPerTick: number; energyFactor: number }>('activity.transitions.Lurking_to_Browsing');
-  return t.baseProbPerTick + npc.mood.energy * t.energyFactor;
+/** Lurking → Browsing 概率/tick：由无聊驱动（越无聊越想上线）。精力是否够另在 engine 用 wakeThreshold 把门。 */
+export function lurkingWakeProb(npc: NpcRuntime): number {
+  const t = get<{ wakeBaseProb: number; wakeBoredomFactor: number }>('activity.transitions.Lurking_to_Browsing');
+  return t.wakeBaseProb + npc.mood.boredom * t.wakeBoredomFactor;
+}
+
+/** 无聊到此即保底上线（避免歇够了却因概率一直不上线）。 */
+export function boredomWakeFloor(): number {
+  return get<{ boredomWakeFloor: number }>('activity.transitions.Lurking_to_Browsing').boredomWakeFloor;
 }
 
 /** Browsing → Composing 概率/tick：基础 + boredom + socialNeed，受发帖冷却门控。 */

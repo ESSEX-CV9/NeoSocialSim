@@ -17,7 +17,8 @@ import { decaySalience } from './systems/relationship-system';
 import {
   isOnline,
   pBrowsingToComposing,
-  pLurkingToBrowsing,
+  lurkingWakeProb,
+  boredomWakeFloor,
   setState,
   stateExpired,
 } from './systems/activity-system';
@@ -78,9 +79,12 @@ export class Engine {
 
       case 'Lurking':
         if (!online) { setState(npc, 'Offline', w.simTime); break; }
-        // 精力没回到"够用"前继续休息（潜水回血），不上线浏览。
+        // 精力没回到"够用"前继续休息（精力继续回血、无聊继续涨），不上线。
         if (npc.mood.energy < energyThresholds().wake) break;
-        if (rng() < pLurkingToBrowsing(npc)) setState(npc, 'Browsing', w.simTime);
+        // 精力够了也不立刻上：由无聊决定（越无聊越可能上）；无聊封顶保底上线。
+        if (npc.mood.boredom >= boredomWakeFloor() || rng() < lurkingWakeProb(npc)) {
+          setState(npc, 'Browsing', w.simTime);
+        }
         break;
 
       case 'Browsing': {
