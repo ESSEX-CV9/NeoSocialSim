@@ -2,7 +2,16 @@ import type { LoadedPools } from '@socialsim/shared';
 import { get } from './tuning';
 import { World } from './world';
 import { SIM_MS_PER_HOUR, SIM_MS_PER_MINUTE } from './util';
-import { decayMood, applyMoodEvent } from './systems/mood-system';
+import {
+  decayMood,
+  applyMoodEvent,
+  applyEnergyDynamics,
+  applyBoredomDynamics,
+  resetBoredom,
+  spendEnergy,
+  energyThresholds,
+  energyCosts,
+} from './systems/mood-system';
 import { expireMemory } from './systems/memory-system';
 import { decaySalience } from './systems/relationship-system';
 import {
@@ -50,6 +59,8 @@ export class Engine {
     expireMemory(npc, this.world.simTime);
     decayMood(npc, simMinutes);
     decaySalience(npc, simHours);
+    applyEnergyDynamics(npc, simMinutes); // 活动耗精力、休息回血
+    applyBoredomDynamics(npc, simMinutes); // 在线越久越无聊
     if (npc.attention && npc.attention.ttl < this.world.simTime) npc.attention = null;
   }
 
@@ -67,11 +78,14 @@ export class Engine {
 
       case 'Lurking':
         if (!online) { setState(npc, 'Offline', w.simTime); break; }
+        // 精力没回到"够用"前继续休息（潜水回血），不上线浏览。
+        if (npc.mood.energy < energyThresholds().wake) break;
         if (rng() < pLurkingToBrowsing(npc)) setState(npc, 'Browsing', w.simTime);
         break;
 
       case 'Browsing': {
         if (!online) { setState(npc, 'Lurking', w.simTime); break; }
+        if (npc.mood.energy < energyThresholds().tired) { setState(npc, 'Lurking', w.simTime); break; } // 累了下线歇
         if (rng() < pBrowsingToComposing(npc, w.simTime)) { setState(npc, 'Composing', w.simTime); break; }
         const outcome = browseAndReact(w, npc, rng, log);
         // 若回复中被对方激怒，receiveReply 可能已把我切到 Beefing/InThread；否则进入所回的串盯梢。
@@ -81,13 +95,16 @@ export class Engine {
         break;
       }
 
-      case 'Composing':
-        composeTopPost(w, npc, rng, log);
+      case 'Composing': {
+        const posted = composeTopPost(w, npc, rng, log);
+        if (posted) { spendEnergy(npc, energyCosts().compose); resetBoredom(npc); } // 发帖耗精力、清无聊
         setState(npc, 'Browsing', w.simTime);
         break;
+      }
 
       case 'InThread': {
         if (!online) { setState(npc, 'Lurking', w.simTime); break; }
+        if (npc.mood.energy < energyThresholds().tired) { setState(npc, 'Lurking', w.simTime); break; } // 累了歇
         if (stateExpired(npc, w.simTime)) { setState(npc, 'Browsing', w.simTime); break; }
         const acted = watchThread(w, npc, rng, log);
         // 串里没新动静就退回浏览（避免空盯）。被怼升级由 receiveReply 处理（切到 Beefing）。
@@ -101,6 +118,7 @@ export class Engine {
 
       case 'Hyped': {
         if (stateExpired(npc, w.simTime)) { setState(npc, 'Lurking', w.simTime); break; }
+        if (npc.mood.energy < energyThresholds().tired) { setState(npc, 'Lurking', w.simTime); break; }
         if (!online) { setState(npc, 'Offline', w.simTime); break; }
         // 亢奋：照常浏览互动（频率天然更高，因为停留在活跃态）。
         browseAndReact(w, npc, rng, log);

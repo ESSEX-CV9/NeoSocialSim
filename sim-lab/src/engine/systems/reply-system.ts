@@ -3,7 +3,7 @@ import { assembleFrom, bindPoolToTopic, modeForIntent, selectPool } from '../con
 import { decideReplyIntent, relevance, sentimentOfIntent } from '../intent';
 import { addMemory, repliedToRecently } from './memory-system';
 import { applyInteraction } from './relationship-system';
-import { applyMoodEvent } from './mood-system';
+import { applyMoodEvent, energyCosts, spendEnergy } from './mood-system';
 import { isOnline, setState, shouldEscalateToBeef } from './activity-system';
 import type { LabPost, NpcRuntime, ReplyIntent } from '../types';
 import type { World } from '../world';
@@ -75,7 +75,8 @@ export function doReply(
     trace: { poolId: content.poolId, grammar: content.grammar, intent },
   });
 
-  // 发起方：记忆 + 关系（攻击对方后自己对其好感也降）。
+  // 发起方：耗精力 + 记忆 + 关系（攻击对方后自己对其好感也降）。
+  spendEnergy(npc, energyCosts().reply);
   addMemory(npc, { type: 'replied_to', to: post.authorId, postId: reply.id, at: world.simTime });
   applyInteraction(npc, post.authorId, 'replied', world.simTime, sentiment);
   const author = world.npcById(post.authorId);

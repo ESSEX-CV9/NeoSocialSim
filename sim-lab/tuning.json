@@ -54,7 +54,21 @@
       "confidence": [0, 100]
     },
     "insecurityValenceMult": 0.01,
-    "_note": "baseline 用派生规则（同 alignment.derive），ctx 为该 NPC 的 persona 8 维。decay 每模拟分钟向 baseline 线性回归。insecurityValenceMult：valence 类事件按 (1 + insecurity*mult) 放大跌幅。"
+    "energy": {
+      "costPerMin": { "Browsing": 2.5, "InThread": 2.0, "Beefing": 3.0, "Hyped": 2.0 },
+      "composeCost": 14,
+      "replyCost": 4,
+      "restRegenPerMin": 0.7,
+      "tiredThreshold": 20,
+      "wakeThreshold": 55,
+      "_note": "精力=消耗品：活动状态每分钟扣 costPerMin、发帖扣 composeCost、回复扣 replyCost；休息(非活动态)按 restRegenPerMin 回血到基线。低于 tiredThreshold 累了下线休息，回到 wakeThreshold 才再上线。energy 不再走 decay（由本动态接管）。"
+    },
+    "boredom": {
+      "gainPerMin": 0.6,
+      "attentionSpanDamp": 0.006,
+      "_note": "无聊在线时随时间涨（耐心 attentionSpan 高的人涨得慢），驱动 Browsing→Composing；发帖后清回基线。boredom 不再走 decay。"
+    },
+    "_note": "baseline 用派生规则（同 alignment.derive），ctx 为该 NPC 的 persona 8 维。decay 每模拟分钟向 baseline 线性回归（energy/boredom 除外，由各自动态接管）。insecurityValenceMult：valence 类事件按 (1 + insecurity*mult) 放大跌幅。"
   },
 
   "events": {

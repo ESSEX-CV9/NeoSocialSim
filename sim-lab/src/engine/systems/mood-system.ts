@@ -30,17 +30,67 @@ export function initMood(persona: PersonaTraits): Mood {
   return moodBaseline(persona);
 }
 
-/** 每 tick：mood 向 baseline 线性回归 simMinutes 分钟的量。 */
+/** 每 tick：mood 向 baseline 线性回归 simMinutes 分钟的量。energy/boredom 除外（各自动态接管）。 */
 export function decayMood(npc: NpcRuntime, simMinutes: number): void {
   const base = moodBaseline(npc.persona);
   const rates = get<Record<MoodDim, number>>('mood.decayPerSimMinute');
   for (const dim of MOOD_DIMS) {
+    if (dim === 'energy' || dim === 'boredom') continue;
     const cur = npc.mood[dim];
     const target = base[dim];
     const step = rates[dim] * simMinutes;
     if (cur > target) npc.mood[dim] = Math.max(target, cur - step);
     else if (cur < target) npc.mood[dim] = Math.min(target, cur + step);
   }
+}
+
+interface EnergyDyn {
+  costPerMin: Record<string, number>;
+  composeCost: number;
+  replyCost: number;
+  restRegenPerMin: number;
+  tiredThreshold: number;
+  wakeThreshold: number;
+}
+
+/** 精力动态：活动状态按 costPerMin 扣、休息态回血到基线。每 tick 调用。 */
+export function applyEnergyDynamics(npc: NpcRuntime, simMinutes: number): void {
+  const dyn = get<EnergyDyn>('mood.energy');
+  const cost = dyn.costPerMin[npc.activity.state];
+  if (cost !== undefined) {
+    npc.mood.energy = Math.max(0, npc.mood.energy - cost * simMinutes);
+  } else {
+    const cap = moodBaseline(npc.persona).energy;
+    npc.mood.energy = Math.min(cap, npc.mood.energy + dyn.restRegenPerMin * simMinutes);
+  }
+}
+
+/** 一次性精力开销（发帖 / 回复等动作触发）。 */
+export function spendEnergy(npc: NpcRuntime, amount: number): void {
+  npc.mood.energy = Math.max(0, npc.mood.energy - amount);
+}
+
+export function energyThresholds(): { tired: number; wake: number } {
+  const dyn = get<EnergyDyn>('mood.energy');
+  return { tired: dyn.tiredThreshold, wake: dyn.wakeThreshold };
+}
+
+export function energyCosts(): { compose: number; reply: number } {
+  const dyn = get<EnergyDyn>('mood.energy');
+  return { compose: dyn.composeCost, reply: dyn.replyCost };
+}
+
+/** 无聊动态：在线时随时间涨（耐心高涨得慢），上限 100。Offline 不涨。 */
+export function applyBoredomDynamics(npc: NpcRuntime, simMinutes: number): void {
+  if (npc.activity.state === 'Offline') return;
+  const dyn = get<{ gainPerMin: number; attentionSpanDamp: number }>('mood.boredom');
+  const damp = Math.max(0, 1 - npc.persona.attentionSpan * dyn.attentionSpanDamp);
+  npc.mood.boredom = Math.min(100, npc.mood.boredom + dyn.gainPerMin * damp * simMinutes);
+}
+
+/** 发帖后把无聊清回基线（找到事干了）。 */
+export function resetBoredom(npc: NpcRuntime): void {
+  npc.mood.boredom = moodBaseline(npc.persona).boredom;
 }
 
 /** 应用一个引擎事件到 mood（valence 类按 insecurity 放大）。 */
