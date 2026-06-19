@@ -14,8 +14,8 @@ export function composeTopPost(
 ): LabPost | null {
   const pool = selectPool(world, npc, 'standalone', undefined, rng);
   if (!pool) return null;
-  // 先定话题（这帖具体聊哪个主体/卖点/黑点），绑进池再组装；回复将继承此话题。
-  const topic = pool.dimensions['作品'] ? pickTopic(world, pool.dimensions['作品'], rng) : null;
+  // 先定话题（这帖具体聊哪个主体/卖点/黑点，从对象池自带料里选兼容组合），绑进池再组装；回复将继承此话题。
+  const topic = pickTopic(pool, rng);
   const content = assembleFrom(world, npc, bindPoolToTopic(pool, topic), rng);
   if (!content) return null;
 

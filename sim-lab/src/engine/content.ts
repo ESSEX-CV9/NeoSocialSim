@@ -1,9 +1,11 @@
 import type { Fragment, Pool, PoolShape } from '@socialsim/shared';
 import { assembleDetailed, poolShape } from './assembler';
 import { get } from './tuning';
-import { SCENE_TOPIC_VARS } from '../fixtures/topics';
 import type { NpcRuntime, PostTopic, ReplyIntent } from './types';
 import type { World } from './world';
+
+/** 顶层帖话题要绑的变量键（对象自带料的通用洞）。各对象池自带这三类兼容片段。 */
+const TOPIC_KEYS = ['主体', '卖点', '黑点'] as const;
 
 /**
  * 选池 + 组装：把状态机决出的「形态 + 模式（意图）」翻译成一条实际文本。
@@ -85,16 +87,19 @@ export function assembleFrom(world: World, npc: NpcRuntime, pool: Pool, rng: () 
   return out;
 }
 
-/** 为某领域定一个话题：按 SCENE_TOPIC_VARS 列出的变量组件各随机选一个具体值。无 schema 的领域返回 null。 */
-export function pickTopic(world: World, scene: string, rng: () => number): PostTopic | null {
-  const vars = SCENE_TOPIC_VARS[scene];
-  if (!vars) return null;
+/**
+ * 为一个对象池定话题：从该池自带的 主体/卖点/黑点 片段里各随机选一个具体值。
+ * 对象自带料保证选出的组合彼此兼容（如本地AI池里没有"API限速"）。无 作品 维度的池返回 null。
+ */
+export function pickTopic(pool: Pool, rng: () => number): PostTopic | null {
+  const scene = pool.dimensions['作品'];
+  if (!scene) return null;
   const bindings: Record<string, string> = {};
-  for (const comp of vars) {
-    const frags = world.pools.components[comp];
+  for (const key of TOPIC_KEYS) {
+    const frags = pool.fragments?.[key];
     if (frags && frags.length) {
       const picked = frags[Math.floor(rng() * frags.length)];
-      if (picked) bindings[comp] = picked.text;
+      if (picked) bindings[key] = picked.text;
     }
   }
   return { scene, bindings };

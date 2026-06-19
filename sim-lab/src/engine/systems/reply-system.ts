@@ -52,8 +52,8 @@ export function doReply(
 ): LabPost | null {
   const intent = forcedIntent ?? decideReplyIntent(npc, post, rng);
   const mode = modeForIntent(intent);
-  // 按父帖领域选回复池（治领域串），并继承父帖话题（回复接住父帖在聊的主体/卖点/黑点）。
-  const pool = selectPool(world, npc, 'reply', mode, rng, post.scene);
+  // 回复池通用（不按对象分）：回复的名词全部来自继承父帖话题的绑定，领域一致由绑定根治。
+  const pool = selectPool(world, npc, 'reply', mode, rng);
   if (!pool) return null;
   const content = assembleFrom(world, npc, bindPoolToTopic(pool, post.topic), rng);
   if (!content) return null;
