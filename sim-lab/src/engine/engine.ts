@@ -52,7 +52,26 @@ export class Engine {
       this.maintain(npc, simMinutes, simHours);
       this.stepFsm(npc);
     }
+    this.checkDeadPosts();
     return this.snapshot();
+  }
+
+  /** 死帖判定：讨论顶层帖过 deadPostAfterMin 仍零互动 → 作者吃 ownPostDead（情绪/自信往下）。每帖只判一次。 */
+  private checkDeadPosts(): void {
+    const w = this.world;
+    const afterMs = get<number>('reaction.deadPostAfterMin') * SIM_MS_PER_MINUTE;
+    for (const p of w.posts) {
+      if (p.deadChecked || p.shape !== 'standalone' || !p.topic) continue;
+      if (w.simTime - p.createdAt < afterMs) continue;
+      p.deadChecked = true;
+      if (p.likedBy.size === 0 && p.replyIds.length === 0) {
+        const author = w.npcById(p.authorId);
+        if (author) {
+          applyMoodEvent(author, 'ownPostDead');
+          this.log.push(`🪹 ${author.displayName} 的帖没人理，有点失落`);
+        }
+      }
+    }
   }
 
   /** 每 tick 维护：记忆过期、mood/salience 衰减、attention 超时清理。 */

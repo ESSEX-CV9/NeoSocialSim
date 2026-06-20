@@ -113,6 +113,8 @@ export interface LabPost {
   likedBy: Set<number>;
   /** 已有回复的 id。 */
   replyIds: string[];
+  /** 已做过"死帖"判定（顶层帖过时零互动触发 ownPostDead 后置位，避免重复触发）。 */
+  deadChecked?: boolean;
 }
 
 /** 引擎对外暴露的一次 tick 后世界快照（UI 订阅）。 */

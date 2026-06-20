@@ -1,11 +1,39 @@
 import type { Fragment, Pool, PoolShape } from '@socialsim/shared';
-import { assembleDetailed, poolShape } from './assembler';
+import { assembleDetailed, poolShape, weightedPick } from './assembler';
 import { get } from './tuning';
+import { moodBaseline } from './systems/mood-system';
 import type { NpcRuntime, PostTopic, ReplyIntent } from './types';
 import type { World } from './world';
 
 /** 顶层帖话题要绑的变量键（对象自带料的通用洞）。各对象池自带这三类兼容片段。 */
 const TOPIC_KEYS = ['主体', '卖点', '黑点'] as const;
+
+/** 顶层帖体裁（对应 段落-<体裁> 组件）。 */
+export const GENRES = ['分享', '吐槽', '测评', '观点', '求讨论'] as const;
+export type Genre = (typeof GENRES)[number];
+
+/**
+ * 按当前情绪挑一个体裁：权重 = base + valence×valenceBias + (confidence−自身基线)×confidenceBias。
+ * 心情好→晒/安利多、吐槽少；自信高于平时→敢下结论(观点/测评)、少求讨论。让情绪可见地改变发帖类型。
+ */
+export function pickGenre(npc: NpcRuntime, rng: () => number): Genre {
+  const cfg = get<{
+    base: Record<string, number>;
+    floor: number;
+    valenceBias: Record<string, number>;
+    confidenceBias: Record<string, number>;
+  }>('genre');
+  const v = npc.mood.valence;
+  const confDelta = npc.mood.confidence - moodBaseline(npc.persona).confidence;
+  const weighted = GENRES.map((g) => ({
+    g,
+    w: Math.max(
+      cfg.floor,
+      (cfg.base[g] ?? 1) + v * (cfg.valenceBias[g] ?? 0) + confDelta * (cfg.confidenceBias[g] ?? 0),
+    ),
+  }));
+  return (weightedPick(weighted, (x) => x.w, rng)?.g ?? '求讨论') as Genre;
+}
 
 /**
  * 选池 + 组装：把状态机决出的「形态 + 模式（意图）」翻译成一条实际文本。

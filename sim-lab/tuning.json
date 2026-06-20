@@ -38,7 +38,7 @@
   },
 
   "mood": {
-    "decayPerSimMinute": { "energy": 0.4, "valence": 0.5, "volatility": 1.0, "boredom": 0.3, "confidence": 0.3 },
+    "decayPerSimMinute": { "energy": 0.4, "valence": 0.12, "volatility": 1.0, "boredom": 0.3, "confidence": 0.06 },
     "baseline": {
       "energy":     { "base": 30, "socialNeed": 0.7 },
       "valence":    { "base": 0 },
@@ -73,14 +73,15 @@
   },
 
   "events": {
-    "ownPostLiked":            { "valence": 2, "energy": 1 },
-    "ownPostReplied_friendly": { "valence": 4, "energy": 3 },
+    "ownPostLiked":            { "valence": 4, "energy": 1, "confidence": 3 },
+    "ownPostReplied_friendly": { "valence": 8, "energy": 3, "confidence": 6 },
     "ownPostReplied_hostile":  { "valence": -6, "volatility": 12, "energy": 2 },
-    "ownPostReplied_neutral":  { "valence": 1, "energy": 1 },
+    "ownPostReplied_neutral":  { "valence": 3, "energy": 1, "confidence": 2 },
+    "ownPostDead":             { "valence": -8, "confidence": -6, "energy": -1 },
     "ownReplyDunked":          { "valence": -12, "confidence": -6, "volatility": 8 },
     "wonBeef":                 { "valence": 12, "confidence": 10, "energy": 8 },
     "lostBeef":                { "valence": -14, "confidence": -8, "energy": -6 },
-    "_note": "事件瞬时增减；valence 类按 insecurity 放大（见 mood.insecurityValenceMult）。"
+    "_note": "事件瞬时增减；valence 类按 insecurity 放大（见 mood.insecurityValenceMult）。ownPostDead=自帖过时仍零互动（和平场景里情绪/自信往下的来源）。"
   },
 
   "reaction": {
@@ -91,7 +92,16 @@
     "replyEnergyFactor": 0.01,
     "likeBaseProb": 0.45,
     "followUpOnReplyProb": 0.55,
-    "_note": "browseProb→进 Browsing 后每 tick 扫最近 browseScanLimit 条未读帖。relevance 低于 ignoreBelowRelevance 直接略过（非 beef 目标）。回复概率= replyBaseProb × (energy*factor) × relevance，再被新鲜度抑制。followUpOnReplyProb：收到非敌意回复时进入该串接着聊的概率（让楼主回应、讨论延续成多层）。"
+    "deadPostAfterMin": 45,
+    "_note": "browseProb→进 Browsing 后每 tick 扫最近 browseScanLimit 条未读帖。relevance 低于 ignoreBelowRelevance 直接略过（非 beef 目标）。回复概率= replyBaseProb × (energy*factor) × relevance，再被新鲜度抑制。followUpOnReplyProb：收到非敌意回复时进入该串接着聊的概率。deadPostAfterMin：讨论帖过此时长仍零互动即判死帖、触发 ownPostDead。"
+  },
+
+  "genre": {
+    "base": { "分享": 1.3, "吐槽": 1.0, "测评": 0.9, "观点": 1.0, "求讨论": 0.9 },
+    "floor": 0.05,
+    "valenceBias": { "分享": 0.02, "吐槽": -0.02, "观点": 0.008, "求讨论": -0.006 },
+    "confidenceBias": { "观点": 0.03, "测评": 0.015, "分享": 0.008, "求讨论": -0.035 },
+    "_note": "顶层帖体裁选择权重=base + valence×valenceBias + (confidence-自身基线)×confidenceBias，下限 floor。心情好→晒/安利多、吐槽少；自信高于平时→观点/测评多、求讨论少。confidence 基线=egoSize（派生）。"
   },
 
   "intent": {

@@ -1,4 +1,4 @@
-import { assembleFrom, bindPoolToTopic, pickTopic, selectPool } from '../content';
+import { assembleFrom, bindPoolToTopic, GENRES, pickGenre, pickTopic, selectPool } from '../content';
 import type { LabPost, NpcRuntime } from '../types';
 import type { World } from '../world';
 
@@ -14,9 +14,13 @@ export function composeTopPost(
 ): LabPost | null {
   const pool = selectPool(world, npc, 'standalone', undefined, rng);
   if (!pool) return null;
-  // 先定话题（这帖具体聊哪个主体/卖点/黑点，从对象池自带料里选兼容组合），绑进池再组装；回复将继承此话题。
+  // 先定话题（具体聊哪个主体/卖点/黑点）+ 按情绪定体裁；组装时只放行所选体裁的段落。
   const topic = pickTopic(pool, rng);
-  const content = assembleFrom(world, npc, bindPoolToTopic(pool, topic), rng);
+  const genre = pickGenre(npc, rng);
+  const bound = bindPoolToTopic(pool, topic);
+  const frags = { ...(bound.fragments ?? {}) };
+  for (const g of GENRES) if (g !== genre) frags[`段落-${g}`] = []; // 其余体裁置空→只用所选体裁
+  const content = assembleFrom(world, npc, { ...bound, fragments: frags }, rng);
   if (!content) return null;
 
   const post = world.addPost({
