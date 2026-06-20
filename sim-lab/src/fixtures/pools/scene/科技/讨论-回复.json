@@ -14,7 +14,7 @@
         { "text": "必须{主体}啊，{卖点}真的顶！", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
         { "text": "{主体}冲就完事，别想太多！", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
         { "text": "{卖点}？懂的都懂，别太当真。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
-        { "text": "急啥，{黑点}不也有人吹（阴阳）。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+        { "text": "急啥，{黑点}不也有人吹。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
         { "text": "直说吧，{黑点}受不了就别上。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } }
       ]
     }

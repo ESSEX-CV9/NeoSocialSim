@@ -1,5 +1,5 @@
 import { get } from '../tuning';
-import { assembleFrom, bindPoolToTopic, modeForIntent, selectPool } from '../content';
+import { assembleFrom, bindPoolToTopic, modeForIntent, rivalTopicFor, selectPool } from '../content';
 import { decideReplyIntent, relevance, sentimentOfIntent } from '../intent';
 import { addMemory, repliedToRecently } from './memory-system';
 import { applyInteraction } from './relationship-system';
@@ -52,15 +52,22 @@ export function doReply(
 ): LabPost | null {
   const intent = forcedIntent ?? decideReplyIntent(npc, post, rng);
   const mode = modeForIntent(intent);
-  // 回复池通用（不按对象分）：回复的名词全部来自继承父帖话题的绑定，领域一致由绑定根治。
   const pool = selectPool(world, npc, 'reply', mode, rng);
   if (!pool) return null;
-  const content = assembleFrom(world, npc, bindPoolToTopic(pool, post.topic), rng);
-  if (!content) return null;
   const sentiment = sentimentOfIntent(intent);
+  // 话题绑定：敌意回复骂"对手阵营的产品"（不继承本帖话题，否则两边骂同一目标、变成同立场对吵）；
+  // 非敌意则继承父帖话题接话。
+  let topic = post.topic;
+  if (sentiment === 'hostile') {
+    const opp = world.npcById(post.authorId);
+    const rt = opp ? rivalTopicFor(world, npc, opp, rng) : null;
+    if (rt) topic = rt;
+  }
+  const content = assembleFrom(world, npc, bindPoolToTopic(pool, topic), rng);
+  if (!content) return null;
 
-  // 回复继承父帖领域（通用回复池本身无 作品），使回复也带领域、能被人接着回（多层楼）。
-  const replyScene = post.scene ?? content.scene;
+  // 回复带领域（取自所用话题），使其能被对应阵营的人接着回（多层楼 / 对线延续）。
+  const replyScene = topic?.scene ?? post.scene ?? content.scene;
   const reply = world.addPost({
     authorId: npc.profile.userId,
     text: content.text,
@@ -71,7 +78,7 @@ export function doReply(
     sentiment,
     ...(replyScene !== undefined ? { scene: replyScene } : {}),
     ...(content.mode !== undefined ? { mode: content.mode } : {}),
-    ...(post.topic ? { topic: post.topic } : {}),
+    ...(topic ? { topic } : {}),
     trace: { poolId: content.poolId, grammar: content.grammar, intent },
   });
 

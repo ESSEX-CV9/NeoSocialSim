@@ -2,6 +2,7 @@ import type { Fragment, Pool, PoolShape } from '@socialsim/shared';
 import { assembleDetailed, poolShape, weightedPick } from './assembler';
 import { get } from './tuning';
 import { moodBaseline } from './systems/mood-system';
+import { isRivalScene } from '../fixtures/cast';
 import type { NpcRuntime, PostTopic, ReplyIntent } from './types';
 import type { World } from './world';
 
@@ -136,6 +137,24 @@ export function pickTopic(pool: Pool, rng: () => number): PostTopic | null {
     }
   }
   return { scene, bindings };
+}
+
+/**
+ * 取「对手阵营的产品」当话题——撕逼时骂对家的东西，而不是继承本帖话题（否则两边会骂同一个目标、变成同立场对吵）。
+ * 在对手 factions 里找与说话人对立的领域，从该领域对象池新抽一个 主体/卖点/黑点。找不到对立领域返回 null。
+ */
+export function rivalTopicFor(
+  world: World,
+  speaker: NpcRuntime,
+  opponent: NpcRuntime,
+  rng: () => number,
+): PostTopic | null {
+  for (const f of opponent.profile.factions) {
+    if (!isRivalScene(f, speaker.profile.factions)) continue;
+    const pool = world.pools.pools.find((p) => poolShape(p) === 'standalone' && p.dimensions['作品'] === f);
+    if (pool) return pickTopic(pool, rng);
+  }
+  return null;
 }
 
 /**
