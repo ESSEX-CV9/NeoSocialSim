@@ -94,6 +94,7 @@
     "likeBaseProb": 0.45,
     "followUpOnReplyProb": 0.55,
     "deadPostAfterMin": 45,
+    "relationshipPull": { "strangerBase": 0.55, "salienceWeight": 0.6, "affinityAbsWeight": 0.5, "max": 1.6 },
     "_note": "browseProb→进 Browsing 后每 tick 扫最近 browseScanLimit 条未读帖。relevance 低于 ignoreBelowRelevance 直接略过（非 beef 目标）。回复概率= replyBaseProb × (energy*factor) × relevance，再被新鲜度抑制。followUpOnReplyProb：收到非敌意回复时进入该串接着聊的概率。deadPostAfterMin：讨论帖过此时长仍零互动即判死帖、触发 ownPostDead。"
   },
 
@@ -109,7 +110,7 @@
     "hostility": {
       "base": -0.2,
       "rivalFaction": 0.45,
-      "lowAffinity": 0.4,
+      "affinityNeg": 0.006,
       "volatility": 0.004,
       "combativeness": 0.004,
       "negValence": 0.003
@@ -118,7 +119,7 @@
     "warmth": {
       "base": -0.1,
       "sameFaction": 0.5,
-      "highAffinity": 0.5,
+      "affinityPos": 0.006,
       "posValence": 0.003
     },
     "attackVsMockVolatility": 60,
@@ -143,9 +144,10 @@
     "beef": {
       "loseValenceFloor": -45,
       "winMinDurationMs": 300000,
-      "escalateProb": 0.35,
-      "cooldownMs": 2700000,
-      "replyProbPerTick": 0.6,
+      "escalateProb": 0.42,
+      "nemesisEscalateBonus": 0.45,
+      "cooldownMs": 3600000,
+      "replyProbPerTick": 0.55,
       "_note": "撕逼是偶发调味、不是主菜：被敌意回复后只有 escalateProb 概率升级、且距上次撕完不足 cooldownMs 不再开撕；对线中每 tick 按 replyProbPerTick 回怼（非每 tick 必回），让节奏不刷屏。"
     },
     "_note": "Offline 由活跃时段决定（onlineThreshold）。Beefing：attention 钉对手、必回对手新帖、按 attack/mock 出内容；valence 跌破 loseValenceFloor=输→Tilted；对手退出=赢→Hyped；超时正常退出。"

@@ -34,7 +34,7 @@ export function relevance(npc: NpcRuntime, post: LabPost): number {
 interface HostilityWeights {
   base: number;
   rivalFaction: number;
-  lowAffinity: number;
+  affinityNeg: number;
   volatility: number;
   combativeness: number;
   negValence: number;
@@ -42,7 +42,7 @@ interface HostilityWeights {
 interface WarmthWeights {
   base: number;
   sameFaction: number;
-  highAffinity: number;
+  affinityPos: number;
   posValence: number;
 }
 
@@ -50,20 +50,18 @@ interface WarmthWeights {
 export function decideReplyIntent(npc: NpcRuntime, post: LabPost, rng: () => number): ReplyIntent {
   const h = get<HostilityWeights>('intent.hostility');
   const w = get<WarmthWeights>('intent.warmth');
-  const lowAff = get<number>('relationship.lowAffinityBelow');
-  const highAff = get<number>('relationship.highAffinityAbove');
   const aff = affinityTo(npc, post.authorId);
 
   let hostility = h.base;
   if (isRivalScene(post.scene, npc.profile.factions)) hostility += h.rivalFaction;
-  if (aff < lowAff) hostility += h.lowAffinity;
+  if (aff < 0) hostility += -aff * h.affinityNeg; // 越仇越呛（连续）
   hostility += npc.mood.volatility * h.volatility;
   hostility += npc.persona.combativeness * h.combativeness;
   if (npc.mood.valence < 0) hostility += -npc.mood.valence * h.negValence;
 
   let warmth = w.base;
   if (isSameScene(post.scene, npc.profile.factions)) warmth += w.sameFaction;
-  if (aff > highAff) warmth += w.highAffinity;
+  if (aff > 0) warmth += aff * w.affinityPos; // 越亲越暖（连续）
   if (npc.mood.valence > 0) warmth += npc.mood.valence * w.posValence;
 
   // 敌意要过门槛才开撕——温和的人即便面对对家也只是正常讨论，只有够好战/够易燃的才升级到攻击。

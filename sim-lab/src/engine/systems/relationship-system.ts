@@ -57,4 +57,18 @@ export function affinityTo(npc: NpcRuntime, otherId: number): number {
   return npc.relationships.get(otherId)?.affinity ?? 0;
 }
 
+/**
+ * 关系拉动（重分配而非加量）：路人（无交情）回复打折到 strangerBase，老朋友/老对头按熟悉度+好感
+ * 绝对值往上拉。让回复往有恩怨的固定几对人身上集中、冷漠关系少搭理，总量不膨胀。
+ */
+export function relationshipPull(npc: NpcRuntime, otherId: number): number {
+  const cfg = get<{ strangerBase: number; salienceWeight: number; affinityAbsWeight: number; max: number }>(
+    'reaction.relationshipPull',
+  );
+  const e = npc.relationships.get(otherId);
+  if (!e) return cfg.strangerBase;
+  const pull = cfg.strangerBase + e.salience * cfg.salienceWeight + (Math.abs(e.affinity) / 100) * cfg.affinityAbsWeight;
+  return Math.min(cfg.max, pull);
+}
+
 export { SIM_MS_PER_HOUR };

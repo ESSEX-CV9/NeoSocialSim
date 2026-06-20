@@ -2,7 +2,7 @@ import { get } from '../tuning';
 import { assembleFrom, bindPoolToTopic, modeForIntent, rivalTopicFor, selectPool } from '../content';
 import { decideReplyIntent, relevance, sentimentOfIntent } from '../intent';
 import { addMemory, repliedToRecently } from './memory-system';
-import { applyInteraction } from './relationship-system';
+import { applyInteraction, affinityTo, relationshipPull } from './relationship-system';
 import { applyMoodEvent, energyCosts, spendEnergy } from './mood-system';
 import { isOnline, setState, shouldEscalateToBeef } from './activity-system';
 import type { LabPost, NpcRuntime, ReplyIntent } from '../types';
@@ -120,9 +120,12 @@ function receiveReply(
 
   if (sentiment === 'hostile') {
     // 升级到对线要三关：易燃够高 + 不在撕逼冷却里 + 掷概率过——否则只是盯串/普通回应，让撕逼偶发不刷屏。
+    // 宿敌加成：对方好感越低，升级概率越高（撕过的老对头一点就着）。
     const inCooldown = world.simTime - target.lastBeefEndAt < get<number>('activity.beef.cooldownMs');
-    const escalate =
-      shouldEscalateToBeef(target) && !inCooldown && rng() < get<number>('activity.beef.escalateProb');
+    const nemesis = Math.max(0, -affinityTo(target, from.profile.userId)) / 100;
+    const escProb =
+      get<number>('activity.beef.escalateProb') + nemesis * get<number>('activity.beef.nemesisEscalateBonus');
+    const escalate = shouldEscalateToBeef(target) && !inCooldown && rng() < escProb;
     if (escalate) {
       setState(target, 'Beefing', world.simTime, { targetUserId: from.profile.userId, targetPostId: reply.rootId });
       const ttl = world.simTime + get<Record<string, number>>('activity.stateMaxDuration').Beefing!;
@@ -164,7 +167,7 @@ export function browseAndReact(
 
     // 只对「有话题」的帖回复（顶层讨论帖才带话题）；水贴等无话题帖只点赞、不接话以免答非所问。
     if (!post.topic) continue;
-    let p = replyProb(npc, rel);
+    let p = replyProb(npc, rel) * relationshipPull(npc, post.authorId); // 熟人/恩怨更爱回
     if (repliedToRecently(npc, post.authorId, world.simTime)) p *= novPenalty;
     if (rng() < p) {
       const reply = doReply(world, npc, post, rng, log);
@@ -191,7 +194,7 @@ export function watchThread(world: World, npc: NpcRuntime, rng: () => number, lo
     if (!post.topic) continue;
     const rel = relevance(npc, post);
     if (rel < ignore) continue;
-    let p = replyProb(npc, rel);
+    let p = replyProb(npc, rel) * relationshipPull(npc, post.authorId);
     if (repliedToRecently(npc, post.authorId, world.simTime)) p *= get<number>('memory.replyNoveltyPenalty');
     if (rng() < p) {
       doReply(world, npc, post, rng, log);
