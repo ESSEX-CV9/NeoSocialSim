@@ -1,0 +1,22 @@
+{
+  "挑衅-回复": {
+    "dimensions": { "模式": "挑衅", "篇幅": "短", "形态": "reply" },
+    "allowedModes": ["pure_sim"],
+    "grammars": [{ "ref": "讨论回复式" }],
+    "fragments": {
+      "主干句": [
+        "就{主体}那{黑点}，也好意思天天吹？",
+        "破防了？说{主体}两句就炸。",
+        "{黑点}还没治呢，吹什么{主体}。",
+        "{主体}也就这点出息了。",
+        "急了？{主体}粉一被说就破防。",
+        "{主体}吹半天，{黑点}解决了吗就吹。",
+        "{黑点}都摆这了，还在硬吹{主体}。",
+        { "text": "笑死，{主体}也配叫好用？", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+        { "text": "{主体}天天被吹，懂哥都知道{黑点}多坑。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+        { "text": "就这？{主体}也就骗骗新人。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } },
+        { "text": "有本事先把{黑点}治了再来吹{主体}。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } }
+      ]
+    }
+  }
+}

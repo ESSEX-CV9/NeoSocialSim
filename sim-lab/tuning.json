@@ -43,7 +43,7 @@
     "baseline": {
       "energy":     { "base": 30, "socialNeed": 0.7 },
       "valence":    { "base": 0 },
-      "volatility": { "base": 100, "combativeness": -0.5 },
+      "volatility": { "base": 20, "combativeness": 0.6 },
       "boredom":    { "base": 30, "chaosSeeking": 0.3 },
       "confidence": { "base": 0, "egoSize": 1.0 }
     },
@@ -108,12 +108,13 @@
   "intent": {
     "hostility": {
       "base": -0.2,
-      "rivalFaction": 0.7,
+      "rivalFaction": 0.45,
       "lowAffinity": 0.4,
       "volatility": 0.004,
       "combativeness": 0.004,
       "negValence": 0.003
     },
+    "hostilityThreshold": 0.65,
     "warmth": {
       "base": -0.1,
       "sameFaction": 0.5,
@@ -141,7 +142,11 @@
     },
     "beef": {
       "loseValenceFloor": -45,
-      "winMinDurationMs": 300000
+      "winMinDurationMs": 300000,
+      "escalateProb": 0.35,
+      "cooldownMs": 2700000,
+      "replyProbPerTick": 0.6,
+      "_note": "撕逼是偶发调味、不是主菜：被敌意回复后只有 escalateProb 概率升级、且距上次撕完不足 cooldownMs 不再开撕；对线中每 tick 按 replyProbPerTick 回怼（非每 tick 必回），让节奏不刷屏。"
     },
     "_note": "Offline 由活跃时段决定（onlineThreshold）。Beefing：attention 钉对手、必回对手新帖、按 attack/mock 出内容；valence 跌破 loseValenceFloor=输→Tilted；对手退出=赢→Hyped；超时正常退出。"
   },

@@ -1,8 +1,9 @@
 import type { NpcProfile } from '@socialsim/shared';
 
 /**
- * 沙盒演员表。前三个是 demo 世界 npc-profiles 的原样照搬（林辰/悠悠/丸子），
- * 后两个是为「保证撕逼能发生」补的好战党派号（一边一个），让原神↔鸣潮对立有充分火药。
+ * 沙盒演员表（10 人）。三摊：显卡圈 + AI 两大对立阵营（本地部署党 / 云端在线党）。
+ * 每个被驱动账号自带 alignment（派生性格/腔调）+ egoSize（基础自信）+ 领域 + 偏好。
+ * 撕逼主战场=本地AI↔在线AI；每边有好战号（点火）和温和号（围观/讲和）。
  * 真项目装回时 NPC 仍来自 npc-profiles.json，这里只是 lab 的固定阵容。
  */
 
@@ -11,89 +12,114 @@ export interface CastMember {
   displayName: string;
 }
 
+/** 所有被驱动号都准用挑衅/贬低池（能不能说），实际撕不撕由立场+好战度+易燃度决定（会不会说）。 */
+const COMBAT_AFF = { 挑衅: 0.8, 贬低: 0.8 };
+
 export const CAST: CastMember[] = [
+  // —— 显卡圈 ——
   {
     displayName: '显卡老哥',
     profile: {
-      userId: 1,
-      handle: 'gpu_laoge',
-      drivingMode: 'pure_sim',
-      degradePolicy: 'degrade',
-      alignment: { lawfulness: 65, morality: 30 },
-      personaOverrides: { egoSize: 68 },
-      interests: ['显卡'],
-      factions: ['科技', '显卡'],
-      chronotype: 'balanced',
-      poolAffinities: { 显卡: 1, 正常讨论: 1, 吹捧: 0.8, 灌水: 0.1 },
-    },
-  },
-  {
-    displayName: 'AI炼丹师',
-    profile: {
-      userId: 2,
-      handle: 'ai_alch',
-      drivingMode: 'pure_sim',
-      degradePolicy: 'degrade',
-      alignment: { lawfulness: -45, morality: 5 },
-      personaOverrides: { egoSize: 58 },
-      interests: ['本地AI'],
-      factions: ['科技', '本地AI'],
-      chronotype: 'night',
-      poolAffinities: { 本地AI: 1, 正常讨论: 1, 吹捧: 0.8, 灌水: 0.1 },
-    },
-  },
-  {
-    displayName: '数码区up',
-    profile: {
-      userId: 3,
-      handle: 'digi_up',
-      drivingMode: 'pure_sim',
-      degradePolicy: 'degrade',
-      alignment: { lawfulness: 20, morality: 65 },
-      personaOverrides: { egoSize: 64 },
-      interests: ['显卡', '本地AI', '在线AI'],
-      factions: ['科技', '显卡', '本地AI', '在线AI'],
-      chronotype: 'balanced',
-      poolAffinities: { 显卡: 0.6, 本地AI: 0.6, 在线AI: 0.6, 正常讨论: 1, 吹捧: 0.7, 灌水: 0.1 },
+      userId: 1, handle: 'gpu_laoge', drivingMode: 'pure_sim', degradePolicy: 'degrade',
+      alignment: { lawfulness: 65, morality: 30 }, personaOverrides: { egoSize: 68 },
+      interests: ['显卡'], factions: ['科技', '显卡'], chronotype: 'balanced',
+      poolAffinities: { 显卡: 1, 正常讨论: 1, 吹捧: 0.8, 灌水: 0.1, ...COMBAT_AFF },
     },
   },
   {
     displayName: '务实装机党',
     profile: {
-      userId: 4,
-      handle: 'build_pragmatic',
-      drivingMode: 'pure_sim',
-      degradePolicy: 'degrade',
-      alignment: { lawfulness: 45, morality: 25 },
-      personaOverrides: { egoSize: 46 },
-      interests: ['显卡'],
-      factions: ['科技', '显卡'],
-      chronotype: 'early',
-      poolAffinities: { 显卡: 0.9, 正常讨论: 1, 吹捧: 0.6, 灌水: 0.1 },
+      userId: 2, handle: 'build_pragmatic', drivingMode: 'pure_sim', degradePolicy: 'degrade',
+      alignment: { lawfulness: 45, morality: 25 }, personaOverrides: { egoSize: 46 },
+      interests: ['显卡'], factions: ['科技', '显卡'], chronotype: 'early',
+      poolAffinities: { 显卡: 0.9, 正常讨论: 1, 吹捧: 0.6, 灌水: 0.1, ...COMBAT_AFF },
     },
   },
   {
+    displayName: '等等党',
+    profile: {
+      userId: 3, handle: 'dengdang_pai', drivingMode: 'pure_sim', degradePolicy: 'degrade',
+      alignment: { lawfulness: -40, morality: -10 }, personaOverrides: { egoSize: 42 },
+      interests: ['显卡'], factions: ['科技', '显卡'], chronotype: 'night',
+      poolAffinities: { 显卡: 1, 正常讨论: 0.8, 吹捧: 0.3, 灌水: 0.2, ...COMBAT_AFF },
+    },
+  },
+  // —— AI · 本地部署党 ——
+  {
+    displayName: 'AI炼丹师',
+    profile: {
+      userId: 4, handle: 'ai_alch', drivingMode: 'pure_sim', degradePolicy: 'degrade',
+      alignment: { lawfulness: -45, morality: 5 }, personaOverrides: { egoSize: 58 },
+      interests: ['本地AI'], factions: ['科技', '本地AI'], chronotype: 'night',
+      poolAffinities: { 本地AI: 1, 正常讨论: 1, 吹捧: 0.8, 灌水: 0.1, ...COMBAT_AFF },
+    },
+  },
+  {
+    displayName: '开源信徒',
+    profile: {
+      userId: 5, handle: 'opensrc_xt', drivingMode: 'pure_sim', degradePolicy: 'degrade',
+      alignment: { lawfulness: -30, morality: -10 }, personaOverrides: { egoSize: 52 },
+      interests: ['本地AI'], factions: ['科技', '本地AI'], chronotype: 'balanced',
+      poolAffinities: { 本地AI: 1, 正常讨论: 0.8, 吹捧: 0.5, 灌水: 0.1, ...COMBAT_AFF },
+    },
+  },
+  {
+    displayName: '隐私党',
+    profile: {
+      userId: 6, handle: 'privacy_first', drivingMode: 'pure_sim', degradePolicy: 'degrade',
+      alignment: { lawfulness: 35, morality: 50 }, personaOverrides: { egoSize: 56 },
+      interests: ['本地AI'], factions: ['科技', '本地AI'], chronotype: 'balanced',
+      poolAffinities: { 本地AI: 1, 正常讨论: 1, 吹捧: 0.9, 灌水: 0.1, ...COMBAT_AFF },
+    },
+  },
+  // —— AI · 云端在线党 ——
+  {
     displayName: '给AI打工的',
     profile: {
-      userId: 5,
-      handle: 'ai_worker',
-      drivingMode: 'pure_sim',
-      degradePolicy: 'degrade',
-      alignment: { lawfulness: -55, morality: -35 },
-      personaOverrides: { egoSize: 33 },
-      interests: ['在线AI'],
-      factions: ['科技', '在线AI'],
+      userId: 7, handle: 'ai_worker', drivingMode: 'pure_sim', degradePolicy: 'degrade',
+      alignment: { lawfulness: -55, morality: -35 }, personaOverrides: { egoSize: 33 },
+      interests: ['在线AI'], factions: ['科技', '在线AI'], chronotype: 'balanced',
+      poolAffinities: { 在线AI: 1, 正常讨论: 1, 吹捧: 0.8, 灌水: 0.1, ...COMBAT_AFF },
+    },
+  },
+  {
+    displayName: '云端真香',
+    profile: {
+      userId: 8, handle: 'cloud_xiang', drivingMode: 'pure_sim', degradePolicy: 'degrade',
+      alignment: { lawfulness: -50, morality: -25 }, personaOverrides: { egoSize: 40 },
+      interests: ['在线AI'], factions: ['科技', '在线AI'], chronotype: 'night',
+      poolAffinities: { 在线AI: 1, 正常讨论: 0.8, 吹捧: 0.6, 灌水: 0.1, ...COMBAT_AFF },
+    },
+  },
+  {
+    displayName: 'AI产品汪',
+    profile: {
+      userId: 9, handle: 'ai_pm', drivingMode: 'pure_sim', degradePolicy: 'degrade',
+      alignment: { lawfulness: 50, morality: 40 }, personaOverrides: { egoSize: 60 },
+      interests: ['在线AI'], factions: ['科技', '在线AI'], chronotype: 'balanced',
+      poolAffinities: { 在线AI: 1, 正常讨论: 1, 吹捧: 0.8, 灌水: 0.1, ...COMBAT_AFF },
+    },
+  },
+  // —— 跨圈热情博主 ——
+  {
+    displayName: '数码区up',
+    profile: {
+      userId: 10, handle: 'digi_up', drivingMode: 'pure_sim', degradePolicy: 'degrade',
+      alignment: { lawfulness: 20, morality: 65 }, personaOverrides: { egoSize: 64 },
+      interests: ['显卡', '本地AI', '在线AI'], factions: ['科技', '显卡', '本地AI', '在线AI'],
       chronotype: 'balanced',
-      poolAffinities: { 在线AI: 1, 正常讨论: 1, 吹捧: 0.8, 灌水: 0.1 },
+      poolAffinities: { 显卡: 0.6, 本地AI: 0.6, 在线AI: 0.6, 正常讨论: 1, 吹捧: 0.7, 灌水: 0.1, ...COMBAT_AFF },
     },
   },
 ];
 
 /**
  * 派系对立表（世界数据，非 tuning）：哪些 faction 互为对家。决定「谁的帖戳到谁」。
- * 美食等中立 faction 不入表（无对家）。
+ * 当前 AI 党争：本地部署党 ↔ 云端在线党。显卡/科技为中立、无对家。（原神/鸣潮留作旧用例。）
  */
 export const FACTION_RIVALS: Record<string, string[]> = {
+  本地AI: ['在线AI'],
+  在线AI: ['本地AI'],
   原神: ['鸣潮', '明日方舟'],
   鸣潮: ['原神', '明日方舟'],
   明日方舟: ['原神', '鸣潮'],

@@ -159,13 +159,19 @@ export class Engine {
   /** Beefing 一拍：判输（valence 见底）/ 判赢（对手脱离）/ 超时，否则继续回怼对手。 */
   private stepBeefing(npc: NpcRuntime, rng: () => number, log: (m: string) => void): void {
     const w = this.world;
-    if (stateExpired(npc, w.simTime)) { setState(npc, 'Browsing', w.simTime); npc.attention = null; return; }
+    if (stateExpired(npc, w.simTime)) {
+      setState(npc, 'Browsing', w.simTime);
+      npc.attention = null;
+      npc.lastBeefEndAt = w.simTime;
+      return;
+    }
 
     const floor = get<number>('activity.beef.loseValenceFloor');
     if (npc.mood.valence < floor) {
       applyMoodEvent(npc, 'lostBeef');
       setState(npc, 'Tilted', w.simTime);
       npc.attention = null;
+      npc.lastBeefEndAt = w.simTime;
       log(`💀 ${npc.displayName} 撕输了，破防退场`);
       return;
     }
@@ -178,11 +184,15 @@ export class Engine {
       applyMoodEvent(npc, 'wonBeef');
       setState(npc, 'Hyped', w.simTime);
       npc.attention = null;
+      npc.lastBeefEndAt = w.simTime;
       log(`🏆 ${npc.displayName} 撕赢了（对手脱离），进入亢奋`);
       return;
     }
 
-    if (oppId !== undefined) beefReply(w, npc, oppId, rng, log);
+    // 不是每 tick 都回怼，按概率，让对线一来一回有节奏、不刷屏。
+    if (oppId !== undefined && rng() < get<number>('activity.beef.replyProbPerTick')) {
+      beefReply(w, npc, oppId, rng, log);
+    }
   }
 
   /**

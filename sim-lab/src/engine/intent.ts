@@ -66,7 +66,8 @@ export function decideReplyIntent(npc: NpcRuntime, post: LabPost, rng: () => num
   if (aff > highAff) warmth += w.highAffinity;
   if (npc.mood.valence > 0) warmth += npc.mood.valence * w.posValence;
 
-  if (hostility > warmth && hostility > 0) {
+  // 敌意要过门槛才开撕——温和的人即便面对对家也只是正常讨论，只有够好战/够易燃的才升级到攻击。
+  if (hostility > warmth && hostility > get<number>('intent.hostilityThreshold')) {
     const split = get<number>('intent.attackVsMockVolatility');
     return npc.mood.volatility >= split ? 'attack' : 'mock';
   }

@@ -112,7 +112,11 @@ function receiveReply(
   if (target.activity.state === 'Beefing' || target.activity.state === 'Tilted') return;
 
   if (sentiment === 'hostile') {
-    if (shouldEscalateToBeef(target)) {
+    // 升级到对线要三关：易燃够高 + 不在撕逼冷却里 + 掷概率过——否则只是盯串/普通回应，让撕逼偶发不刷屏。
+    const inCooldown = world.simTime - target.lastBeefEndAt < get<number>('activity.beef.cooldownMs');
+    const escalate =
+      shouldEscalateToBeef(target) && !inCooldown && rng() < get<number>('activity.beef.escalateProb');
+    if (escalate) {
       setState(target, 'Beefing', world.simTime, { targetUserId: from.profile.userId, targetPostId: reply.rootId });
       const ttl = world.simTime + get<Record<string, number>>('activity.stateMaxDuration').Beefing!;
       target.attention = { kind: 'user', id: String(from.profile.userId), ttl };

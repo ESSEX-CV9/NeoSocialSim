@@ -1,0 +1,21 @@
+{
+  "贬低-回复": {
+    "dimensions": { "模式": "贬低", "篇幅": "短", "形态": "reply" },
+    "allowedModes": ["pure_sim"],
+    "grammars": [{ "ref": "讨论回复式" }],
+    "fragments": {
+      "主干句": [
+        "{主体}就是个智商税，{黑点}劝退。",
+        "{主体}纯纯炒作，{黑点}摆着呢。",
+        "{主体}也就图一乐，别当真。",
+        "捧{主体}的怕不是没用过，{黑点}劝退。",
+        "说难听点，{主体}也就那样，{黑点}是硬伤。",
+        "别吹了，{主体}的{黑点}早劝退一片。",
+        { "text": "{主体}？典型的{黑点}重灾区。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+        { "text": "{主体}也就营销厉害，{黑点}一坨。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+        { "text": "实测{主体}就那样，{黑点}真受不了。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } },
+        { "text": "{主体}吹上天，{黑点}面前一击就碎。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } }
+      ]
+    }
+  }
+}

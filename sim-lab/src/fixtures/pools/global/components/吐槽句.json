@@ -4,6 +4,8 @@
     "就是{黑点}有点劝退。",
     "可惜{黑点}还是老问题。",
     "扣分项还是{黑点}。",
+    "{黑点}劝退新人。",
+    "败就败在{黑点}。",
     { "text": "客观说，{黑点}是明显短板。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
     { "text": "理性看，{黑点}是要权衡的点。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
     { "text": "就是{黑点}让人有点小失望啦。", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },

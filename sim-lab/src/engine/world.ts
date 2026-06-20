@@ -42,6 +42,7 @@ export class World {
         activity: { state: 'Offline', enteredAt: this.simTime },
         attention: null,
         lastPostAt: Number.NEGATIVE_INFINITY,
+        lastBeefEndAt: Number.NEGATIVE_INFINITY,
         seen: new Set(),
       };
       return npc;

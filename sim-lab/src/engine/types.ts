@@ -75,6 +75,8 @@ export interface NpcRuntime {
   attention: Attention | null;
   /** 上次发顶层帖的 sim time（发帖冷却用）。 */
   lastPostAt: number;
+  /** 上次结束对线的 sim time（撕逼冷却，避免刚撕完又被点着、连环开战）。 */
+  lastBeefEndAt: number;
   /** 本 NPC 已读过的帖子 id（浏览推进用）。 */
   seen: Set<string>;
 }
