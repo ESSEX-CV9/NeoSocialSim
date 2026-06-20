@@ -39,10 +39,14 @@ export function stateExpired(npc: NpcRuntime, simTime: number): boolean {
   return npc.activity.enteredAt + max < simTime;
 }
 
-/** Lurking → Browsing 概率/tick：由无聊驱动（越无聊越想上线）。精力是否够另在 engine 用 wakeThreshold 把门。 */
+/**
+ * Lurking → Browsing 概率/tick：软地板以下恒为 0（绝不上线），过软地板才按无聊线性爬升。
+ * 这样上线必落在 [wakeSoftFloor, boredomWakeFloor] 之间，避免每 tick 概率累积导致很低无聊就被抽中上线。
+ * 精力是否够另在 engine 用 wakeThreshold 把门。
+ */
 export function lurkingWakeProb(npc: NpcRuntime): number {
-  const t = get<{ wakeBaseProb: number; wakeBoredomFactor: number }>('activity.transitions.Lurking_to_Browsing');
-  return t.wakeBaseProb + npc.mood.boredom * t.wakeBoredomFactor;
+  const t = get<{ wakeSoftFloor: number; wakeBoredomFactor: number }>('activity.transitions.Lurking_to_Browsing');
+  return Math.max(0, npc.mood.boredom - t.wakeSoftFloor) * t.wakeBoredomFactor;
 }
 
 /** 无聊到此即保底上线（避免歇够了却因概率一直不上线）。 */

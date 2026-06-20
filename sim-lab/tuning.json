@@ -117,7 +117,7 @@
 
   "activity": {
     "transitions": {
-      "Lurking_to_Browsing":   { "wakeBaseProb": 0.02, "wakeBoredomFactor": 0.008, "boredomWakeFloor": 80 },
+      "Lurking_to_Browsing":   { "wakeSoftFloor": 48, "wakeBoredomFactor": 0.015, "boredomWakeFloor": 70 },
       "Browsing_to_Composing": { "cooldownMs": 1800000, "baseProbPerTick": 0.08, "boredomFactor": 0.002, "socialNeedFactor": 0.001 },
       "InThread_to_Beefing":   { "hostileTriggerCount": 1, "volatilityFactor": 0.012, "minVolatility": 45 }
     },
