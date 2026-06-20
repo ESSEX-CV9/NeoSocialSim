@@ -39,6 +39,7 @@
 
   "mood": {
     "decayPerSimMinute": { "energy": 0.4, "valence": 0.12, "volatility": 1.0, "boredom": 0.3, "confidence": 0.06 },
+    "confidenceEasePerMin": 0.025,
     "baseline": {
       "energy":     { "base": 30, "socialNeed": 0.7 },
       "valence":    { "base": 0 },

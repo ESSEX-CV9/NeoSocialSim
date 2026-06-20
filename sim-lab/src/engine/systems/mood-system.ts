@@ -34,10 +34,17 @@ export function initMood(persona: PersonaTraits): Mood {
 export function decayMood(npc: NpcRuntime, simMinutes: number): void {
   const base = moodBaseline(npc.persona);
   const rates = get<Record<MoodDim, number>>('mood.decayPerSimMinute');
+  const confEase = get<number>('mood.confidenceEasePerMin');
   for (const dim of MOOD_DIMS) {
     if (dim === 'energy' || dim === 'boredom') continue;
     const cur = npc.mood[dim];
     const target = base[dim];
+    // 自信用指数缓动向基础自信(egoSize)靠拢：状态好/差持续一段再慢慢飘回，更像"这阵子状态"。
+    if (dim === 'confidence') {
+      npc.mood.confidence = cur + (target - cur) * Math.min(1, confEase * simMinutes);
+      continue;
+    }
+    // 其余维度线性回归。
     const step = rates[dim] * simMinutes;
     if (cur > target) npc.mood[dim] = Math.max(target, cur - step);
     else if (cur < target) npc.mood[dim] = Math.min(target, cur + step);
