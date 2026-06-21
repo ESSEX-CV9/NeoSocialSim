@@ -89,13 +89,14 @@
     "relevanceWeights": { "interest": 1.0, "faction": 0.8, "rivalFaction": 0.9, "universal": 0.4, "baseline": 0.05 },
     "browseScanLimit": 25,
     "ignoreBelowRelevance": 0.35,
-    "replyBaseProb": 0.4,
+    "replyBaseProb": 0.5,
     "replyEnergyFactor": 0.01,
     "likeBaseProb": 0.6,
+    "visibility": { "base": 0.2, "logSlope": 0.34, "clampLo": 0.5, "clampHi": 2.2, "hostileCap": 1.0 },
     "followUpOnReplyProb": 0.55,
     "deadPostAfterMin": 45,
     "relationshipPull": { "strangerBase": 0.55, "salienceWeight": 0.6, "affinityAbsWeight": 0.5, "max": 1.6 },
-    "_note": "进 Browsing 后每 tick 只瞥最近 browseScanLimit 条里的 browsePerTickScan 条未读帖、最多做一件事（点一个赞或回一条），看过即标 seen。relevance 低于 ignoreBelowRelevance 略过。回复概率= replyBaseProb × (energy*factor) × relevance，再被新鲜度/关系拉动调整；没回复则给最相关的一条按 likeBaseProb×relevance 点赞。赞为高频默认、回复中频。deadPostAfterMin：讨论帖过此时长仍零真实互动即判死帖。"
+    "_note": "进 Browsing 后每 tick 只瞥最近 browseScanLimit 条未读帖、最多做一件事（点一个赞或回一条），看过即标 seen。候选按 relevance×可见度 排序（热帖/大V帖优先被看到→更快被回）。relevance 低于 ignoreBelowRelevance 略过。回复概率= replyBaseProb × (energy*factor) × relevance × 关系拉动 × 可见度，再被新鲜度抑制；没回复则给最相关的一条按 likeBaseProb×relevance×可见度 点赞。赞为高频默认、回复中频。visibility：可见度倍率=clamp(base+logSlope×log10(1+显示浏览量), clampLo, clampHi)——火帖/大V帖被更多人更快地回赞(马太效应)，log+钳制防正反馈失控；hostileCap=对家帖(敌意首接触=撕逼火星)的可见度封顶，不让热度点燃撕逼。deadPostAfterMin：讨论帖过此时长仍零真实互动即判死帖。"
   },
 
   "genre": {

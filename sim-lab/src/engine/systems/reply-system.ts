@@ -1,10 +1,13 @@
 import { get } from '../tuning';
+import { clamp } from '../util';
 import { assembleFrom, bindPoolToTopic, modeForIntent, rivalTopicFor, selectPool } from '../content';
 import { decideReplyIntent, relevance, sentimentOfIntent } from '../intent';
 import { addMemory, repliedToRecently } from './memory-system';
 import { applyInteraction, affinityTo, relationshipPull } from './relationship-system';
 import { applyMoodEvent, energyCosts, spendEnergy } from './mood-system';
 import { isOnline, setState, shouldEscalateToBeef } from './activity-system';
+import { displayedCounts } from './counts-system';
+import { isRivalScene } from '../../fixtures/cast';
 import type { LabPost, NpcRuntime, ReplyIntent } from '../types';
 import type { World } from '../world';
 
@@ -29,6 +32,22 @@ function replyProb(npc: NpcRuntime, rel: number): number {
 function gainFollowers(npc: NpcRuntime, kind: 'like' | 'friendlyReply'): void {
   const g = get<{ perLike: number; perFriendlyReply: number }>('counts.followerGain');
   npc.followers += kind === 'like' ? g.perLike : g.perFriendlyReply;
+}
+
+/**
+ * 可见度倍率：一条帖越火/发帖人盘子越大→越容易被更多人更快地回/赞（真实平台的马太效应）。
+ * 直接用注水曝光量（= 粉丝×话题热×帖龄×互动速度）当"现在多显眼"，log+上下限钳制防正反馈失控。
+ * **对家帖封顶**：回敌对阵营的帖是敌意首接触=撕逼火星，不让热度放大它（防回复爆炸/双稳态被点燃）。
+ */
+function visibilityMult(world: World, npc: NpcRuntime, post: LabPost): number {
+  const v = get<{ base: number; logSlope: number; clampLo: number; clampHi: number; hostileCap: number }>(
+    'reaction.visibility',
+  );
+  const author = world.npcById(post.authorId);
+  const views = displayedCounts(post, author, world.simTime).views;
+  let m = clamp(v.base + v.logSlope * Math.log10(1 + views), v.clampLo, v.clampHi);
+  if (isRivalScene(post.scene, npc.profile.factions)) m = Math.min(m, v.hostileCap);
+  return m;
 }
 
 /** 点赞：被赞者 mood +、关系 +；双方关系都刷新。 */
@@ -170,21 +189,22 @@ export function browseAndReact(
   const novPenalty = get<number>('memory.replyNoveltyPenalty');
   const outcome: ReactOutcome = {};
 
-  // 候选 = 最近窗口里与我相关的帖（非自己发的），按相关度排序。
+  // 候选 = 最近窗口里与我相关的帖（非自己发的）。可见度(火/大V)越高排越前→热帖更快被看到、被回。
   const candidates = world
     .recentPosts(limit)
     .filter((p) => p.authorId !== npc.profile.userId)
-    .map((post) => ({ post, rel: relevance(npc, post) }))
+    .map((post) => ({ post, rel: relevance(npc, post), vis: visibilityMult(world, npc, post) }))
     .filter((x) => x.rel >= ignore)
-    .sort((a, b) => b.rel - a.rel);
+    .sort((a, b) => b.rel * b.vis - a.rel * a.vis);
   if (!candidates.length) return outcome;
 
   // ① 回复（一拍至多一条、对每帖一次性印象）：取最相关、有话题、还没考虑过回复的帖。
   // 看过这帖的回复时机就过了（标 seen，不再二次评估回复）——回复是「第一眼反应」，不反复纠结。
+  // 概率乘可见度：热帖/大V 帖被更多人更快地回，滚成大楼；冷帖更冷清。
   const replyCand = candidates.find((x) => x.post.topic && !npc.seen.has(x.post.id));
   if (replyCand) {
     npc.seen.add(replyCand.post.id);
-    let p = replyProb(npc, replyCand.rel) * relationshipPull(npc, replyCand.post.authorId);
+    let p = replyProb(npc, replyCand.rel) * relationshipPull(npc, replyCand.post.authorId) * replyCand.vis;
     if (repliedToRecently(npc, replyCand.post.authorId, world.simTime)) p *= novPenalty;
     if (rng() < p) {
       const reply = doReply(world, npc, replyCand.post, rng, log);
@@ -196,9 +216,9 @@ export function browseAndReact(
   }
 
   // ② 点赞（一拍至多一个、随浏览逐条铺开）：取最相关、我还没赞过的帖。
-  // 赞是高频默认动作——不一拍点一串，而是每 tick 顺手点一个，跨很多 tick 把赞细水长流铺开。
+  // 赞是高频默认动作——不一拍点一串，而是每 tick 顺手点一个，跨很多 tick 把赞细水长流铺开。概率同样乘可见度。
   const likeCand = candidates.find((x) => !x.post.likedBy.has(npc.profile.userId));
-  if (likeCand && rng() < likeBase * Math.min(1, likeCand.rel)) {
+  if (likeCand && rng() < likeBase * Math.min(1, likeCand.rel) * likeCand.vis) {
     doLike(world, npc, likeCand.post, log);
   }
   return outcome;
