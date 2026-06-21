@@ -86,6 +86,8 @@ export interface NpcRuntime {
   /** 稀疏关系映射：仅交互过的人入表。 */
   relationships: Map<number, Edge>;
   memory: MemoryEntry[];
+  /** 话题厌倦：最近撞见各场景(话题)几次（随时间衰减）。看多了→对该话题互动意愿下降、超阈值阴阳。 */
+  sceneSeen: Map<string, { count: number; lastSeenAt: number }>;
   activity: Activity;
   attention: Attention | null;
   /** 上次发顶层帖的 sim time（发帖冷却用）。 */

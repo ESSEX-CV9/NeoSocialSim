@@ -1,0 +1,11 @@
+{
+  "话题厌倦-元吐槽": {
+    "dimensions": {
+      "形态": "standalone",
+      "篇幅": "short",
+      "模式": "元吐槽"
+    },
+    "allowedModes": ["pure_sim"],
+    "grammars": [{ "ref": "元吐槽式" }]
+  }
+}

@@ -13,6 +13,7 @@ import {
   energyCosts,
 } from './systems/mood-system';
 import { expireMemory } from './systems/memory-system';
+import { decaySceneSeen } from './systems/topic-system';
 import { decaySalience } from './systems/relationship-system';
 import {
   isOnline,
@@ -78,6 +79,7 @@ export class Engine {
   /** 每 tick 维护：记忆过期、mood/salience 衰减、attention 超时清理。 */
   private maintain(npc: NpcRuntime, simMinutes: number, simHours: number): void {
     expireMemory(npc, this.world.simTime);
+    decaySceneSeen(npc, simMinutes);
     decayMood(npc, simMinutes);
     decaySalience(npc, simHours);
     applyEnergyDynamics(npc, simMinutes); // 活动耗精力、休息回血

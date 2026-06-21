@@ -82,7 +82,10 @@
     "ownReplyDunked":          { "valence": -12, "confidence": -6, "volatility": 8 },
     "wonBeef":                 { "valence": 12, "confidence": 10, "energy": 8 },
     "lostBeef":                { "valence": -14, "confidence": -8, "energy": -6 },
-    "_note": "事件瞬时增减；valence 类按 insecurity 放大（见 mood.insecurityValenceMult）。ownPostDead=自帖过时仍零互动（和平场景里情绪/自信往下的来源）。"
+    "celebrityRepliedToMe":    { "valence": 15, "energy": 20, "confidence": 10 },
+    "celebrityDunkShrug":      { "valence": -3, "confidence": 2, "energy": 10 },
+    "celebrityDunkHurt":       { "valence": -14, "confidence": -8, "energy": -4 },
+    "_note": "事件瞬时增减；valence 类按 insecurity 放大（见 mood.insecurityValenceMult）。ownPostDead=自帖过时仍零互动（和平场景里情绪/自信往下的来源）。celebrityRepliedToMe=被相对自己的大V友好翻牌(受宠若惊)；被大V怼分两种(看人)：celebrityDunkShrug=脸皮厚/好战者不虚反来劲(energy↑自信微涨)，celebrityDunkHurt=脸皮薄者破防。"
   },
 
   "reaction": {
@@ -209,5 +212,26 @@
     "replyBump": 0.4,
     "decayPerMin": 0.012,
     "_note": "场景(领域)热度：发顶层帖 +postBump、回复 +replyBump，每模拟分钟衰减 decayPerMin。党争激烈时相关场景自然变热，带动那阵子该领域帖的注水曝光破圈。注水的话题热度倍率来源。"
+  },
+
+  "celebrity": {
+    "followerRatio": 8,
+    "minFollowers": 3000,
+    "hypedProb": 0.5,
+    "dunkThickSkinConfidence": 55,
+    "dunkCombativeThreshold": 55,
+    "_note": "名人回复效应：回我的人粉丝≥我的 followerRatio 倍、且自身≥minFollowers，算'大V回我'。友好/中性→celebrityRepliedToMe(情绪大涨)+hypedProb 概率进 Hyped(受宠若惊话痨)；敌意=被大V怼，看人：自信≥dunkThickSkinConfidence 或 好战≥dunkCombativeThreshold→不虚反来劲(celebrityDunkShrug)，否则破防(celebrityDunkHurt)；打不打回去由敌意升级闸按易燃度另行决定。只对回复生效，点赞暂不触发。"
+  },
+
+  "topicSaturation": {
+    "seenBump": 1.0,
+    "seenDecayPerMinute": 0.1,
+    "threshold": 5,
+    "suppressionFactor": 0.13,
+    "suppressionFloor": 0.3,
+    "attentionSpanDamp": 0.008,
+    "metaSnarkThreshold": 8,
+    "metaSnarkProb": 0.2,
+    "_note": "话题厌倦：每 tick 在时间线撞到某场景(同场景一拍只记一次)→该场景厌倦计数 +seenBump，每模拟分钟衰减 seenDecayPerMinute。饱和度=max(0,计数-threshold)×(1-attentionSpan×attentionSpanDamp)（耐心高腻得慢）。对该场景的回复/点赞意愿×max(suppressionFloor, 1-饱和×suppressionFactor)。计数≥metaSnarkThreshold 时按 metaSnarkProb 概率发一条元吐槽('这话题还在刷')。与计数注水的 sceneHeat 是一对反作用力：热度让帖破圈、厌倦让人逐渐懒得理。"
   }
 }

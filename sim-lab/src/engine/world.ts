@@ -52,6 +52,7 @@ export class World {
         mood: initMood(persona),
         relationships: new Map(),
         memory: [],
+        sceneSeen: new Map(),
         activity: { state: 'Offline', enteredAt: this.simTime },
         attention: null,
         lastPostAt: Number.NEGATIVE_INFINITY,

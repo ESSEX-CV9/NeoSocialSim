@@ -7,6 +7,7 @@ import { applyInteraction, affinityTo, relationshipPull } from './relationship-s
 import { applyMoodEvent, energyCosts, spendEnergy } from './mood-system';
 import { isOnline, setState, shouldEscalateToBeef } from './activity-system';
 import { displayedCounts } from './counts-system';
+import { noteSceneSeen, topicSaturationMult } from './topic-system';
 import { isRivalScene } from '../../fixtures/cast';
 import type { LabPost, NpcRuntime, ReplyIntent } from '../types';
 import type { World } from '../world';
@@ -32,6 +33,12 @@ function replyProb(npc: NpcRuntime, rel: number): number {
 function gainFollowers(npc: NpcRuntime, kind: 'like' | 'friendlyReply'): void {
   const g = get<{ perLike: number; perFriendlyReply: number }>('counts.followerGain');
   npc.followers += kind === 'like' ? g.perLike : g.perFriendlyReply;
+}
+
+/** 回我的人是不是相对我的"大V"：粉丝远多于我（比例）且自身够大（绝对门槛，免两个小号互相"名人"）。 */
+function isCelebrityReplier(from: NpcRuntime, target: NpcRuntime): boolean {
+  const c = get<{ followerRatio: number; minFollowers: number }>('celebrity');
+  return from.followers >= c.minFollowers && from.followers >= target.followers * c.followerRatio;
 }
 
 /**
@@ -147,8 +154,36 @@ function receiveReply(
     at: world.simTime,
   });
 
+  // 名人效应：被相对自己的大V回复是大事件。友好/中性=受宠若惊(情绪大涨)，敌意=被大V挂(破防)。
+  const celeb = isCelebrityReplier(from, target);
+  if (celeb) {
+    if (sentiment === 'hostile') {
+      // 被大V怼"看人"：自信高/好战的人不虚反来劲（敢刚+蹭流量），脸皮薄/不自信的才破防。
+      // 打不打回去由后面的敌意升级闸按易燃度决定，这里只定情绪结果。
+      const c = get<{ dunkThickSkinConfidence: number; dunkCombativeThreshold: number }>('celebrity');
+      const thickSkin =
+        target.mood.confidence >= c.dunkThickSkinConfidence ||
+        target.persona.combativeness >= c.dunkCombativeThreshold;
+      applyMoodEvent(target, thickSkin ? 'celebrityDunkShrug' : 'celebrityDunkHurt');
+      log(
+        thickSkin
+          ? `😏 ${from.displayName}(大V) 怼了 ${target.displayName}，没虚反倒来劲`
+          : `💢 ${from.displayName}(大V) 怼了 ${target.displayName}，破防`,
+      );
+    } else {
+      applyMoodEvent(target, 'celebrityRepliedToMe');
+      log(`✨ ${from.displayName}(大V) 翻牌了 ${target.displayName}，激动`);
+    }
+  }
+
   if (!isOnline(target, world.simTime)) return;
   if (target.activity.state === 'Beefing' || target.activity.state === 'Tilted') return;
+
+  // 被大V友好翻牌→受宠若惊话痨，直接进 Hyped（贴 FSM「被名人回→Hyped」）。
+  if (celeb && sentiment !== 'hostile' && rng() < get<number>('celebrity.hypedProb')) {
+    setState(target, 'Hyped', world.simTime);
+    return;
+  }
 
   if (sentiment === 'hostile') {
     // 升级到对线要三关：易燃够高 + 不在撕逼冷却里 + 掷概率过——否则只是盯串/普通回应，让撕逼偶发不刷屏。
@@ -194,22 +229,37 @@ export function browseAndReact(
   const novPenalty = get<number>('memory.replyNoveltyPenalty');
   const outcome: ReactOutcome = {};
 
-  // 候选 = 最近窗口里与我相关的帖（非自己发的）。可见度(火/大V)越高排越前→热帖更快被看到、被回。
+  // 候选 = 最近窗口里与我相关的帖（非自己发的）。可见度(火/大V)越高排越前→热帖更快被看到、被回；
+  // 话题厌倦 sat 越腻排越后（看烂的话题懒得理）。
   const candidates = world
     .recentPosts(limit)
     .filter((p) => p.authorId !== npc.profile.userId)
-    .map((post) => ({ post, rel: relevance(npc, post), vis: visibilityMult(world, npc, post) }))
+    .map((post) => ({
+      post,
+      rel: relevance(npc, post),
+      vis: visibilityMult(world, npc, post),
+      sat: topicSaturationMult(npc, post.scene),
+    }))
     .filter((x) => x.rel >= ignore)
-    .sort((a, b) => b.rel * b.vis - a.rel * a.vis);
+    .sort((a, b) => b.rel * b.vis * b.sat - a.rel * a.vis * a.sat);
   if (!candidates.length) return outcome;
+
+  // 撞到这些话题就记一笔厌倦（同场景一拍只记一次）——看多了会腻。
+  const seenScenes = new Set<string>();
+  for (const x of candidates) {
+    if (x.post.scene && !seenScenes.has(x.post.scene)) {
+      seenScenes.add(x.post.scene);
+      noteSceneSeen(npc, x.post.scene, world.simTime);
+    }
+  }
 
   // ① 回复（一拍至多一条、对每帖一次性印象）：取最相关、有话题、还没考虑过回复的帖。
   // 看过这帖的回复时机就过了（标 seen，不再二次评估回复）——回复是「第一眼反应」，不反复纠结。
-  // 概率乘可见度：热帖/大V 帖被更多人更快地回，滚成大楼；冷帖更冷清。
+  // 概率乘可见度 × 话题厌倦：热帖/大V 帖被更多人更快地回；刷烂的话题则懒得接。
   const replyCand = candidates.find((x) => x.post.topic && !npc.seen.has(x.post.id));
   if (replyCand) {
     npc.seen.add(replyCand.post.id);
-    let p = replyProb(npc, replyCand.rel) * relationshipPull(npc, replyCand.post.authorId) * replyCand.vis;
+    let p = replyProb(npc, replyCand.rel) * relationshipPull(npc, replyCand.post.authorId) * replyCand.vis * replyCand.sat;
     if (repliedToRecently(npc, replyCand.post.authorId, world.simTime)) p *= novPenalty;
     if (rng() < p) {
       const reply = doReply(world, npc, replyCand.post, rng, log);
@@ -221,9 +271,9 @@ export function browseAndReact(
   }
 
   // ② 点赞（一拍至多一个、随浏览逐条铺开）：取最相关、我还没赞过的帖。
-  // 赞是高频默认动作——不一拍点一串，而是每 tick 顺手点一个，跨很多 tick 把赞细水长流铺开。概率同样乘可见度。
+  // 赞是高频默认动作——不一拍点一串，而是每 tick 顺手点一个。概率同样乘可见度 × 话题厌倦。
   const likeCand = candidates.find((x) => !x.post.likedBy.has(npc.profile.userId));
-  if (likeCand && rng() < likeBase * Math.min(1, likeCand.rel) * likeCand.vis) {
+  if (likeCand && rng() < likeBase * Math.min(1, likeCand.rel) * likeCand.vis * likeCand.sat) {
     doLike(world, npc, likeCand.post, log);
   }
   return outcome;
