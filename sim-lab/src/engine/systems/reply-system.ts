@@ -58,7 +58,7 @@ function doLike(world: World, npc: NpcRuntime, post: LabPost, log: (m: string) =
   const author = world.npcById(post.authorId);
   if (author) {
     applyMoodEvent(author, 'ownPostLiked');
-    applyInteraction(author, npc.profile.userId, 'liked', world.simTime, 'friendly');
+    // 点赞是单向认同：只有点赞者→作者涨好感，作者不因被路人赞而对其涨好感（现实里你都没注意是谁赞的）。
     gainFollowers(author, 'like');
   }
   log(`👍 ${npc.displayName} 赞了 ${author?.displayName ?? post.authorId} 的帖`);
@@ -76,19 +76,24 @@ export function doReply(
   log: (m: string) => void,
   forcedIntent?: ReplyIntent,
 ): LabPost | null {
-  const intent = forcedIntent ?? decideReplyIntent(npc, post, rng);
+  let intent = forcedIntent ?? decideReplyIntent(npc, post, rng);
+  // 话题绑定：敌意回复骂"对手阵营的产品"（不继承本帖话题，否则两边骂同一目标、变成同立场对吵）；
+  // 非敌意则继承父帖话题接话。
+  let topic = post.topic;
+  if (sentimentOfIntent(intent) === 'hostile') {
+    const opp = world.npcById(post.authorId);
+    const rt = opp ? rivalTopicFor(world, npc, opp, rng) : null;
+    if (rt) {
+      topic = rt;
+    } else {
+      // 找不到真正的对家角度（对方是队友/无对立立场）→ 不强行借父帖话题骂队友（那会出"冲队友骂共同敌人"的鬼话），降级为正常讨论。
+      intent = 'earnest';
+    }
+  }
   const mode = modeForIntent(intent);
   const pool = selectPool(world, npc, 'reply', mode, rng);
   if (!pool) return null;
   const sentiment = sentimentOfIntent(intent);
-  // 话题绑定：敌意回复骂"对手阵营的产品"（不继承本帖话题，否则两边骂同一目标、变成同立场对吵）；
-  // 非敌意则继承父帖话题接话。
-  let topic = post.topic;
-  if (sentiment === 'hostile') {
-    const opp = world.npcById(post.authorId);
-    const rt = opp ? rivalTopicFor(world, npc, opp, rng) : null;
-    if (rt) topic = rt;
-  }
   const content = assembleFrom(world, npc, bindPoolToTopic(pool, topic), rng);
   if (!content) return null;
 

@@ -95,7 +95,7 @@
     "visibility": { "base": 0.2, "logSlope": 0.34, "clampLo": 0.5, "clampHi": 2.2, "hostileCap": 1.0 },
     "followUpOnReplyProb": 0.55,
     "deadPostAfterMin": 45,
-    "relationshipPull": { "strangerBase": 0.55, "salienceWeight": 0.6, "affinityAbsWeight": 0.5, "max": 1.6 },
+    "relationshipPull": { "strangerBase": 1.0, "salienceWeight": 0.6, "affinityAbsWeight": 0.5, "max": 1.8 },
     "_note": "进 Browsing 后每 tick 只瞥最近 browseScanLimit 条未读帖、最多做一件事（点一个赞或回一条），看过即标 seen。候选按 relevance×可见度 排序（热帖/大V帖优先被看到→更快被回）。relevance 低于 ignoreBelowRelevance 略过。回复概率= replyBaseProb × (energy*factor) × relevance × 关系拉动 × 可见度，再被新鲜度抑制；没回复则给最相关的一条按 likeBaseProb×relevance×可见度 点赞。赞为高频默认、回复中频。visibility：可见度倍率=clamp(base+logSlope×log10(1+显示浏览量), clampLo, clampHi)——火帖/大V帖被更多人更快地回赞(马太效应)，log+钳制防正反馈失控；hostileCap=对家帖(敌意首接触=撕逼火星)的可见度封顶，不让热度点燃撕逼。deadPostAfterMin：讨论帖过此时长仍零真实互动即判死帖。"
   },
 
@@ -154,7 +154,7 @@
     "beef": {
       "loseValenceFloor": -45,
       "winMinDurationMs": 300000,
-      "escalateProb": 0.42,
+      "escalateProb": 0.2,
       "nemesisEscalateBonus": 0.45,
       "cooldownMs": 3600000,
       "replyProbPerTick": 0.55,
@@ -166,15 +166,15 @@
   "relationship": {
     "salienceDecayPerHour": 0.04,
     "interactionImpact": {
-      "liked":           { "affinity": 1.0, "salience": 0.08 },
-      "replied_friendly":{ "affinity": 3.0, "salience": 0.18 },
-      "replied_neutral": { "affinity": 0.5, "salience": 0.15 },
-      "replied_hostile": { "affinity": -5.0, "salience": 0.25 }
+      "liked":           { "affinity": 0.3, "salience": 0.05 },
+      "replied_friendly":{ "affinity": 1.5, "salience": 0.12 },
+      "replied_neutral": { "affinity": 0.3, "salience": 0.1 },
+      "replied_hostile": { "affinity": -2.0, "salience": 0.18 }
     },
     "lowAffinityBelow": -10,
     "highAffinityAbove": 35,
     "clampAffinity": [-100, 100],
-    "_note": "互动累积好感(affinity)与显著度(salience 0..1)。affinity 低于/高于阈值用于 intent 的 lowAffinity/highAffinity 触发。salience 随时间衰减、互动刷新。"
+    "_note": "互动累积好感(affinity)与显著度(salience 0..1)。**点赞单向**(只点赞者→作者，见 reply-system.doLike)、弱且高频故 affinity 小；**回复双向**(doReply 记回复者→被回者、receiveReply 记被回者→回复者)是关系主驱动——好感/相看两厌主要靠回复对话聊出来。affinity 低于/高于阈值用于 intent 的 lowAffinity/highAffinity 触发。salience 随时间衰减、互动刷新。一场撕逼十几条 hostile 回复×-2.0 仍会结明显梁子(合理)。"
   },
 
   "memory": {

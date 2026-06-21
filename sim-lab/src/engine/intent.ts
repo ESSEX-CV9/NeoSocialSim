@@ -52,15 +52,28 @@ export function decideReplyIntent(npc: NpcRuntime, post: LabPost, rng: () => num
   const w = get<WarmthWeights>('intent.warmth');
   const aff = affinityTo(npc, post.authorId);
 
+  // 按「这条发言的立场」判，而非按关键字/作者身份：一条帖 = 聊哪个圈(scene) + 方向(挺/踩)。
+  // 方向由 mode/sentiment 给：挑衅·贬低 或 hostile = 踩那个圈；其余 = 挺/中性讨论那个圈。
+  // 我对它的反应取决于「它挺谁/踩谁」对我是友是敌——而不是它提没提我的对家关键字。
+  const modeByIntent = get<Record<string, string>>('intent.modeByIntent');
+  const attackModes = [modeByIntent.attack, modeByIntent.mock];
+  const bashing =
+    post.sentiment === 'hostile' || (post.mode !== undefined && attackModes.includes(post.mode));
+  const sceneIsMine = isSameScene(post.scene, npc.profile.factions); // 这帖聊的是我自己阵营的圈
+  const sceneIsRival = isRivalScene(post.scene, npc.profile.factions); // ……还是我的对家的圈
+  // 踩我阵营、或 挺我对家 → 敌意；踩我对家、或 挺我阵营 → 亲善附和。
+  const stanceHostile = (bashing && sceneIsMine) || (!bashing && sceneIsRival);
+  const stanceWarm = (bashing && sceneIsRival) || (!bashing && sceneIsMine);
+
   let hostility = h.base;
-  if (isRivalScene(post.scene, npc.profile.factions)) hostility += h.rivalFaction;
+  if (stanceHostile) hostility += h.rivalFaction;
   if (aff < 0) hostility += -aff * h.affinityNeg; // 越仇越呛（连续）
   hostility += npc.mood.volatility * h.volatility;
   hostility += npc.persona.combativeness * h.combativeness;
   if (npc.mood.valence < 0) hostility += -npc.mood.valence * h.negValence;
 
   let warmth = w.base;
-  if (isSameScene(post.scene, npc.profile.factions)) warmth += w.sameFaction;
+  if (stanceWarm) warmth += w.sameFaction;
   if (aff > 0) warmth += aff * w.affinityPos; // 越亲越暖（连续）
   if (npc.mood.valence > 0) warmth += npc.mood.valence * w.posValence;
 
