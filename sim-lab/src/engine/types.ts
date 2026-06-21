@@ -33,6 +33,13 @@ export type Sentiment = 'friendly' | 'hostile' | 'neutral';
 /** 回复意图（粗粒度，映射到内容池 模式 维度）。 */
 export type ReplyIntent = 'attack' | 'mock' | 'support' | 'earnest';
 
+/**
+ * 发帖档位（lab 本地概念，不进 shared 的 NpcProfile）：决定一个号发顶层帖的频率量级。
+ * 真实世界发帖频率因账号类型差异巨大——KOL 高频、普通人 1–2 帖/天、潜水党几天一帖。
+ * 档位→发帖速率（概率倍率 + 冷却）映射在 tuning.posting.archetypes。
+ */
+export type PostingArchetype = 'kol' | 'active' | 'regular' | 'lurker';
+
 /** Activity FSM 状态。本 MVP 实现 Offline/Lurking/Browsing/Composing/InThread/Beefing 全套，
  *  Hyped/Tilted 为撕逼结算的轻量态（影响频率/语气，超时回 Lurking）。 */
 export type ActivityState =
@@ -67,6 +74,14 @@ export interface NpcRuntime {
   displayName: string;
   /** alignment 派生的静态性格层（可被 profile.personaOverrides 覆盖）。 */
   persona: PersonaTraits;
+  /** 发帖档位（KOL/活跃/普通/潜水）：决定顶层帖发帖频率量级。 */
+  archetype: PostingArchetype;
+  /**
+   * 粉丝量：注水计数（曝光/赞/转）的主驱动——账号盘子有多大。
+   * 起始值=演员表显式覆盖 ?? 档位默认区间内随机；模拟中被赞/被友好回复会动态涨粉。
+   * 装回 simulator 时改取 world.db 的真实关注数。
+   */
+  followers: number;
   mood: Mood;
   /** 稀疏关系映射：仅交互过的人入表。 */
   relationships: Map<number, Edge>;
@@ -109,6 +124,8 @@ export interface LabPost {
   sentiment?: Sentiment;
   /** 这帖聊的话题（顶层帖发帖时定，回复继承父帖的，使对话围绕同一对象/卖点/黑点）。 */
   topic?: PostTopic;
+  /** 发帖时该场景的热度（注水的话题热度倍率用此值"出生即定"，使曝光只增不减、不随话题冷却回落）。 */
+  birthSceneHeat?: number;
   /** 产出该帖的 NPC 当时所用池/语法（追溯，UI 显示「为什么」）。 */
   trace?: { poolId: string; grammar: string; intent?: ReplyIntent };
   /** 收到的赞（互动者 id）。 */

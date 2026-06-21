@@ -3,8 +3,9 @@ import { CAST } from '../fixtures/cast';
 import { derivePersona } from './persona';
 import { initMood } from './systems/mood-system';
 import { seededRng } from './assembler';
+import { get } from './tuning';
 import { SIM_MS_PER_HOUR } from './util';
-import type { LabPost, NpcRuntime } from './types';
+import type { LabPost, NpcRuntime, PostingArchetype } from './types';
 
 /** 世界起始模拟时间：落在晚上 19:00（balanced/night 作息此时活跃，便于一开就有动静）。 */
 const START_SIM_MS = 19 * SIM_MS_PER_HOUR;
@@ -19,6 +20,14 @@ function hashSeed(s: string): number {
   return h >>> 0;
 }
 
+/** 档位默认粉丝数：在该档位区间内按 handle 确定性取一个（演员表未显式覆盖时用）。 */
+function defaultFollowers(archetype: PostingArchetype, handle: string): number {
+  const ranges = get<Record<string, [number, number]>>('counts.followerDefaults');
+  const [min, max] = ranges[archetype] ?? ranges.regular!;
+  const r = seededRng(hashSeed(`${handle}#followers`))();
+  return Math.round(min + r * (max - min));
+}
+
 /** 内存世界：持有 NPC 运行时态、内存时间线、模拟时钟。引擎对它做 tick。 */
 export class World {
   simTime = START_SIM_MS;
@@ -26,6 +35,8 @@ export class World {
   readonly pools: LoadedPools;
   readonly npcs: NpcRuntime[];
   readonly posts: LabPost[] = [];
+  /** 各场景当前热度（发帖/互动累加、随时间衰减）。注水的话题热度倍率来源。 */
+  readonly sceneHeat = new Map<string, number>();
   private postSeq = 0;
 
   constructor(pools: LoadedPools) {
@@ -35,6 +46,8 @@ export class World {
       const npc: NpcRuntime = {
         profile: c.profile,
         displayName: c.displayName,
+        archetype: c.archetype,
+        followers: c.followers ?? defaultFollowers(c.archetype, c.profile.handle),
         persona,
         mood: initMood(persona),
         relationships: new Map(),
@@ -60,13 +73,34 @@ export class World {
   /** 新帖入库，返回其 id。 */
   addPost(p: Omit<LabPost, 'id' | 'likedBy' | 'replyIds'>): LabPost {
     const id = `p${++this.postSeq}`;
-    const post: LabPost = { ...p, id, likedBy: new Set(), replyIds: [] };
+    // 出生即定该场景当前热度（在本帖加热前捕获 = 它入场时的环境热度），供注水话题倍率用。
+    const birthSceneHeat = p.scene ? (this.sceneHeat.get(p.scene) ?? 0) : 0;
+    const post: LabPost = { ...p, id, birthSceneHeat, likedBy: new Set(), replyIds: [] };
     this.posts.push(post);
     if (post.replyToId) {
       const parent = this.postById(post.replyToId);
       parent?.replyIds.push(id);
     }
+    // 发帖/回复给所在场景加热度（顶层帖加得多、回复少）。
+    if (post.scene) {
+      const bump = get<{ postBump: number; replyBump: number }>('sceneHeat');
+      this.bumpSceneHeat(post.scene, post.shape === 'standalone' ? bump.postBump : bump.replyBump);
+    }
     return post;
+  }
+
+  bumpSceneHeat(scene: string, amount: number): void {
+    this.sceneHeat.set(scene, (this.sceneHeat.get(scene) ?? 0) + amount);
+  }
+
+  /** 场景热度随时间衰减（每 tick 调）。 */
+  decaySceneHeat(simMinutes: number): void {
+    const dec = get<{ decayPerMin: number }>('sceneHeat').decayPerMin * simMinutes;
+    for (const [scene, h] of this.sceneHeat) {
+      const next = h - dec;
+      if (next <= 0) this.sceneHeat.delete(scene);
+      else this.sceneHeat.set(scene, next);
+    }
   }
 
   /** 最近 limit 条帖子（按时间倒序）。 */

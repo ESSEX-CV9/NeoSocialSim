@@ -3,6 +3,8 @@ import { useEngine } from './useEngine';
 import { Feed } from './components/Feed';
 import { NpcCard } from './components/NpcCard';
 import { hourOfDay } from '../engine/util';
+import { displayedCounts } from '../engine/systems/counts-system';
+import type { LabPost } from '../engine/types';
 
 /** 状态机沙盒主界面：顶栏控制 + 左时间线 + 中 NPC 内态卡 + 右事件日志。 */
 export function App() {
@@ -12,6 +14,12 @@ export function App() {
     const m = new Map(snap.npcs.map((n) => [n.profile.userId, n.displayName]));
     return (id: number) => m.get(id) ?? `#${id}`;
   }, [snap.npcs]);
+
+  // 显示计数（注水 + 真实）：按作者粉丝 + 发帖时场景热度 + 帖龄算。simTime 变就重算（注水随时间涨）。
+  const countsOf = useMemo(() => {
+    const byId = new Map(snap.npcs.map((n) => [n.profile.userId, n]));
+    return (post: LabPost) => displayedCounts(post, byId.get(post.authorId), snap.simTime);
+  }, [snap.npcs, snap.simTime]);
 
   const hh = hourOfDay(snap.simTime);
 
@@ -49,7 +57,7 @@ export function App() {
       <div className="main">
         <div className="col col-feed">
           <div className="col-head">时间线</div>
-          <Feed posts={snap.posts} nameOf={nameOf} />
+          <Feed posts={snap.posts} nameOf={nameOf} countsOf={countsOf} />
         </div>
 
         <div className="col col-npcs">

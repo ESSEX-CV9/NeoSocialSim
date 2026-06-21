@@ -89,13 +89,13 @@
     "relevanceWeights": { "interest": 1.0, "faction": 0.8, "rivalFaction": 0.9, "universal": 0.4, "baseline": 0.05 },
     "browseScanLimit": 25,
     "ignoreBelowRelevance": 0.35,
-    "replyBaseProb": 0.7,
+    "replyBaseProb": 0.4,
     "replyEnergyFactor": 0.01,
-    "likeBaseProb": 0.45,
+    "likeBaseProb": 0.6,
     "followUpOnReplyProb": 0.55,
     "deadPostAfterMin": 45,
     "relationshipPull": { "strangerBase": 0.55, "salienceWeight": 0.6, "affinityAbsWeight": 0.5, "max": 1.6 },
-    "_note": "browseProb→进 Browsing 后每 tick 扫最近 browseScanLimit 条未读帖。relevance 低于 ignoreBelowRelevance 直接略过（非 beef 目标）。回复概率= replyBaseProb × (energy*factor) × relevance，再被新鲜度抑制。followUpOnReplyProb：收到非敌意回复时进入该串接着聊的概率。deadPostAfterMin：讨论帖过此时长仍零互动即判死帖、触发 ownPostDead。"
+    "_note": "进 Browsing 后每 tick 只瞥最近 browseScanLimit 条里的 browsePerTickScan 条未读帖、最多做一件事（点一个赞或回一条），看过即标 seen。relevance 低于 ignoreBelowRelevance 略过。回复概率= replyBaseProb × (energy*factor) × relevance，再被新鲜度/关系拉动调整；没回复则给最相关的一条按 likeBaseProb×relevance 点赞。赞为高频默认、回复中频。deadPostAfterMin：讨论帖过此时长仍零真实互动即判死帖。"
   },
 
   "genre": {
@@ -131,8 +131,17 @@
   "activity": {
     "transitions": {
       "Lurking_to_Browsing":   { "wakeSoftFloor": 48, "wakeBoredomFactor": 0.015, "boredomWakeFloor": 70 },
-      "Browsing_to_Composing": { "cooldownMs": 1800000, "baseProbPerTick": 0.08, "boredomFactor": 0.002, "socialNeedFactor": 0.001 },
+      "Browsing_to_Composing": { "baseProbPerTick": 0.08, "boredomFactor": 0.002, "socialNeedFactor": 0.001 },
       "InThread_to_Beefing":   { "hostileTriggerCount": 1, "volatilityFactor": 0.012, "minVolatility": 45 }
+    },
+    "posting": {
+      "archetypes": {
+        "kol":     { "composeMult": 3.0,   "cooldownMs": 1200000 },
+        "active":  { "composeMult": 0.055, "cooldownMs": 5400000 },
+        "regular": { "composeMult": 0.04,  "cooldownMs": 9000000 },
+        "lurker":  { "composeMult": 0.01,  "cooldownMs": 28800000 }
+      },
+      "_note": "发帖档位→顶层帖发帖率：composeMult 乘到 Browsing→Composing 的驱动力、cooldownMs 是该档两帖最小间隔（sim 毫秒）。KOL 高频、潜水几乎不发只点赞。互动（赞/回复）频率不受此限。目标量级：KOL ~8–12/天、活跃 ~2–3/天、普通 ~1/天、潜水 ~0.3/天，具体由 smoke 校准。"
     },
     "stateMaxDuration": {
       "Composing": 120000,
@@ -173,5 +182,31 @@
     "replyNoveltyWindowSimMs": 1800000,
     "replyNoveltyPenalty": 0.25,
     "_note": "环形记忆队列。replyNovelty：最近 window 内回过同一个人，本次回复概率乘 penalty（避免对同一人刷屏）。"
+  },
+
+  "counts": {
+    "followerDefaults": {
+      "kol":     [20000, 80000],
+      "active":  [2000, 12000],
+      "regular": [300, 2000],
+      "lurker":  [50, 500]
+    },
+    "followerGain": { "perLike": 0.05, "perFriendlyReply": 0.2 },
+    "reachCap": 0.6,
+    "jitterFrac": 0.25,
+    "topicHeatWeight": 0.18,
+    "velPerLike": 0.03,
+    "velPerReply": 0.08,
+    "likeRate": 0.06,
+    "repostRate": 0.006,
+    "viewGrowthPerMin": 0.0008,
+    "_note": "计数注水（沉默的赞/转/浏览），**按账号情况算、不手填热度**。显示数=注水+真实；点赞者列表只列真实的。曝光=粉丝×reachCap×话题热度倍率(1+场景热×topicHeatWeight)×互动速度倍率(1+真实赞×velPerLike+真实回×velPerReply)×抖动(1±jitterFrac)×饱和曲线(1-exp(-viewGrowthPerMin×帖龄分钟))。赞=曝光×likeRate+真实赞；转=曝光×repostRate（指纹 浏览>>赞>转）。followerDefaults=各档位起始粉丝区间(未在演员表显式覆盖时按 handle 确定性取)；followerGain=被赞/被友好回复的涨粉量。viewGrowthPerMin 很小=慢慢涨(63% 需~21 模拟小时)：新帖低、老/热帖才上量。粉丝是主驱动→大V帖天然高、小号帖天然低；蹭热点(场景热)再破圈。按帖龄算→注入老帖自动显示高位。仅顶层帖注水、回复只显示真实赞。死帖判定只看真实互动。"
+  },
+
+  "sceneHeat": {
+    "postBump": 1.0,
+    "replyBump": 0.4,
+    "decayPerMin": 0.012,
+    "_note": "场景(领域)热度：发顶层帖 +postBump、回复 +replyBump，每模拟分钟衰减 decayPerMin。党争激烈时相关场景自然变热，带动那阵子该领域帖的注水曝光破圈。注水的话题热度倍率来源。"
   }
 }

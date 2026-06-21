@@ -1,5 +1,14 @@
 import type { MoodDim, NpcRuntime } from '../../engine/types';
 
+/** 大数缩写：1234→1.2k、12345→1.2w。 */
+function fmtCount(n: number): string {
+  if (n >= 10000) return `${(n / 10000).toFixed(1)}w`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(Math.round(n));
+}
+
+const ARCH_ZH: Record<string, string> = { kol: 'KOL', active: '活跃', regular: '普通', lurker: '潜水' };
+
 /**
  * NPC 卡：状态机的可视窗口——情绪五维条 + 当前 Activity 状态 + 关系 + 派生性格。
  * 这是「肉眼判断像不像活人」的主要界面。
@@ -48,6 +57,9 @@ export function NpcCard({ npc, nameOf }: { npc: NpcRuntime; nameOf: (id: number)
       <div className="npc-head">
         <span className="npc-name">{npc.displayName}</span>
         <span className="npc-handle">@{npc.profile.handle}</span>
+        <span className="npc-handle" title="发帖档位 · 粉丝量（注水主驱动）">
+          {ARCH_ZH[npc.archetype] ?? npc.archetype} · {fmtCount(npc.followers)}粉
+        </span>
         <span className={`state ${npc.activity.state}`}>{npc.activity.state}</span>
       </div>
 

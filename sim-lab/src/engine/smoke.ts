@@ -44,6 +44,11 @@ for (const n of engine.world.npcs) {
   moodRange.set(n.profile.userId, { vMin: 0, vMax: 0, cMin: 999, cMax: -999 });
 }
 
+let likes = 0;
+// 动作集中度：一个 NPC 在单 tick 里做 >1 件可见动作（赞/回复/发帖）的次数 + 单 tick 最多点赞数。
+let multiActionTicks = 0;
+let maxLikesOneNpcOneTick = 0;
+
 for (let i = 0; i < TICKS; i++) {
   const snap = engine.tick();
   for (const n of engine.world.npcs) {
@@ -53,22 +58,53 @@ for (let i = 0; i < TICKS; i++) {
     r.cMin = Math.min(r.cMin, n.mood.confidence);
     r.cMax = Math.max(r.cMax, n.mood.confidence);
   }
+  const perNpc = new Map<string, { likes: number; total: number }>();
   for (const line of snap.log) {
     if (line.includes('没人理')) deadPosts++;
     if (line.includes('进入对线')) beefs++;
     if (line.includes('撕赢')) wins++;
     if (line.includes('撕输')) losses++;
+    let kind: 'like' | 'act' | '' = '';
+    if (line.startsWith('👍')) { likes++; kind = 'like'; }
+    else if (/💬|📝/.test(line)) kind = 'act';
+    if (kind) {
+      const who = line.split(' ')[1] ?? '?';
+      const e = perNpc.get(who) ?? { likes: 0, total: 0 };
+      if (kind === 'like') e.likes++;
+      e.total++;
+      perNpc.set(who, e);
+    }
     // 只打印「有意思」的行，水帖/点赞太多省略
     if (/发帖|回复|对线|撕赢|撕输/.test(line)) {
       console.log(`[t${snap.tick}] ${line}`);
     }
   }
+  for (const [, e] of perNpc) {
+    if (e.total > 1) multiActionTicks++;
+    maxLikesOneNpcOneTick = Math.max(maxLikesOneNpcOneTick, e.likes);
+  }
 }
 
 const w = engine.world;
+const tops = w.posts.filter((p) => p.shape === 'standalone').length;
+const replyCount = w.posts.filter((p) => p.shape === 'reply').length;
 console.log('\n==== 终态 ====');
-console.log(`tick ${w.tick} · 帖子 ${w.posts.length}（顶层 ${w.posts.filter((p) => p.shape === 'standalone').length} / 回复 ${w.posts.filter((p) => p.shape === 'reply').length}）`);
+console.log(`tick ${w.tick}（≈ ${(w.tick / 60).toFixed(1)} 模拟小时）· 帖子 ${w.posts.length}（顶层 ${tops} / 回复 ${replyCount}）`);
 console.log(`对线发生 ${beefs} 次 · 撕赢 ${wins} · 撕输 ${losses} · 死帖 ${deadPosts}`);
+
+console.log('\n==== 互动配比（真实动作）====');
+console.log(`顶层帖 ${tops} · 回复 ${replyCount} · 点赞 ${likes}  →  帖:回:赞 = 1 : ${(replyCount / tops || 0).toFixed(1)} : ${(likes / tops || 0).toFixed(1)}`);
+console.log(`动作集中度：单 tick 单 NPC 做 >1 件事 ${multiActionTicks} 次 · 单 tick 最多点赞 ${maxLikesOneNpcOneTick} 个`);
+
+console.log('\n==== 按发帖档位（顶层帖/号·折算每天）====');
+const hours = w.tick / 60;
+for (const arch of ['kol', 'active', 'regular', 'lurker'] as const) {
+  const members = w.npcs.filter((n) => n.archetype === arch);
+  if (!members.length) continue;
+  const total = members.reduce((s, n) => s + w.posts.filter((p) => p.shape === 'standalone' && p.authorId === n.profile.userId).length, 0);
+  const perDay = hours > 0 ? (total / members.length / hours) * 24 : 0;
+  console.log(`  ${arch}（${members.length} 人）：共 ${total} 帖，人均 ${perDay.toFixed(1)} 帖/天`);
+}
 console.log('情绪幅度（全程 valence / confidence 区间，证明真的在动）：');
 for (const n of w.npcs) {
   const r = moodRange.get(n.profile.userId)!;

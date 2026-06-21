@@ -54,16 +54,24 @@ export function boredomWakeFloor(): number {
   return get<{ boredomWakeFloor: number }>('activity.transitions.Lurking_to_Browsing').boredomWakeFloor;
 }
 
-/** Browsing → Composing 概率/tick：基础 + boredom + socialNeed，受发帖冷却门控。 */
+/**
+ * Browsing → Composing 概率/tick：基础 + boredom + socialNeed，再乘**发帖档位倍率**，受档位冷却门控。
+ * 档位（KOL/活跃/普通/潜水）决定一个号发顶层帖的频率量级——人人不再同一套发帖率。
+ * 互动（赞/回复）频率不受此限，只压发顶层帖。
+ */
 export function pBrowsingToComposing(npc: NpcRuntime, simTime: number): number {
   const t = get<{
-    cooldownMs: number;
     baseProbPerTick: number;
     boredomFactor: number;
     socialNeedFactor: number;
   }>('activity.transitions.Browsing_to_Composing');
-  if (simTime - npc.lastPostAt < t.cooldownMs) return 0;
-  return t.baseProbPerTick + npc.mood.boredom * t.boredomFactor + npc.persona.socialNeed * t.socialNeedFactor;
+  const arch = get<Record<string, { composeMult: number; cooldownMs: number }>>('activity.posting.archetypes')[
+    npc.archetype
+  ];
+  if (!arch) return 0;
+  if (simTime - npc.lastPostAt < arch.cooldownMs) return 0;
+  const drive = t.baseProbPerTick + npc.mood.boredom * t.boredomFactor + npc.persona.socialNeed * t.socialNeedFactor;
+  return drive * arch.composeMult;
 }
 
 /** 进 Beefing 的易燃门槛：被挑衅时 volatility 是否够高。 */

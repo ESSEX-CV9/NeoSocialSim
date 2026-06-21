@@ -25,6 +25,12 @@ function replyProb(npc: NpcRuntime, rel: number): number {
   return base * (npc.mood.energy * ef) * Math.min(1, rel);
 }
 
+/** 动态涨粉：被赞/被友好回复时作者小幅涨粉（让粉丝量在模拟中是活的，不只是静态盘子）。 */
+function gainFollowers(npc: NpcRuntime, kind: 'like' | 'friendlyReply'): void {
+  const g = get<{ perLike: number; perFriendlyReply: number }>('counts.followerGain');
+  npc.followers += kind === 'like' ? g.perLike : g.perFriendlyReply;
+}
+
 /** 点赞：被赞者 mood +、关系 +；双方关系都刷新。 */
 function doLike(world: World, npc: NpcRuntime, post: LabPost, log: (m: string) => void): void {
   if (post.likedBy.has(npc.profile.userId)) return;
@@ -34,6 +40,7 @@ function doLike(world: World, npc: NpcRuntime, post: LabPost, log: (m: string) =
   if (author) {
     applyMoodEvent(author, 'ownPostLiked');
     applyInteraction(author, npc.profile.userId, 'liked', world.simTime, 'friendly');
+    gainFollowers(author, 'like');
   }
   log(`👍 ${npc.displayName} 赞了 ${author?.displayName ?? post.authorId} 的帖`);
 }
@@ -107,6 +114,7 @@ function receiveReply(
   const sentiment = reply.sentiment ?? 'neutral';
   applyMoodEvent(target, `ownPostReplied_${sentiment}`);
   applyInteraction(target, from.profile.userId, 'replied', world.simTime, sentiment);
+  if (sentiment === 'friendly') gainFollowers(target, 'friendlyReply');
   addMemory(target, {
     type: 'reply_received',
     from: from.profile.userId,
@@ -144,7 +152,12 @@ function receiveReply(
   }
 }
 
-/** Browsing 状态：扫最近帖，逐条判定点赞/回复。回复成功则返回所进入的串。 */
+/**
+ * Browsing 状态：一拍**只瞥一小批新帖、最多做一件事**（点一个赞 *或* 回一条），做完即止。
+ * 真人是零散刷——看几条、动一下、过会儿再来；绝不"一拍连点一串赞 / 同一时刻多动作"。
+ * 赞是浏览时的廉价高频默认动作，靠跨很多 tick 细水长流累积；回复中频、需话题、被关系拉动。
+ * 浏览推进靠把这批帖标 seen——看过就过去了，不在后续 tick 反复回看同一批。
+ */
 export function browseAndReact(
   world: World,
   npc: NpcRuntime,
@@ -157,25 +170,36 @@ export function browseAndReact(
   const novPenalty = get<number>('memory.replyNoveltyPenalty');
   const outcome: ReactOutcome = {};
 
-  for (const post of world.recentPosts(limit)) {
-    if (post.authorId === npc.profile.userId || npc.seen.has(post.id)) continue;
-    npc.seen.add(post.id);
-    const rel = relevance(npc, post);
-    if (rel < ignore) continue;
+  // 候选 = 最近窗口里与我相关的帖（非自己发的），按相关度排序。
+  const candidates = world
+    .recentPosts(limit)
+    .filter((p) => p.authorId !== npc.profile.userId)
+    .map((post) => ({ post, rel: relevance(npc, post) }))
+    .filter((x) => x.rel >= ignore)
+    .sort((a, b) => b.rel - a.rel);
+  if (!candidates.length) return outcome;
 
-    if (rng() < likeBase * Math.min(1, rel)) doLike(world, npc, post, log);
-
-    // 只对「有话题」的帖回复（顶层讨论帖才带话题）；水贴等无话题帖只点赞、不接话以免答非所问。
-    if (!post.topic) continue;
-    let p = replyProb(npc, rel) * relationshipPull(npc, post.authorId); // 熟人/恩怨更爱回
-    if (repliedToRecently(npc, post.authorId, world.simTime)) p *= novPenalty;
+  // ① 回复（一拍至多一条、对每帖一次性印象）：取最相关、有话题、还没考虑过回复的帖。
+  // 看过这帖的回复时机就过了（标 seen，不再二次评估回复）——回复是「第一眼反应」，不反复纠结。
+  const replyCand = candidates.find((x) => x.post.topic && !npc.seen.has(x.post.id));
+  if (replyCand) {
+    npc.seen.add(replyCand.post.id);
+    let p = replyProb(npc, replyCand.rel) * relationshipPull(npc, replyCand.post.authorId);
+    if (repliedToRecently(npc, replyCand.post.authorId, world.simTime)) p *= novPenalty;
     if (rng() < p) {
-      const reply = doReply(world, npc, post, rng, log);
+      const reply = doReply(world, npc, replyCand.post, rng, log);
       if (reply) {
-        outcome.enteredThreadId = post.rootId;
-        break; // 一次浏览只主动回一条
+        outcome.enteredThreadId = replyCand.post.rootId;
+        return outcome;
       }
     }
+  }
+
+  // ② 点赞（一拍至多一个、随浏览逐条铺开）：取最相关、我还没赞过的帖。
+  // 赞是高频默认动作——不一拍点一串，而是每 tick 顺手点一个，跨很多 tick 把赞细水长流铺开。
+  const likeCand = candidates.find((x) => !x.post.likedBy.has(npc.profile.userId));
+  if (likeCand && rng() < likeBase * Math.min(1, likeCand.rel)) {
+    doLike(world, npc, likeCand.post, log);
   }
   return outcome;
 }

@@ -1,4 +1,5 @@
 import type { NpcProfile } from '@socialsim/shared';
+import type { PostingArchetype } from '../engine/types';
 
 /**
  * 沙盒演员表（10 人）。三摊：显卡圈 + AI 两大对立阵营（本地部署党 / 云端在线党）。
@@ -10,6 +11,16 @@ import type { NpcProfile } from '@socialsim/shared';
 export interface CastMember {
   profile: NpcProfile;
   displayName: string;
+  /**
+   * 发帖档位：决定该号发顶层帖的频率量级（互动频率不受此限）。
+   * kol 高频博主 / active 活跃 / regular 普通（1–2 帖/天）/ lurker 潜水（几天一帖、主点赞）。
+   */
+  archetype: PostingArchetype;
+  /**
+   * 粉丝量（可选）：注水计数的主驱动。不填则按档位默认区间随机派；想精确控某号声量就显式写。
+   * 模拟中会被赞/被友好回复动态涨粉。装回 simulator 时改取 world.db 真实关注数。
+   */
+  followers?: number;
 }
 
 /** 所有被驱动号都准用挑衅/贬低池（能不能说），实际撕不撕由立场+好战度+易燃度决定（会不会说）。 */
@@ -19,6 +30,8 @@ export const CAST: CastMember[] = [
   // —— 显卡圈 ——
   {
     displayName: '显卡老哥',
+    archetype: 'active',
+    followers: 36000,
     profile: {
       userId: 1, handle: 'gpu_laoge', drivingMode: 'pure_sim', degradePolicy: 'degrade',
       alignment: { lawfulness: 65, morality: 30 }, personaOverrides: { egoSize: 68 },
@@ -28,6 +41,7 @@ export const CAST: CastMember[] = [
   },
   {
     displayName: '务实装机党',
+    archetype: 'regular',
     profile: {
       userId: 2, handle: 'build_pragmatic', drivingMode: 'pure_sim', degradePolicy: 'degrade',
       alignment: { lawfulness: 45, morality: 25 }, personaOverrides: { egoSize: 46 },
@@ -37,6 +51,7 @@ export const CAST: CastMember[] = [
   },
   {
     displayName: '等等党',
+    archetype: 'lurker',
     profile: {
       userId: 3, handle: 'dengdang_pai', drivingMode: 'pure_sim', degradePolicy: 'degrade',
       alignment: { lawfulness: -40, morality: -10 }, personaOverrides: { egoSize: 42 },
@@ -47,6 +62,7 @@ export const CAST: CastMember[] = [
   // —— AI · 本地部署党 ——
   {
     displayName: 'AI炼丹师',
+    archetype: 'active',
     profile: {
       userId: 4, handle: 'ai_alch', drivingMode: 'pure_sim', degradePolicy: 'degrade',
       alignment: { lawfulness: -45, morality: 5 }, personaOverrides: { egoSize: 58 },
@@ -56,6 +72,7 @@ export const CAST: CastMember[] = [
   },
   {
     displayName: '开源信徒',
+    archetype: 'regular',
     profile: {
       userId: 5, handle: 'opensrc_xt', drivingMode: 'pure_sim', degradePolicy: 'degrade',
       alignment: { lawfulness: -30, morality: -10 }, personaOverrides: { egoSize: 52 },
@@ -65,6 +82,7 @@ export const CAST: CastMember[] = [
   },
   {
     displayName: '隐私党',
+    archetype: 'regular',
     profile: {
       userId: 6, handle: 'privacy_first', drivingMode: 'pure_sim', degradePolicy: 'degrade',
       alignment: { lawfulness: 35, morality: 50 }, personaOverrides: { egoSize: 56 },
@@ -75,6 +93,7 @@ export const CAST: CastMember[] = [
   // —— AI · 云端在线党 ——
   {
     displayName: '给AI打工的',
+    archetype: 'regular',
     profile: {
       userId: 7, handle: 'ai_worker', drivingMode: 'pure_sim', degradePolicy: 'degrade',
       alignment: { lawfulness: -55, morality: -35 }, personaOverrides: { egoSize: 33 },
@@ -84,6 +103,7 @@ export const CAST: CastMember[] = [
   },
   {
     displayName: '云端真香',
+    archetype: 'active',
     profile: {
       userId: 8, handle: 'cloud_xiang', drivingMode: 'pure_sim', degradePolicy: 'degrade',
       alignment: { lawfulness: -50, morality: -25 }, personaOverrides: { egoSize: 40 },
@@ -93,6 +113,7 @@ export const CAST: CastMember[] = [
   },
   {
     displayName: 'AI产品汪',
+    archetype: 'active',
     profile: {
       userId: 9, handle: 'ai_pm', drivingMode: 'pure_sim', degradePolicy: 'degrade',
       alignment: { lawfulness: 50, morality: 40 }, personaOverrides: { egoSize: 60 },
@@ -103,6 +124,8 @@ export const CAST: CastMember[] = [
   // —— 跨圈热情博主 ——
   {
     displayName: '数码区up',
+    archetype: 'kol',
+    followers: 480000,
     profile: {
       userId: 10, handle: 'digi_up', drivingMode: 'pure_sim', degradePolicy: 'degrade',
       alignment: { lawfulness: 20, morality: 65 }, personaOverrides: { egoSize: 64 },

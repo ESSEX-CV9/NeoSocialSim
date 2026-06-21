@@ -53,6 +53,7 @@ export class Engine {
       this.stepFsm(npc);
     }
     this.checkDeadPosts();
+    this.world.decaySceneHeat(simMinutes);
     return this.snapshot();
   }
 
