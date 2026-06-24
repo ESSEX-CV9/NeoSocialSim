@@ -17,6 +17,7 @@ import { decaySceneSeen } from './systems/topic-system';
 import { decaySalience } from './systems/relationship-system';
 import {
   isOnline,
+  isAgentDriven,
   pBrowsingToComposing,
   lurkingWakeProb,
   boredomWakeFloor,
@@ -91,6 +92,13 @@ export class Engine {
     const w = this.world;
     const rng = w.rngFor(npc);
     const log = (m: string) => this.log.push(m);
+
+    // 核心号（agent 驱动）：不走确定性行为，只维护在线态 + 按节律入队一个 agent 回合，由驱动层异步兑现。
+    if (isAgentDriven(npc)) {
+      this.stepAgentDriven(npc, rng);
+      return;
+    }
+
     const online = isOnline(npc, w.simTime);
     const st = npc.activity.state;
 
@@ -195,6 +203,35 @@ export class Engine {
     // 不是每 tick 都回怼，按概率，让对线一来一回有节奏、不刷屏。
     if (oppId !== undefined && rng() < get<number>('activity.beef.replyProbPerTick')) {
       beefReply(w, npc, oppId, rng, log);
+    }
+  }
+
+  /**
+   * 核心号（agent 驱动）一拍：只维护在线/休息 + 按发帖节律入队一个 agent 回合，由驱动层异步兑现。
+   * 引擎不替它行动、不调 LLM（保持同步 + 浏览器安全）。busy 期间不重复入队。
+   */
+  private stepAgentDriven(npc: NpcRuntime, rng: () => number): void {
+    const w = this.world;
+    if (!isOnline(npc, w.simTime)) {
+      if (npc.activity.state !== 'Offline') setState(npc, 'Offline', w.simTime);
+      return;
+    }
+    if (npc.activity.state === 'Offline') setState(npc, 'Lurking', w.simTime);
+    if (npc.agentBusy) return; // 有回合在跑，等它完成
+    if (npc.mood.energy < energyThresholds().tired) {
+      setState(npc, 'Lurking', w.simTime); // 累了歇
+      return;
+    }
+    // 从 Lurking 起来：精力够 + 无聊驱动 → 活跃态
+    if (npc.activity.state === 'Lurking') {
+      if (npc.mood.energy < energyThresholds().wake) return;
+      if (!(npc.mood.boredom >= boredomWakeFloor() || rng() < lurkingWakeProb(npc))) return;
+      setState(npc, 'Browsing', w.simTime);
+    }
+    // 在线活跃态：按发帖节律（含档位冷却）决定这拍是否采取一个 agent 回合
+    if (rng() < pBrowsingToComposing(npc, w.simTime)) {
+      w.agentTurnQueue.push(npc.profile.userId);
+      npc.agentBusy = true;
     }
   }
 

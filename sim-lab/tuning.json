@@ -233,5 +233,26 @@
     "metaSnarkThreshold": 8,
     "metaSnarkProb": 0.2,
     "_note": "话题厌倦：每 tick 在时间线撞到某场景(同场景一拍只记一次)→该场景厌倦计数 +seenBump，每模拟分钟衰减 seenDecayPerMinute。饱和度=max(0,计数-threshold)×(1-attentionSpan×attentionSpanDamp)（耐心高腻得慢）。对该场景的回复/点赞意愿×max(suppressionFloor, 1-饱和×suppressionFactor)。计数≥metaSnarkThreshold 时按 metaSnarkProb 概率发一条元吐槽('这话题还在刷')。与计数注水的 sceneHeat 是一对反作用力：热度让帖破圈、厌倦让人逐渐懒得理。"
+  },
+
+  "llm": {
+    "enabled": true,
+    "model": "deepseek-chat",
+    "maxTokens": 2048,
+    "buffer": { "lowThreshold": 6, "batchSize": 12, "maxPerKey": 40 },
+    "refillEveryTicks": 30,
+    "maxKeysPerPass": 4,
+    "prompt": {
+      "system": "你是中文互联网社区的氛围内容生成器。任务是批量生成真实网友会发的【顶层帖子】（不是回复别人）。只输出帖子本身，不解释。",
+      "userTemplate": "请围绕「{scene}」这个圈子，生成 {count} 条该社区网友的顶层帖子，整体基调：{stance}。\n要求：\n1. 像真人随手发的，口语化；可少量网络用语/缩写，但别堆梗、别浮夸。\n2. 长度与语气有变化：有的一句话，有的两三句；分享、日常、提问、小吐槽混着来。\n3. 每条表达完整、是个能让人接话的话题，不要半句话。\n4. 不要 emoji 刷屏、不要话题标签(#)、不要 @人、不要编号。\n输出：每行一条，纯文本，不要引号、不要开场白或解释。",
+      "stanceByMode": {
+        "正常讨论": "真实用户的日常讨论与分享，中性偏正",
+        "吹捧": "正面安利、夸赞为主，夹杂自然玩梗",
+        "挑衅": "挑刺、抬杠、阴阳的口吻，但不脏话不人身攻击",
+        "贬低": "唱衰、专挑缺点吐槽",
+        "元吐槽": "对这个话题最近刷屏的元吐槽"
+      }
+    },
+    "_note": "LLM 成品帖批量补水（A 路：盲生成，不认识具体 NPC）。发帖时 posting-system 先从消费缓冲池按 场景|模式 取一条 LLM 成品帖，取不到才落回确定性组装（同键两层货：LLM 主力 / 模板兜底）。补水：refill-system 在 tick 之外异步跑，某键水位≤buffer.lowThreshold 时一次 LLM 调用生成 buffer.batchSize 条填入（每键封顶 maxPerKey）；每 refillEveryTicks 跑一轮、一轮最多补 maxKeysPerPass 个键控速。enabled=false 或无 key 时全部落确定性兜底。model 留空则按 provider 默认。仅 headless(smoke) 接 LLM；装回 simulator 换 LLMScheduler 全套。"
   }
 }

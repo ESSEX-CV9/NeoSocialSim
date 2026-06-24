@@ -71,9 +71,11 @@ export function selectPool(
   rng: () => number,
   scene?: string,
 ): Pool | null {
+  // half_llm 的确定性兜底 = 走 pure_sim 的池（其行为同 pure_sim，只是文本最终交 LLM）。
+  const poolMode = npc.profile.drivingMode === 'half_llm' ? 'pure_sim' : npc.profile.drivingMode;
   const candidates = world.pools.pools.filter((p) => {
     if (poolShape(p) !== shape) return false;
-    if (!p.allowedModes?.includes(npc.profile.drivingMode)) return false;
+    if (!p.allowedModes?.includes(poolMode)) return false;
     if (mode !== undefined && p.dimensions['模式'] !== mode) return false;
     if (scene !== undefined && p.dimensions['作品'] !== scene) return false;
     return poolWeight(p, npc) > 0;

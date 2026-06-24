@@ -1,4 +1,5 @@
 import type { NpcProfile, PersonaTraits, PoolShape } from '@socialsim/shared';
+import type { ContentSpec } from '../agent-protocol';
 
 /**
  * 状态机沙盒的运行时类型。这是验证的核心：把 docs/m5-npc-state-machine.md 的数值五层
@@ -96,6 +97,8 @@ export interface NpcRuntime {
   lastBeefEndAt: number;
   /** 本 NPC 已读过的帖子 id（浏览推进用）。 */
   seen: Set<string>;
+  /** agent 驱动号：有一个 agent 回合正在跑（已入队/进行中），此间引擎不再为它入队、不替它行动。 */
+  agentBusy: boolean;
 }
 
 /**
@@ -128,14 +131,24 @@ export interface LabPost {
   topic?: PostTopic;
   /** 发帖时该场景的热度（注水的话题热度倍率用此值"出生即定"，使曝光只增不减、不随话题冷却回落）。 */
   birthSceneHeat?: number;
-  /** 产出该帖的 NPC 当时所用池/语法（追溯，UI 显示「为什么」）。 */
-  trace?: { poolId: string; grammar: string; intent?: ReplyIntent };
+  /** 产出该帖的 NPC 当时所用池/语法（追溯，UI 显示「为什么」）。source 区分 LLM 成品帖 / 模板兜底。 */
+  trace?: { poolId: string; grammar: string; intent?: ReplyIntent; source?: 'pool' | 'llm' };
   /** 收到的赞（互动者 id）。 */
   likedBy: Set<number>;
   /** 已有回复的 id。 */
   replyIds: string[];
   /** 已做过"死帖"判定（顶层帖过时零互动触发 ownPostDead 后置位，避免重复触发）。 */
   deadChecked?: boolean;
+}
+
+/**
+ * 待生成内容的动作（half_llm）：状态机已决定要做什么，**先不建帖**，入队等 LLM 文本返回，
+ * 再由 commit 真正建帖 + 触发连锁（text=null 表示 LLM 失败，commit 用确定性兜底文本建帖 = degrade）。
+ */
+export interface PendingContent {
+  npcId: number;
+  spec: ContentSpec;
+  commit: (text: string | null) => void;
 }
 
 /** 引擎对外暴露的一次 tick 后世界快照（UI 订阅）。 */

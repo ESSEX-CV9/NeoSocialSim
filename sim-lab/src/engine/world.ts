@@ -5,7 +5,8 @@ import { initMood } from './systems/mood-system';
 import { seededRng } from './assembler';
 import { get } from './tuning';
 import { SIM_MS_PER_HOUR } from './util';
-import type { LabPost, NpcRuntime, PostingArchetype } from './types';
+import { ContentBuffer } from './content-buffer';
+import type { LabPost, NpcRuntime, PendingContent, PostingArchetype } from './types';
 
 /** 世界起始模拟时间：落在晚上 19:00（balanced/night 作息此时活跃，便于一开就有动静）。 */
 const START_SIM_MS = 19 * SIM_MS_PER_HOUR;
@@ -37,6 +38,12 @@ export class World {
   readonly posts: LabPost[] = [];
   /** 各场景当前热度（发帖/互动累加、随时间衰减）。注水的话题热度倍率来源。 */
   readonly sceneHeat = new Map<string, number>();
+  /** LLM 成品帖消费缓冲池：发帖优先取，取不到落确定性兜底。补水由 refill-system 在 tick 之外异步填。 */
+  readonly buffer = new ContentBuffer();
+  /** agent 回合请求队列（核心号 userId）：引擎入队意图，驱动层（useEngine/smoke）异步排空跑 agent。 */
+  readonly agentTurnQueue: number[] = [];
+  /** 半 LLM 内容生成队列：状态机决定动作即入队（先不建帖），驱动层异步取 LLM 文本后调 commit 建帖。 */
+  readonly contentQueue: PendingContent[] = [];
   private postSeq = 0;
 
   constructor(pools: LoadedPools) {
@@ -58,6 +65,7 @@ export class World {
         lastPostAt: Number.NEGATIVE_INFINITY,
         lastBeefEndAt: Number.NEGATIVE_INFINITY,
         seen: new Set(),
+        agentBusy: false,
       };
       return npc;
     });

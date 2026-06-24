@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildLoadedPools } from './pools';
 import { Engine } from './engine';
+import { getOr } from './tuning';
+import { refillTick } from './systems/refill-system';
 
 /**
  * Headless 冒烟：用 node fs 喂内容池（绕开 Vite glob），跑若干 tick，打印事件流与终态。
@@ -34,6 +36,13 @@ console.log(
 
 const engine = new Engine(pools);
 const TICKS = Number(process.argv[2] ?? 500);
+
+// LLM 成品帖：开跑前预热补一轮（让早期发帖就能用上 LLM 帖），跑动中每 refillEvery tick 补一次。
+const refillEvery = getOr<number>('llm.refillEveryTicks', 30);
+console.log('LLM 预热补水…');
+await refillTick(engine.world, (l) => console.log(l));
+console.log(`缓冲池预热余量：${JSON.stringify(engine.world.buffer.levels())}`);
+
 let beefs = 0;
 let wins = 0;
 let losses = 0;
@@ -50,6 +59,7 @@ let multiActionTicks = 0;
 let maxLikesOneNpcOneTick = 0;
 
 for (let i = 0; i < TICKS; i++) {
+  if (i > 0 && i % refillEvery === 0) await refillTick(engine.world, (l) => console.log(l));
   const snap = engine.tick();
   for (const n of engine.world.npcs) {
     const r = moodRange.get(n.profile.userId)!;
@@ -88,8 +98,10 @@ for (let i = 0; i < TICKS; i++) {
 const w = engine.world;
 const tops = w.posts.filter((p) => p.shape === 'standalone').length;
 const replyCount = w.posts.filter((p) => p.shape === 'reply').length;
+const llmTops = w.posts.filter((p) => p.shape === 'standalone' && p.trace?.source === 'llm').length;
 console.log('\n==== 终态 ====');
 console.log(`tick ${w.tick}（≈ ${(w.tick / 60).toFixed(1)} 模拟小时）· 帖子 ${w.posts.length}（顶层 ${tops} / 回复 ${replyCount}）`);
+console.log(`顶层帖来源：LLM 成品帖 ${llmTops} / 模板兜底 ${tops - llmTops} · 缓冲池余量 ${JSON.stringify(w.buffer.levels())}`);
 console.log(`对线发生 ${beefs} 次 · 撕赢 ${wins} · 撕输 ${losses} · 死帖 ${deadPosts}`);
 
 console.log('\n==== 互动配比（真实动作）====');

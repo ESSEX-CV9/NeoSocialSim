@@ -123,11 +123,13 @@ export const CAST: CastMember[] = [
   },
   // —— 跨圈热情博主 ——
   {
+    // 核心号：half_llm——状态机决定行为（何时发/回谁/什么 intent），LLM 只把那条内容写好；
+    // 互动（赞）仍由引擎产出；LLM 失败降级回确定性兜底文本（degrade）。
     displayName: '数码区up',
     archetype: 'kol',
     followers: 480000,
     profile: {
-      userId: 10, handle: 'digi_up', drivingMode: 'pure_sim', degradePolicy: 'degrade',
+      userId: 10, handle: 'digi_up', drivingMode: 'half_llm', degradePolicy: 'degrade',
       alignment: { lawfulness: 20, morality: 65 }, personaOverrides: { egoSize: 64 },
       interests: ['显卡', '本地AI', '在线AI'], factions: ['科技', '显卡', '本地AI', '在线AI'],
       chronotype: 'balanced',

@@ -5,10 +5,11 @@ import { decideReplyIntent, relevance, sentimentOfIntent } from '../intent';
 import { addMemory, repliedToRecently } from './memory-system';
 import { applyInteraction, affinityTo, relationshipPull } from './relationship-system';
 import { applyMoodEvent, energyCosts, spendEnergy } from './mood-system';
-import { isOnline, setState, shouldEscalateToBeef } from './activity-system';
+import { isOnline, setState, shouldEscalateToBeef, usesLlmContent } from './activity-system';
 import { displayedCounts } from './counts-system';
 import { noteSceneSeen, topicSaturationMult } from './topic-system';
 import { isRivalScene } from '../../fixtures/cast';
+import type { ContentSpec } from '../../agent-protocol';
 import type { LabPost, NpcRuntime, ReplyIntent } from '../types';
 import type { World } from '../world';
 
@@ -73,7 +74,9 @@ function doLike(world: World, npc: NpcRuntime, post: LabPost, log: (m: string) =
 
 /**
  * 回复一条帖。forcedIntent 用于 Beefing（强制 attack/mock）；否则走 intent 决策。
- * 返回创建的回复帖（null = 无可用池等降级）。
+ * 返回 true=回了/已排期、false=无可用池等跳过。
+ * **half_llm**：状态机决定 intent/目标/语气，但**先不建帖**——入队等 LLM 文本回来由 commit 建帖 + 触发连锁
+ * （建帖与连锁都在 commit 里，故晚几拍才发生，可接受；失败用确定性兜底 = degrade）。
  */
 export function doReply(
   world: World,
@@ -82,55 +85,69 @@ export function doReply(
   rng: () => number,
   log: (m: string) => void,
   forcedIntent?: ReplyIntent,
-): LabPost | null {
+): boolean {
+  // half_llm 已有待生成内容在跑 → 跳过本次，避免堆积。
+  if (usesLlmContent(npc) && npc.agentBusy) return false;
+
   let intent = forcedIntent ?? decideReplyIntent(npc, post, rng);
-  // 话题绑定：敌意回复骂"对手阵营的产品"（不继承本帖话题，否则两边骂同一目标、变成同立场对吵）；
-  // 非敌意则继承父帖话题接话。
+  // 话题绑定：敌意回复骂"对手阵营的产品"（不继承本帖话题）；非敌意继承父帖话题接话。
   let topic = post.topic;
   if (sentimentOfIntent(intent) === 'hostile') {
     const opp = world.npcById(post.authorId);
     const rt = opp ? rivalTopicFor(world, npc, opp, rng) : null;
-    if (rt) {
-      topic = rt;
-    } else {
-      // 找不到真正的对家角度（对方是队友/无对立立场）→ 不强行借父帖话题骂队友（那会出"冲队友骂共同敌人"的鬼话），降级为正常讨论。
-      intent = 'earnest';
-    }
+    if (rt) topic = rt;
+    else intent = 'earnest'; // 找不到对家角度（队友/无对立）→ 不强行骂队友，降级正常讨论
   }
   const mode = modeForIntent(intent);
   const pool = selectPool(world, npc, 'reply', mode, rng);
-  if (!pool) return null;
+  if (!pool) return false;
   const sentiment = sentimentOfIntent(intent);
   const content = assembleFrom(world, npc, bindPoolToTopic(pool, topic), rng);
-  if (!content) return null;
+  if (!content) return false;
 
   // 回复带领域（取自所用话题），使其能被对应阵营的人接着回（多层楼 / 对线延续）。
   const replyScene = topic?.scene ?? post.scene ?? content.scene;
-  const reply = world.addPost({
-    authorId: npc.profile.userId,
-    text: content.text,
-    shape: 'reply',
-    createdAt: world.simTime,
-    replyToId: post.id,
-    rootId: post.rootId,
-    sentiment,
-    ...(replyScene !== undefined ? { scene: replyScene } : {}),
-    ...(content.mode !== undefined ? { mode: content.mode } : {}),
-    ...(topic ? { topic } : {}),
-    trace: { poolId: content.poolId, grammar: content.grammar, intent },
-  });
-
-  // 发起方：耗精力 + 记忆 + 关系（攻击对方后自己对其好感也降）。
-  spendEnergy(npc, energyCosts().reply);
-  addMemory(npc, { type: 'replied_to', to: post.authorId, postId: reply.id, at: world.simTime });
-  applyInteraction(npc, post.authorId, 'replied', world.simTime, sentiment);
-  const author = world.npcById(post.authorId);
+  const llm = usesLlmContent(npc);
   const intentZh: Record<ReplyIntent, string> = { attack: '挑衅', mock: '阴阳', support: '夸夸', earnest: '正常' };
-  log(`💬 ${npc.displayName} 回复 ${author?.displayName ?? post.authorId}（${intentZh[intent]}）：「${reply.text}」`);
 
-  // 接收方：立刻吃事件，可能被激怒或被勾起接着聊。
-  if (author) receiveReply(world, author, reply, npc, rng, log);
-  return reply;
+  // 建帖闭包：拿到文本时才建回复帖 + 触发全部连锁（耗精力/记忆/关系/接收方激怒）。
+  const commit = (text: string | null) => {
+    const finalText = text ?? content.text;
+    const reply = world.addPost({
+      authorId: npc.profile.userId,
+      text: finalText,
+      shape: 'reply',
+      createdAt: world.simTime,
+      replyToId: post.id,
+      rootId: post.rootId,
+      sentiment,
+      ...(replyScene !== undefined ? { scene: replyScene } : {}),
+      ...(content.mode !== undefined ? { mode: content.mode } : {}),
+      ...(topic ? { topic } : {}),
+      trace: { poolId: content.poolId, grammar: text ? 'agent' : content.grammar, intent, source: llm ? 'llm' : 'pool' },
+    });
+    spendEnergy(npc, energyCosts().reply);
+    addMemory(npc, { type: 'replied_to', to: post.authorId, postId: reply.id, at: world.simTime });
+    applyInteraction(npc, post.authorId, 'replied', world.simTime, sentiment);
+    const author = world.npcById(post.authorId);
+    log(`💬 ${npc.displayName} 回复 ${author?.displayName ?? post.authorId}（${intentZh[intent]}）：「${finalText}」`);
+    if (author) receiveReply(world, author, reply, npc, rng, log);
+    if (llm) npc.agentBusy = false;
+  };
+
+  if (llm) {
+    npc.agentBusy = true;
+    const spec: ContentSpec = {
+      kind: 'reply',
+      intent,
+      targetPostId: post.id,
+      ...(replyScene !== undefined ? { scene: replyScene } : {}),
+    };
+    world.contentQueue.push({ npcId: npc.profile.userId, spec, commit });
+    return true;
+  }
+  commit(null);
+  return true;
 }
 
 /** 被回复者收到一条回复的全部后果：mood 事件 / 关系 / 记忆 / 敌意进 Beefing / 非敌意概率跟进。 */

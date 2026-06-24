@@ -2,13 +2,17 @@ import { useMemo } from 'react';
 import { useEngine } from './useEngine';
 import { Feed } from './components/Feed';
 import { NpcCard } from './components/NpcCard';
+import { AgentPanel } from './components/AgentPanel';
 import { hourOfDay } from '../engine/util';
 import { displayedCounts } from '../engine/systems/counts-system';
 import type { LabPost } from '../engine/types';
 
-/** 状态机沙盒主界面：顶栏控制 + 左时间线 + 中 NPC 内态卡 + 右事件日志。 */
+/** 状态机沙盒主界面：顶栏控制 + 左时间线 + 中 NPC 内态卡 + Agent 面板 + 右事件日志。 */
 export function App() {
-  const { snap, log, running, setRunning, speed, setSpeed, step, inject, reset } = useEngine();
+  const {
+    snap, log, running, setRunning, speed, setSpeed, step, inject, reset,
+    runAgent, agentRunning, agentNpcId, agentSteps, agentError,
+  } = useEngine();
 
   const nameOf = useMemo(() => {
     const m = new Map(snap.npcs.map((n) => [n.profile.userId, n.displayName]));
@@ -65,6 +69,15 @@ export function App() {
             <NpcCard key={n.profile.userId} npc={n} nameOf={nameOf} />
           ))}
         </div>
+
+        <AgentPanel
+          npcs={snap.npcs}
+          runAgent={(id) => void runAgent(id)}
+          agentRunning={agentRunning}
+          agentNpcId={agentNpcId}
+          agentSteps={agentSteps}
+          agentError={agentError}
+        />
 
         <div className="col col-log">
           <div className="col-head" style={{ borderBottom: 'none', padding: '0 0 8px' }}>

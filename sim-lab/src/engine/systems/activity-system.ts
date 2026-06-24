@@ -7,6 +7,19 @@ import type { ActivityState, NpcRuntime } from '../types';
  * 不 import 行为系统（posting/reply），由 engine 编排时调用，避免循环依赖。
  */
 
+/** 该号是否 agent（LLM）自主驱动——LLM 自己决定行为+内容，整回合交 agent、不走状态机行为。仅 pure_llm。 */
+export function isAgentDriven(npc: NpcRuntime): boolean {
+  return npc.profile.drivingMode === 'pure_llm';
+}
+
+/**
+ * 该号是否「状态机决定行为、LLM 只生成内容」——half_llm。走正常确定性 FSM 决定动作，
+ * 但发帖/回复的文本交 LLM（确定性组装作兜底）。
+ */
+export function usesLlmContent(npc: NpcRuntime): boolean {
+  return npc.profile.drivingMode === 'half_llm';
+}
+
 /** 当前作息强度 0..1（profile.activeHours 覆盖优先，否则按 chronotype 曲线）。 */
 export function activityLevel(npc: NpcRuntime, simTime: number): number {
   const hour = hourOfDay(simTime);
