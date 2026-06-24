@@ -17,7 +17,8 @@ export class DeepSeekProvider implements LLMProvider {
   }): Promise<LLMResponse> {
     const messages: OpenAI.ChatCompletionMessageParam[] = [
       { role: 'system', content: params.system },
-      ...params.messages.map(m => this.toOpenAIMessage(m)),
+      // flatMap：一条带多个 tool_result 的 user 消息要展开成多条 'tool' 消息（OpenAI 格式要求每个 tool_call_id 各一条）。
+      ...params.messages.flatMap(m => this.toOpenAIMessage(m)),
     ];
 
     const response = await this.client.chat.completions.create({
@@ -61,7 +62,7 @@ export class DeepSeekProvider implements LLMProvider {
     };
   }
 
-  private toOpenAIMessage(msg: LLMMessage): OpenAI.ChatCompletionMessageParam {
+  private toOpenAIMessage(msg: LLMMessage): OpenAI.ChatCompletionMessageParam | OpenAI.ChatCompletionMessageParam[] {
     if (typeof msg.content === 'string') {
       return { role: msg.role, content: msg.content };
     }
@@ -81,10 +82,13 @@ export class DeepSeekProvider implements LLMProvider {
       };
     }
 
+    // user 消息里的每个 tool_result 各成一条 'tool' 消息（多工具调用时缺一不可，否则 API 400）。
     const toolResults = msg.content.filter(b => b.type === 'tool_result');
     if (toolResults.length > 0) {
-      const tr = toolResults[0] as { tool_use_id: string; content: string };
-      return { role: 'tool', tool_call_id: tr.tool_use_id, content: tr.content };
+      return toolResults.map(b => {
+        const tr = b as { tool_use_id: string; content: string };
+        return { role: 'tool' as const, tool_call_id: tr.tool_use_id, content: tr.content };
+      });
     }
 
     return { role: 'user', content: msg.content.filter(b => b.type === 'text').map(b => (b as { text: string }).text).join('\n') };
