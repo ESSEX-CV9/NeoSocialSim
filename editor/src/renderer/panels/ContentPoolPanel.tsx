@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview';
-import { DRIVING_MODES, type GrammarSlot } from '@socialsim/shared';
+import { DRIVING_MODES, type GrammarSlot, type Fragment } from '@socialsim/shared';
 import { runPreview, setPreviewSource, type PreviewReq } from '../state/preview-bus.js';
 import { usePoolsView, reloadPools, type PoolsView, type Scope } from '../state/pools-bus.js';
+import { FragmentListEditor } from './FragmentEditor.js';
 
 /**
  * 内容池面板（单一面板）：一个内容池浏览器——可切 池/语法/组件 tab，分组列表 + 编辑器。
@@ -204,21 +205,35 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
   const [dims, setDims] = useState<[string, string][]>([]);
   const [allowedModes, setAllowedModes] = useState<string[]>([]);
   const [grammars, setGrammars] = useState<{ ref: string; weight: number }[]>([]);
+  const [overrides, setOverrides] = useState<{ uid: number; comp: string; frags: Fragment[] }[]>([]);
   const [group, setGroup] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
+  const uidRef = useRef(0);
 
   useEffect(() => {
     setMsg(null);
-    if (existing) { setId(existing.id); setDims(Object.entries(existing.dimensions)); setAllowedModes(existing.allowedModes ?? []); setGrammars(existing.grammars.map((g) => ({ ref: g.ref, weight: g.weight ?? 1 }))); setGroup(existing.group); }
-    else { setId(''); setDims([['形态', 'standalone']]); setAllowedModes([]); setGrammars([]); setGroup(''); }
+    if (existing) {
+      setId(existing.id); setDims(Object.entries(existing.dimensions)); setAllowedModes(existing.allowedModes ?? []);
+      setGrammars(existing.grammars.map((g) => ({ ref: g.ref, weight: g.weight ?? 1 }))); setGroup(existing.group);
+      setOverrides(Object.entries(existing.fragments ?? {}).map(([comp, frags]) => ({ uid: uidRef.current++, comp, frags })));
+    } else {
+      setId(''); setDims([['形态', 'standalone']]); setAllowedModes([]); setGrammars([]); setGroup(''); setOverrides([]);
+    }
   }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function build() {
+  function buildBody(): Record<string, unknown> {
     const dimensions: Record<string, string> = {};
     for (const [k, v] of dims) if (k.trim()) dimensions[k.trim()] = v;
-    return { id: id.trim(), dimensions, allowedModes, grammars: grammars.filter((g) => g.ref.trim()).map((g) => ({ ref: g.ref.trim(), weight: g.weight })) };
+    const body: Record<string, unknown> = { dimensions, allowedModes, grammars: grammars.filter((g) => g.ref.trim()).map((g) => ({ ref: g.ref.trim(), weight: g.weight })) };
+    const fragments: Record<string, Fragment[]> = {};
+    for (const ov of overrides) { const c = ov.comp.trim(); if (c && ov.frags.length) fragments[c] = ov.frags; }
+    if (Object.keys(fragments).length) body.fragments = fragments;
+    return body;
   }
-  function buildReq(): PreviewReq | null { const p = build(); return p.grammars.length ? { pool: p } : null; }
+  function buildReq(): PreviewReq | null {
+    const body = buildBody();
+    return (body.grammars as unknown[]).length ? { pool: { id: id.trim() || '_preview', ...body } } : null;
+  }
   const buildReqRef = useRef(buildReq);
   buildReqRef.current = buildReq; // 每次渲染更新，使预览器「再来一个」实时取最新草稿
   function doPreview() {
@@ -228,12 +243,12 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
     onPreview(req.pool);
   }
   async function save() {
-    const p = build();
-    if (!p.id) { setMsg('请填池子名。'); return; }
-    const res = await api('/api/content-pools/save', { layer: 'pool', key: p.id, entry: { dimensions: p.dimensions, allowedModes: p.allowedModes, grammars: p.grammars }, scope: existing?.scope, group });
+    const pid = id.trim();
+    if (!pid) { setMsg('请填池子名。'); return; }
+    const res = await api('/api/content-pools/save', { layer: 'pool', key: pid, entry: buildBody(), scope: existing?.scope, group });
     if (!res.ok) { setMsg(`保存失败：${res.status}`); return; }
-    if (existing && existing.group !== group) await api('/api/content-pools/delete', { layer: 'pool', key: p.id, scope: existing.scope, group: existing.group });
-    setMsg('已保存（模拟器热重载即生效）。'); await onSaved(); onSelect(p.id);
+    if (existing && existing.group !== group) await api('/api/content-pools/delete', { layer: 'pool', key: pid, scope: existing.scope, group: existing.group });
+    setMsg('已保存（模拟器热重载即生效）。'); await onSaved(); onSelect(pid);
   }
   async function remove() {
     if (!existing) return;
@@ -277,6 +292,22 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
           </div>
         ))}
         <button className={btn} onClick={() => setGrammars([...grammars, { ref: '', weight: 1 }])}><i className="ri-add-line" /> 加语法</button>
+      </Field>
+      <Field label="片段覆盖（对象池的 主体 / 卖点 / 黑点 等：只在本池生效，占位符 {组件名} 解析到这里）">
+        <div className="space-y-2">
+          {overrides.map((ov) => (
+            <div key={ov.uid} className="rounded-lg border border-(--border) p-2 space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <input className={`${input} w-40`} value={ov.comp} placeholder="组件名（如 主体 / 卖点 / 黑点）"
+                  onChange={(e) => setOverrides((arr) => arr.map((x) => (x.uid === ov.uid ? { ...x, comp: e.target.value } : x)))} />
+                <button className={`${btn} text-(--pink)`} onClick={() => setOverrides((arr) => arr.filter((x) => x.uid !== ov.uid))}><i className="ri-delete-bin-line" /> 删覆盖</button>
+              </div>
+              <FragmentListEditor initial={ov.frags} resetKey={`pool:${sel}:${ov.uid}`}
+                onChange={(frags) => setOverrides((arr) => arr.map((x) => (x.uid === ov.uid ? { ...x, frags } : x)))} />
+            </div>
+          ))}
+          <button className={btn} onClick={() => setOverrides([...overrides, { uid: uidRef.current++, comp: '', frags: [] }])}><i className="ri-add-line" /> 加片段覆盖</button>
+        </div>
       </Field>
       <div className="flex items-center gap-2 pt-1">
         <button className={btnPrimary} onClick={doPreview}><i className="ri-eye-line" /> 预览</button>
@@ -528,25 +559,23 @@ function ComponentPicker({ view, selected, onToggle, onClose }: { view: PoolsVie
 
 function ComponentEditor({ view, sel, onSaved, onSelect }: EditorProps) {
   const existing = sel === NEW ? null : view.components.find((c) => c.name === sel) ?? null;
-  const advanced = !!existing && existing.fragments.some((f) => Object.keys(f).length > 1);
   const [name, setName] = useState('');
   const [group, setGroup] = useState('');
-  const [lines, setLines] = useState('');
+  const [frags, setFrags] = useState<Fragment[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setMsg(null);
-    if (existing) { setName(existing.name); setGroup(existing.group); setLines(existing.fragments.map((f) => f.text).join('\n')); }
-    else { setName(''); setGroup(''); setLines(''); }
+    if (existing) { setName(existing.name); setGroup(existing.group); }
+    else { setName(''); setGroup(''); }
   }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function save() {
     if (!name.trim()) { setMsg('请填组件名。'); return; }
-    const frags = lines.split('\n').map((l) => l.trim()).filter(Boolean).map((text) => ({ text }));
     const res = await api('/api/content-pools/save', { layer: 'component', key: name.trim(), entry: frags, scope: existing?.scope, group });
     if (!res.ok) { setMsg(`保存失败：${res.status}`); return; }
     if (existing && existing.group !== group) await api('/api/content-pools/delete', { layer: 'component', key: name.trim(), scope: existing.scope, group: existing.group });
-    setMsg('已保存。'); await onSaved(); onSelect(name.trim());
+    setMsg('已保存（模拟器热重载即生效）。'); await onSaved(); onSelect(name.trim());
   }
   async function remove() {
     if (!existing) return;
@@ -560,15 +589,11 @@ function ComponentEditor({ view, sel, onSaved, onSelect }: EditorProps) {
         <Field label="组件名"><input className={`${input} w-52`} value={name} onChange={(e) => setName(e.target.value)} placeholder="组件名" disabled={!!existing} /></Field>
         <GroupField value={group} onChange={setGroup} options={groupsOf(view, 'component', existing?.scope ?? 'world')} />
       </div>
-      {advanced ? (
-        <p className="text-(--amber) text-xs">该组件含高级标签（如说话人/对象派系、立场偏好等），第一口暂不支持在此编辑以免丢标签——待后续补。</p>
-      ) : (
-        <Field label="候选片段（每行一条，可含 {组件名} 占位符）">
-          <textarea className={`${input} w-full h-40 font-mono`} value={lines} onChange={(e) => setLines(e.target.value)} placeholder={'每行一条候选片段'} />
-        </Field>
-      )}
+      <Field label="候选片段（每条文本可含 {组件名} 占位符；点标签按钮设腔调偏好等高级标签）">
+        <FragmentListEditor initial={existing?.fragments ?? []} resetKey={`comp:${sel}`} onChange={setFrags} />
+      </Field>
       <div className="flex items-center gap-2 pt-1">
-        {!advanced && <button className={btn} onClick={() => void save()}><i className="ri-save-line" /> 保存</button>}
+        <button className={btn} onClick={() => void save()}><i className="ri-save-line" /> 保存</button>
         {existing && <button className={`${btn} text-(--pink)`} onClick={() => void remove()}><i className="ri-delete-bin-line" /> 删除</button>}
       </div>
       {msg && <p className="text-(--dim) text-xs">{msg}</p>}
