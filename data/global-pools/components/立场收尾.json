@@ -1,0 +1,14 @@
+{
+  "_note": "观点体裁收尾。带 preferredAlignment 的按说话人性格加权。",
+  "立场收尾": [
+    "个人观点，仅供参考。",
+    { "text": "以上基于实测，欢迎理性讨论。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
+    { "text": "按数据说话，不抬杠。", "preferredAlignment": { "lawfulness": 70, "morality": 30 } },
+    { "text": "谁用谁知道，安利完毕！", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
+    { "text": "真心话，信我没错！", "preferredAlignment": { "lawfulness": 20, "morality": 70 } },
+    { "text": "爱信不信，不接受反驳。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+    { "text": "懂的都懂，不懂解释也没用。", "preferredAlignment": { "lawfulness": -60, "morality": -40 } },
+    { "text": "不服来辩。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } },
+    { "text": "说完了，对就是对。", "preferredAlignment": { "lawfulness": -50, "morality": 5 } }
+  ]
+}
