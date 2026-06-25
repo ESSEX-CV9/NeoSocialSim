@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview';
-import { DRIVING_MODES, POOL_DIM_SHAPE, POOL_DIM_LENGTH, type GrammarSlot, type Fragment } from '@socialsim/shared';
+import { DRIVING_MODES, POOL_DIM_SHAPE, POOL_DIM_LENGTH, type GrammarSlot, type Fragment, type PoolGrammarRef } from '@socialsim/shared';
 import { runPreview, setPreviewSource, type PreviewReq } from '../state/preview-bus.js';
 import { usePoolsView, reloadPools, type PoolsView, type Scope } from '../state/pools-bus.js';
 import { FragmentListEditor } from './FragmentEditor.js';
@@ -198,6 +198,58 @@ function groupsOf(view: PoolsView, layer: string, scope: Scope): string[] {
   return [...new Set(arr.filter((e) => e.scope === scope && e.group).map((e) => e.group))].sort();
 }
 
+/** 池条目 → 保存用主体（可覆盖 grammars / fragments，供引用更新重写）。 */
+function poolSaveBody(p: PoolsView['pools'][number], override?: { grammars?: PoolGrammarRef[]; fragments?: Record<string, Fragment[]> }): Record<string, unknown> {
+  const body: Record<string, unknown> = { dimensions: p.dimensions, grammars: override?.grammars ?? p.grammars };
+  if (p.allowedModes) body.allowedModes = p.allowedModes;
+  const frags = override?.fragments ?? p.fragments;
+  if (frags && Object.keys(frags).length) body.fragments = frags;
+  return body;
+}
+
+/** 重命名组件：更新引用它的语法（槽位组件名）与池（片段覆盖键）。返回受影响条目数。 */
+async function updateComponentRefs(view: PoolsView, oldName: string, newName: string): Promise<number> {
+  let n = 0;
+  for (const g of view.grammars) {
+    if (!g.slots.some((s) => s.components.includes(oldName))) continue;
+    const slots = g.slots.map((s) => ({ ...s, components: s.components.map((c) => (c === oldName ? newName : c)) }));
+    await api('/api/content-pools/save', { layer: 'grammar', key: g.name, entry: { slots }, scope: g.scope, group: g.group });
+    n++;
+  }
+  for (const p of view.pools) {
+    if (!p.fragments || !(oldName in p.fragments)) continue;
+    const fragments: Record<string, Fragment[]> = {};
+    for (const [k, fr] of Object.entries(p.fragments)) fragments[k === oldName ? newName : k] = fr;
+    await api('/api/content-pools/save', { layer: 'pool', key: p.id, entry: poolSaveBody(p, { fragments }), scope: p.scope, group: p.group });
+    n++;
+  }
+  return n;
+}
+
+/** 重命名语法：更新引用它的池（grammars[].ref）。返回受影响池数。 */
+async function updateGrammarRefs(view: PoolsView, oldName: string, newName: string): Promise<number> {
+  let n = 0;
+  for (const p of view.pools) {
+    if (!p.grammars.some((g) => g.ref === oldName)) continue;
+    const grammars = p.grammars.map((g) => (g.ref === oldName ? { ...g, ref: newName } : g));
+    await api('/api/content-pools/save', { layer: 'pool', key: p.id, entry: poolSaveBody(p, { grammars }), scope: p.scope, group: p.group });
+    n++;
+  }
+  return n;
+}
+
+/** scope 选择器（新建可选层；编辑现有时改 = 移层）。 */
+function ScopeField({ value, onChange }: { value: Scope; onChange: (s: Scope) => void }) {
+  return (
+    <Field label="所在层（全局=入 git 跨世界共享；世界=仅本世界）">
+      <select className={`${input} w-28`} value={value} onChange={(e) => onChange(e.target.value as Scope)}>
+        <option value="world">世界</option>
+        <option value="global">全局</option>
+      </select>
+    </Field>
+  );
+}
+
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <div><label className="block text-(--dim) text-[11px] mb-1">{label}</label>{children}</div>;
 }
@@ -220,6 +272,7 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
   const [grammars, setGrammars] = useState<{ ref: string; weight: number }[]>([]);
   const [overrides, setOverrides] = useState<{ uid: number; comp: string; frags: Fragment[] }[]>([]);
   const [group, setGroup] = useState('');
+  const [scope, setScope] = useState<Scope>('world');
   const [msg, setMsg] = useState<string | null>(null);
   const uidRef = useRef(0);
 
@@ -227,10 +280,10 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
     setMsg(null);
     if (existing) {
       setId(existing.id); setDims(Object.entries(existing.dimensions)); setAllowedModes(existing.allowedModes ?? []);
-      setGrammars(existing.grammars.map((g) => ({ ref: g.ref, weight: g.weight ?? 1 }))); setGroup(existing.group);
+      setGrammars(existing.grammars.map((g) => ({ ref: g.ref, weight: g.weight ?? 1 }))); setGroup(existing.group); setScope(existing.scope);
       setOverrides(Object.entries(existing.fragments ?? {}).map(([comp, frags]) => ({ uid: uidRef.current++, comp, frags })));
     } else {
-      setId(''); setDims([['形态', 'standalone']]); setAllowedModes([]); setGrammars([]); setGroup(''); setOverrides([]);
+      setId(''); setDims([['形态', 'standalone']]); setAllowedModes([]); setGrammars([]); setGroup(''); setScope('world'); setOverrides([]);
     }
   }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -258,9 +311,10 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
   async function save() {
     const pid = id.trim();
     if (!pid) { setMsg('请填池子名。'); return; }
-    const res = await api('/api/content-pools/save', { layer: 'pool', key: pid, entry: buildBody(), scope: existing?.scope, group });
+    const res = await api('/api/content-pools/save', { layer: 'pool', key: pid, entry: buildBody(), scope, group });
     if (!res.ok) { setMsg(`保存失败：${res.status}`); return; }
-    if (existing && existing.group !== group) await api('/api/content-pools/delete', { layer: 'pool', key: pid, scope: existing.scope, group: existing.group });
+    if (existing && (existing.id !== pid || existing.scope !== scope || existing.group !== group))
+      await api('/api/content-pools/delete', { layer: 'pool', key: existing.id, scope: existing.scope, group: existing.group });
     setMsg('已保存（模拟器热重载即生效）。'); await onSaved(); onSelect(pid);
   }
   async function remove() {
@@ -271,8 +325,12 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
 
   return (
     <div className="space-y-3 p-3">
-      <Field label="池子名"><input className={`${input} w-full`} value={id} onChange={(e) => setId(e.target.value)} placeholder="池子名（建议 类型-语气-篇幅）" disabled={!!existing} /></Field>
-      <GroupField value={group} onChange={setGroup} options={groupsOf(view, 'pool', existing?.scope ?? 'world')} />
+      {!existing && <p className="text-(--dim) text-xs">新池：① 设维度（形态必填，决定顶层/回复/引用）② 勾准用驱动模式（没勾谁都不能用）③ 加至少一个语法。对象池另在「片段覆盖」写 主体/卖点/黑点。</p>}
+      <div className="flex gap-3 flex-wrap">
+        <Field label="池子名（可改名）"><input className={`${input} w-60`} value={id} onChange={(e) => setId(e.target.value)} placeholder="池子名（建议 类型-语气-篇幅）" /></Field>
+        <ScopeField value={scope} onChange={setScope} />
+        <GroupField value={group} onChange={setGroup} options={groupsOf(view, 'pool', scope)} />
+      </div>
       <Field label="维度（如 领域 / 模式 / 形态）">
         {dims.map(([k, v], i) => {
           const opts = dimOptions(k, v);
@@ -351,6 +409,7 @@ function GrammarEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps 
   const existing = sel === NEW ? null : view.grammars.find((g) => g.name === sel) ?? null;
   const [name, setName] = useState('');
   const [group, setGroup] = useState('');
+  const [scope, setScope] = useState<Scope>('world');
   const [slots, setSlots] = useState<EditSlot[]>([]);
   const [editing, setEditing] = useState<number | null>(null);
   const [picker, setPicker] = useState(false);
@@ -359,13 +418,13 @@ function GrammarEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps 
   useEffect(() => {
     setMsg(null); setEditing(null); setPicker(false);
     if (existing) {
-      setName(existing.name); setGroup(existing.group);
+      setName(existing.name); setGroup(existing.group); setScope(existing.scope);
       setSlots(existing.slots.map((s) => {
         const weights: Record<string, number> = {};
         (s.weights ?? []).forEach((w, i) => { const c = s.components[i]; if (c !== undefined) weights[c] = w; });
         return { components: s.components, weights, group: s.group ?? '', expr: typeof s.prob === 'string' ? s.prob : '', pct: typeof s.prob === 'number' ? Math.round(s.prob * 100) : s.optional ? 50 : 100 };
       }));
-    } else { setName(''); setGroup(''); setSlots([]); }
+    } else { setName(''); setGroup(''); setScope('world'); setSlots([]); }
   }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function setSlot(i: number, patch: Partial<EditSlot>) { setSlots((arr) => arr.map((s, j) => (j === i ? { ...s, ...patch } : s))); }
@@ -403,11 +462,18 @@ function GrammarEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps 
     });
   }
   async function save() {
-    if (!name.trim()) { setMsg('请填语法名。'); return; }
-    const res = await api('/api/content-pools/save', { layer: 'grammar', key: name.trim(), entry: { slots: buildSlots() }, scope: existing?.scope, group });
+    const nm = name.trim();
+    if (!nm) { setMsg('请填语法名。'); return; }
+    const res = await api('/api/content-pools/save', { layer: 'grammar', key: nm, entry: { slots: buildSlots() }, scope, group });
     if (!res.ok) { setMsg(`保存失败：${res.status}`); return; }
-    if (existing && existing.group !== group) await api('/api/content-pools/delete', { layer: 'grammar', key: name.trim(), scope: existing.scope, group: existing.group });
-    setMsg('已保存。'); await onSaved(); onSelect(name.trim());
+    let extra = '';
+    if (existing) {
+      const renamed = existing.name !== nm;
+      if (renamed) { const n = await updateGrammarRefs(view, existing.name, nm); extra = `，已更新 ${n} 个池的引用`; }
+      if (renamed || existing.scope !== scope || existing.group !== group)
+        await api('/api/content-pools/delete', { layer: 'grammar', key: existing.name, scope: existing.scope, group: existing.group });
+    }
+    setMsg(`已保存${extra}。`); await onSaved(); onSelect(nm);
   }
   async function remove() {
     if (!existing) return;
@@ -430,9 +496,11 @@ function GrammarEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps 
 
   return (
     <div className="space-y-3 p-3">
+      {!existing && <p className="text-(--dim) text-xs">新语法：从右上「组件」区把组件拖进槽位，或点「加槽位」再选组件。槽位左→右=成文顺序。</p>}
       <div className="flex gap-3 flex-wrap">
-        <Field label="语法名"><input className={`${input} w-52`} value={name} onChange={(e) => setName(e.target.value)} placeholder="语法名" disabled={!!existing} /></Field>
-        <GroupField value={group} onChange={setGroup} options={groupsOf(view, 'grammar', existing?.scope ?? 'world')} />
+        <Field label="语法名（可改名，自动更新池引用）"><input className={`${input} w-52`} value={name} onChange={(e) => setName(e.target.value)} placeholder="语法名" /></Field>
+        <ScopeField value={scope} onChange={setScope} />
+        <GroupField value={group} onChange={setGroup} options={groupsOf(view, 'grammar', scope)} />
       </div>
 
       <Field label="槽位（左→右=成文顺序；从右上组件区可拖入；点卡片编辑）">
@@ -593,21 +661,29 @@ function ComponentEditor({ view, sel, onSaved, onSelect }: EditorProps) {
   const existing = sel === NEW ? null : view.components.find((c) => c.name === sel) ?? null;
   const [name, setName] = useState('');
   const [group, setGroup] = useState('');
+  const [scope, setScope] = useState<Scope>('world');
   const [frags, setFrags] = useState<Fragment[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setMsg(null);
-    if (existing) { setName(existing.name); setGroup(existing.group); }
-    else { setName(''); setGroup(''); }
+    if (existing) { setName(existing.name); setGroup(existing.group); setScope(existing.scope); }
+    else { setName(''); setGroup(''); setScope('world'); }
   }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function save() {
-    if (!name.trim()) { setMsg('请填组件名。'); return; }
-    const res = await api('/api/content-pools/save', { layer: 'component', key: name.trim(), entry: frags, scope: existing?.scope, group });
+    const nm = name.trim();
+    if (!nm) { setMsg('请填组件名。'); return; }
+    const res = await api('/api/content-pools/save', { layer: 'component', key: nm, entry: frags, scope, group });
     if (!res.ok) { setMsg(`保存失败：${res.status}`); return; }
-    if (existing && existing.group !== group) await api('/api/content-pools/delete', { layer: 'component', key: name.trim(), scope: existing.scope, group: existing.group });
-    setMsg('已保存（模拟器热重载即生效）。'); await onSaved(); onSelect(name.trim());
+    let extra = '';
+    if (existing) {
+      const renamed = existing.name !== nm;
+      if (renamed) { const n = await updateComponentRefs(view, existing.name, nm); extra = `，已更新 ${n} 处语法/池引用（占位符文本 {${existing.name}} 需手动改，会黄字告警）`; }
+      if (renamed || existing.scope !== scope || existing.group !== group)
+        await api('/api/content-pools/delete', { layer: 'component', key: existing.name, scope: existing.scope, group: existing.group });
+    }
+    setMsg(`已保存（模拟器热重载即生效）${extra}。`); await onSaved(); onSelect(nm);
   }
   async function remove() {
     if (!existing) return;
@@ -617,9 +693,11 @@ function ComponentEditor({ view, sel, onSaved, onSelect }: EditorProps) {
 
   return (
     <div className="space-y-3 p-3">
+      {!existing && <p className="text-(--dim) text-xs">新组件：填名字 + 候选片段（每条一句/词）。被语法的槽位引用、或被占位符 {'{组件名}'} 内联引用。</p>}
       <div className="flex gap-3 flex-wrap">
-        <Field label="组件名"><input className={`${input} w-52`} value={name} onChange={(e) => setName(e.target.value)} placeholder="组件名" disabled={!!existing} /></Field>
-        <GroupField value={group} onChange={setGroup} options={groupsOf(view, 'component', existing?.scope ?? 'world')} />
+        <Field label="组件名（可改名，自动更新引用）"><input className={`${input} w-52`} value={name} onChange={(e) => setName(e.target.value)} placeholder="组件名" /></Field>
+        <ScopeField value={scope} onChange={setScope} />
+        <GroupField value={group} onChange={setGroup} options={groupsOf(view, 'component', scope)} />
       </div>
       <Field label="候选片段（每条文本可含 {组件名} 占位符；点标签按钮设腔调偏好等高级标签）">
         <FragmentListEditor initial={existing?.fragments ?? []} resetKey={`comp:${sel}`} onChange={setFrags}
