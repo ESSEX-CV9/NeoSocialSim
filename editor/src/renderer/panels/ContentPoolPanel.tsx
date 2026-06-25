@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview';
-import { DRIVING_MODES, type GrammarSlot, type Fragment } from '@socialsim/shared';
+import { DRIVING_MODES, POOL_DIM_SHAPE, POOL_DIM_LENGTH, type GrammarSlot, type Fragment } from '@socialsim/shared';
 import { runPreview, setPreviewSource, type PreviewReq } from '../state/preview-bus.js';
 import { usePoolsView, reloadPools, type PoolsView, type Scope } from '../state/pools-bus.js';
 import { FragmentListEditor } from './FragmentEditor.js';
@@ -25,6 +25,19 @@ const input = 'bg-(--chip) border border-(--border) rounded px-2 py-1 text-xs te
 const btn = 'px-2 py-1 text-xs rounded-lg bg-(--chip) border border-(--border) text-(--text) hover:bg-[#2a2e33] cursor-pointer';
 const btnPrimary = 'px-2 py-1 text-xs rounded-lg bg-(--blue) border border-(--blue) text-white cursor-pointer';
 const DND_COMPONENT = 'application/x-pool-component';
+
+/** 约定维度的固定取值（形态 / 篇幅）：给下拉，防自由文本打错导致池静默选不中。其余维度键自由填。 */
+const SHAPE_VALUES = ['standalone', 'reply', 'quote'];
+const LENGTH_VALUES = ['short', 'long'];
+/** 通用/绑定占位符（运行时由内联组件或话题绑定解析）：占位符校验时视为有来源，避免误报。 */
+const GENERIC_PLACEHOLDERS = ['slang', 'pos_word', 'neg_word', 'target_faction', '主体', '卖点', '黑点', '话题'];
+/** 某维度键的约定取值（含当前值兜底，避免 legacy 值被下拉吞掉）；无约定返回 null（走自由文本）。 */
+function dimOptions(key: string, cur: string): string[] | null {
+  const k = key.trim();
+  const base = k === POOL_DIM_SHAPE ? SHAPE_VALUES : k === POOL_DIM_LENGTH ? LENGTH_VALUES : null;
+  if (!base) return null;
+  return base.includes(cur) || cur === '' ? base : [...base, cur];
+}
 
 function api(path: string, body?: unknown): Promise<Response> {
   const url = `${window.editor.backendUrl}${path}`;
@@ -261,13 +274,22 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
       <Field label="池子名"><input className={`${input} w-full`} value={id} onChange={(e) => setId(e.target.value)} placeholder="池子名（建议 类型-语气-篇幅）" disabled={!!existing} /></Field>
       <GroupField value={group} onChange={setGroup} options={groupsOf(view, 'pool', existing?.scope ?? 'world')} />
       <Field label="维度（如 领域 / 模式 / 形态）">
-        {dims.map(([k, v], i) => (
-          <div key={i} className="flex gap-1.5 mb-1">
-            <input className={`${input} w-32`} value={k} placeholder="键" onChange={(e) => setDims(dims.map((d, j) => (j === i ? [e.target.value, d[1]] : d)))} />
-            <input className={`${input} flex-1`} value={v} placeholder="值" onChange={(e) => setDims(dims.map((d, j) => (j === i ? [d[0], e.target.value] : d)))} />
-            <button className={btn} onClick={() => setDims(dims.filter((_, j) => j !== i))}><i className="ri-delete-bin-line" /></button>
-          </div>
-        ))}
+        {dims.map(([k, v], i) => {
+          const opts = dimOptions(k, v);
+          return (
+            <div key={i} className="flex gap-1.5 mb-1">
+              <input className={`${input} w-32`} value={k} placeholder="键" onChange={(e) => setDims(dims.map((d, j) => (j === i ? [e.target.value, d[1]] : d)))} />
+              {opts ? (
+                <select className={`${input} flex-1`} value={v} onChange={(e) => setDims(dims.map((d, j) => (j === i ? [d[0], e.target.value] : d)))}>
+                  {opts.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              ) : (
+                <input className={`${input} flex-1`} value={v} placeholder="值" onChange={(e) => setDims(dims.map((d, j) => (j === i ? [d[0], e.target.value] : d)))} />
+              )}
+              <button className={btn} onClick={() => setDims(dims.filter((_, j) => j !== i))}><i className="ri-delete-bin-line" /></button>
+            </div>
+          );
+        })}
         <button className={btn} onClick={() => setDims([...dims, ['', '']])}><i className="ri-add-line" /> 加维度</button>
       </Field>
       <Field label="准用驱动模式（没勾 = 谁都不能用）">
@@ -303,7 +325,9 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
                 <button className={`${btn} text-(--pink)`} onClick={() => setOverrides((arr) => arr.filter((x) => x.uid !== ov.uid))}><i className="ri-delete-bin-line" /> 删覆盖</button>
               </div>
               <FragmentListEditor initial={ov.frags} resetKey={`pool:${sel}:${ov.uid}`}
-                onChange={(frags) => setOverrides((arr) => arr.map((x) => (x.uid === ov.uid ? { ...x, frags } : x)))} />
+                onChange={(frags) => setOverrides((arr) => arr.map((x) => (x.uid === ov.uid ? { ...x, frags } : x)))}
+                knownKeys={new Set([...view.components.map((c) => c.name), ...overrides.map((o) => o.comp.trim()).filter(Boolean), ...GENERIC_PLACEHOLDERS])} />
+
             </div>
           ))}
           <button className={btn} onClick={() => setOverrides([...overrides, { uid: uidRef.current++, comp: '', frags: [] }])}><i className="ri-add-line" /> 加片段覆盖</button>
@@ -471,10 +495,18 @@ function GrammarEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps 
           </div>
           <div className="flex items-center gap-2">
             <span className="text-(--dim) text-[11px] w-24">槽位出现概率</span>
-            <input type="range" min={0} max={100} value={slots[editing]!.pct} onChange={(e) => setSlot(editing, { pct: Number(e.target.value) })} />
+            <input type="range" min={0} max={100} value={slots[editing]!.pct} onChange={(e) => setSlot(editing, { pct: Number(e.target.value) })} disabled={!!slots[editing]!.expr.trim()} />
             <span className="text-xs w-10 text-right">{slots[editing]!.pct}%</span>
             {slots[editing]!.group && <span className="text-(--dim) text-[11px]">（互斥组里也按各自概率掷，至多出一个）</span>}
           </div>
+          <div className="flex items-center gap-2">
+            <span className="text-(--dim) text-[11px] w-24">或用表达式</span>
+            <input className={`${input} flex-1`} value={slots[editing]!.expr} placeholder="如 slangDensity 或 slangDensity * 0.6（填了则覆盖上面的固定概率）"
+              onChange={(e) => setSlot(editing, { expr: e.target.value })} />
+          </div>
+          {slots[editing]!.expr.trim() && (
+            <div className="text-[11px] text-(--amber)">表达式优先于固定概率；变量（如 slangDensity）运行时由性格（黑话浓度）提供，预览时由预览器顶部「预览变量」设。</div>
+          )}
           <div>
             <div className="text-(--dim) text-[11px] mb-1">与哪些槽位互斥（同组按槽位顺序，靠前的先掷、中了靠后的就不出）</div>
             <div className="flex flex-wrap gap-1.5">
@@ -590,7 +622,8 @@ function ComponentEditor({ view, sel, onSaved, onSelect }: EditorProps) {
         <GroupField value={group} onChange={setGroup} options={groupsOf(view, 'component', existing?.scope ?? 'world')} />
       </div>
       <Field label="候选片段（每条文本可含 {组件名} 占位符；点标签按钮设腔调偏好等高级标签）">
-        <FragmentListEditor initial={existing?.fragments ?? []} resetKey={`comp:${sel}`} onChange={setFrags} />
+        <FragmentListEditor initial={existing?.fragments ?? []} resetKey={`comp:${sel}`} onChange={setFrags}
+          knownKeys={new Set([...view.components.map((c) => c.name), ...GENERIC_PLACEHOLDERS])} />
       </Field>
       <div className="flex items-center gap-2 pt-1">
         <button className={btn} onClick={() => void save()}><i className="ri-save-line" /> 保存</button>

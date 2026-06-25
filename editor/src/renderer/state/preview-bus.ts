@@ -19,6 +19,8 @@ let state: PreviewState = { sample: null, msg: null, loading: false };
 /** 当前预览来源：一个**实时读取**当前编辑器草稿的函数（点「预览」时由该编辑器注册）。
  *  「再来一个」通过它取此刻最新草稿，而非某次快照——保证改了设置直接重掷即用新设置。 */
 let source: (() => PreviewReq | null) | null = null;
+/** 预览变量（如 slangDensity）：由预览器面板设置，作用于含表达式概率的槽位。全局一份、所有预览共用。 */
+let previewVars: Record<string, number> = {};
 const listeners = new Set<() => void>();
 
 function set(s: PreviewState): void {
@@ -31,11 +33,23 @@ export function setPreviewSource(fn: () => PreviewReq | null): void {
   source = fn;
 }
 
+/** 当前预览变量（供预览器面板回显）。 */
+export function getPreviewVars(): Record<string, number> {
+  return previewVars;
+}
+
+/** 设预览变量并立即用当前来源重掷一条（反映新变量对表达式槽的影响）。 */
+export function setPreviewVars(v: Record<string, number>): void {
+  previewVars = v;
+  if (source) reroll();
+}
+
 /** 随机模拟一条（经模拟器活引擎），结果发布到总线供预览器面板展示。 */
 export async function runPreview(pool: unknown, grammars?: Record<string, unknown>): Promise<void> {
   set({ sample: null, msg: null, loading: true });
   const body: Record<string, unknown> = { pool, count: 1 };
   if (grammars) body.grammars = grammars;
+  if (Object.keys(previewVars).length) body.vars = previewVars;
   try {
     const res = await fetch(`${window.editor.backendUrl}/api/content-pools/preview`, {
       method: 'POST',

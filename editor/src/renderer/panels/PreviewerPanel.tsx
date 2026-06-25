@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview';
-import { usePreview, reroll } from '../state/preview-bus.js';
+import { usePreview, reroll, getPreviewVars, setPreviewVars } from '../state/preview-bus.js';
 
 /**
  * 预览器面板（独立 dockview 面板）：订阅预览总线，随机模拟一条并**按槽位拆解**可视化——
@@ -16,6 +17,15 @@ function colorOf(s: string): string {
 
 export function PreviewerPanel(_props: IDockviewPanelProps) {
   const st = usePreview();
+  // slangDensity 预览变量：作用于含表达式概率（如 prob="slangDensity"）的槽位。空 = 用默认。
+  const [sd, setSd] = useState<string>(() => {
+    const v = getPreviewVars().slangDensity;
+    return typeof v === 'number' ? String(v) : '';
+  });
+  function applySd(next: string): void {
+    setSd(next);
+    setPreviewVars(next === '' ? {} : { slangDensity: Number(next) });
+  }
   return (
     <div className="p-3 h-full text-(--text) overflow-y-auto">
       <div className="flex items-center gap-2 mb-2">
@@ -25,6 +35,14 @@ export function PreviewerPanel(_props: IDockviewPanelProps) {
             <i className="ri-refresh-line" /> 再来一个
           </button>
         )}
+      </div>
+      <div className="flex items-center gap-2 mb-2 text-[11px] text-(--dim)">
+        <span title="作用于含表达式概率的槽位（如黑话浓度）；空=用默认">预览变量 slangDensity</span>
+        <input
+          type="number" min={0} max={1} step="0.1" value={sd} placeholder="0–1"
+          onChange={(e) => applySd(e.target.value)}
+          className="w-16 bg-(--chip) border border-(--border) rounded px-1.5 py-0.5 text-xs text-(--text) outline-none focus:border-(--blue)"
+        />
       </div>
 
       {st.loading && <p className="text-(--dim) text-sm">组装中…</p>}

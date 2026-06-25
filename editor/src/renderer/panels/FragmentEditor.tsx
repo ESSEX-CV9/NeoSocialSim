@@ -25,6 +25,16 @@ interface EditFrag {
 function splitChips(s: string): string[] {
   return s.split(/[,，]/).map((x) => x.trim()).filter(Boolean);
 }
+
+/** 文本里引用了哪些占位符 {key}（去掉 :变体）但在 known 里找不到来源。 */
+function unknownPlaceholders(text: string, known: Set<string>): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/\{([^{}:]+)(?::[^{}]+)?\}/g)) {
+    const key = (m[1] ?? '').trim();
+    if (key && !known.has(key) && !out.includes(key)) out.push(key);
+  }
+  return out;
+}
 function numOrEmpty(v: number | undefined): string {
   return typeof v === 'number' ? String(v) : '';
 }
@@ -76,11 +86,13 @@ function tagCount(ef: EditFrag): number {
   return n;
 }
 
-export function FragmentListEditor({ initial, resetKey, onChange }: {
+export function FragmentListEditor({ initial, resetKey, onChange, knownKeys }: {
   initial: Fragment[];
   /** 切换被编辑条目时变化 → 重新从 initial 初始化。 */
   resetKey: string;
   onChange: (frags: Fragment[]) => void;
+  /** 占位符 {key} 的已知来源（组件名 ∪ 本池片段覆盖名 ∪ 通用/绑定占位符）；提供则对无来源占位符告警。 */
+  knownKeys?: Set<string>;
 }) {
   const [items, setItems] = useState<EditFrag[]>(() => toEdit(initial));
   const [bulk, setBulk] = useState('');
@@ -107,6 +119,7 @@ export function FragmentListEditor({ initial, resetKey, onChange }: {
     <div className="space-y-1.5">
       {items.map((ef, i) => {
         const tc = tagCount(ef);
+        const warn = knownKeys ? unknownPlaceholders(ef.text, knownKeys) : [];
         return (
           <div key={i} className="rounded-lg border border-(--border) bg-(--panel)">
             <div className="flex items-center gap-1.5 p-1.5">
@@ -127,6 +140,11 @@ export function FragmentListEditor({ initial, resetKey, onChange }: {
                 <i className="ri-close-line" />
               </button>
             </div>
+            {warn.length > 0 && (
+              <div className="px-2 pb-1.5 text-[11px] text-(--amber)">
+                <i className="ri-error-warning-line" /> 占位符 {warn.map((k) => `{${k}}`).join(' ')} 无来源——既不是组件、也不是本池片段覆盖，组装时含它的片段会被丢弃。
+              </div>
+            )}
             {ef.open && (
               <div className="px-2 pb-2 space-y-2 border-t border-[#15171b] pt-2">
                 {/* 生效：腔调偏好（alignment 加权） */}
