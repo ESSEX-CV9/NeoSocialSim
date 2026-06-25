@@ -41,5 +41,219 @@
   "reaction": {
     "relevanceWeights": { "interest": 1.0, "faction": 0.8, "universal": 0.7, "baseline": 0.05 },
     "browseProbPerTick": 0.3
+  },
+  "sandbox": {
+    "_note": "状态机沙盒（干跑模式）可调层，与顶层真实模式键隔离（sandbox.tuning.ts 自动前缀 sandbox.）。性格派生(alignment.derive)走顶层、不在此。移植自 sim-lab/tuning.json。时间单位：sim 毫秒。",
+    "clock": {
+      "stepSimMs": 60000,
+      "startSimMs": 68400000,
+      "_note": "stepSimMs=每 tick 推进的模拟时间（默认 1 模拟分钟/tick）；startSimMs=世界起始模拟时间（默认 19:00，balanced/night 作息此时活跃，一开就有动静）。"
+    },
+    "pools": {
+      "exprVarDefault": 0.5,
+      "optionalProb": 0.5,
+      "defaultAffinity": 0.3,
+      "alignmentMatchWeight": { "match": 2.0, "neutral": 1.0, "mismatch": 0.2 },
+      "alignmentMatchWithin": 30,
+      "alignmentMismatchBeyond": 40
+    },
+    "npc": {
+      "chronotypeCurves": {
+        "early":    [0, 0, 0, 0, 0, 0.3, 0.7, 1, 1, 0.8, 0.6, 0.5, 0.5, 0.5, 0.6, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0, 0, 0],
+        "balanced": [0, 0, 0, 0, 0, 0, 0.2, 0.5, 0.6, 0.6, 0.6, 0.6, 0.7, 0.6, 0.6, 0.6, 0.7, 0.8, 0.9, 1, 0.8, 0.5, 0.2, 0],
+        "night":    [0.3, 0.2, 0.1, 0, 0, 0, 0, 0.1, 0.2, 0.3, 0.4, 0.4, 0.5, 0.5, 0.6, 0.6, 0.7, 0.8, 0.9, 1, 1, 0.9, 0.7, 0.5]
+      },
+      "onlineThreshold": 0.15
+    },
+    "mood": {
+      "decayPerSimMinute": { "energy": 0.4, "valence": 0.12, "volatility": 1.0, "boredom": 0.3, "confidence": 0.06 },
+      "confidenceEasePerMin": 0.025,
+      "baseline": {
+        "energy":     { "base": 30, "socialNeed": 0.7 },
+        "valence":    { "base": 0 },
+        "volatility": { "base": 20, "combativeness": 0.6 },
+        "boredom":    { "base": 30, "chaosSeeking": 0.3 },
+        "confidence": { "base": 0, "egoSize": 1.0 }
+      },
+      "clamp": {
+        "energy":     [0, 100],
+        "valence":    [-100, 100],
+        "volatility": [0, 100],
+        "boredom":    [0, 100],
+        "confidence": [0, 100]
+      },
+      "insecurityValenceMult": 0.01,
+      "energy": {
+        "costPerMin": { "Browsing": 2.5, "InThread": 2.0, "Beefing": 3.0, "Hyped": 2.0 },
+        "composeCost": 14,
+        "replyCost": 4,
+        "restRegenPerMin": 0.7,
+        "tiredThreshold": 20,
+        "wakeThreshold": 55
+      },
+      "boredom": {
+        "gainPerMin": 0.6,
+        "attentionSpanDamp": 0.006,
+        "resetTo": 8
+      }
+    },
+    "events": {
+      "ownPostLiked":            { "valence": 4, "energy": 1, "confidence": 3 },
+      "ownPostReplied_friendly": { "valence": 8, "energy": 3, "confidence": 6 },
+      "ownPostReplied_hostile":  { "valence": -6, "volatility": 12, "energy": 2 },
+      "ownPostReplied_neutral":  { "valence": 3, "energy": 1, "confidence": 2 },
+      "ownPostDead":             { "valence": -8, "confidence": -6, "energy": -1 },
+      "ownReplyDunked":          { "valence": -12, "confidence": -6, "volatility": 8 },
+      "wonBeef":                 { "valence": 12, "confidence": 10, "energy": 8 },
+      "lostBeef":                { "valence": -14, "confidence": -8, "energy": -6 },
+      "celebrityRepliedToMe":    { "valence": 15, "energy": 20, "confidence": 10 },
+      "celebrityDunkShrug":      { "valence": -3, "confidence": 2, "energy": 10 },
+      "celebrityDunkHurt":       { "valence": -14, "confidence": -8, "energy": -4 }
+    },
+    "reaction": {
+      "relevanceWeights": { "interest": 1.0, "faction": 0.8, "rivalFaction": 0.9, "universal": 0.4, "baseline": 0.05 },
+      "browseScanLimit": 25,
+      "ignoreBelowRelevance": 0.35,
+      "replyBaseProb": 0.5,
+      "replyEnergyFactor": 0.01,
+      "likeBaseProb": 0.6,
+      "visibility": { "base": 0.2, "logSlope": 0.34, "clampLo": 0.5, "clampHi": 2.2, "hostileCap": 1.0 },
+      "followUpOnReplyProb": 0.55,
+      "deadPostAfterMin": 45,
+      "relationshipPull": { "strangerBase": 1.0, "salienceWeight": 0.6, "affinityAbsWeight": 0.5, "max": 1.8 }
+    },
+    "genre": {
+      "base": { "分享": 1.3, "吐槽": 1.0, "测评": 0.9, "观点": 1.0, "求讨论": 0.9 },
+      "floor": 0.05,
+      "valenceBias": { "分享": 0.02, "吐槽": -0.02, "观点": 0.008, "求讨论": -0.006 },
+      "confidenceBias": { "观点": 0.03, "测评": 0.015, "分享": 0.008, "求讨论": -0.035 }
+    },
+    "intent": {
+      "hostility": {
+        "base": -0.2,
+        "rivalFaction": 0.45,
+        "affinityNeg": 0.006,
+        "volatility": 0.004,
+        "combativeness": 0.004,
+        "negValence": 0.003
+      },
+      "hostilityThreshold": 0.65,
+      "warmth": {
+        "base": -0.1,
+        "sameFaction": 0.5,
+        "affinityPos": 0.006,
+        "posValence": 0.003
+      },
+      "attackVsMockVolatility": 60,
+      "supportShareWhenWarm": 0.4,
+      "modeByIntent": { "attack": "挑衅", "mock": "贬低", "support": "吹捧", "earnest": "正常讨论" }
+    },
+    "activity": {
+      "transitions": {
+        "Lurking_to_Browsing":   { "wakeSoftFloor": 48, "wakeBoredomFactor": 0.015, "boredomWakeFloor": 70 },
+        "Browsing_to_Composing": { "baseProbPerTick": 0.08, "boredomFactor": 0.002, "socialNeedFactor": 0.001 },
+        "InThread_to_Beefing":   { "hostileTriggerCount": 1, "volatilityFactor": 0.012, "minVolatility": 45 }
+      },
+      "posting": {
+        "archetypes": {
+          "kol":     { "composeMult": 3.0,   "cooldownMs": 1200000 },
+          "active":  { "composeMult": 0.055, "cooldownMs": 5400000 },
+          "regular": { "composeMult": 0.04,  "cooldownMs": 9000000 },
+          "lurker":  { "composeMult": 0.01,  "cooldownMs": 28800000 }
+        }
+      },
+      "stateMaxDuration": {
+        "Composing": 120000,
+        "InThread":  1200000,
+        "Beefing":   1800000,
+        "Hyped":     3600000,
+        "Tilted":    2400000
+      },
+      "beef": {
+        "loseValenceFloor": -45,
+        "winMinDurationMs": 300000,
+        "escalateProb": 0.2,
+        "nemesisEscalateBonus": 0.45,
+        "cooldownMs": 3600000,
+        "replyProbPerTick": 0.55
+      }
+    },
+    "relationship": {
+      "salienceDecayPerHour": 0.04,
+      "interactionImpact": {
+        "liked":           { "affinity": 0.3, "salience": 0.05 },
+        "replied_friendly":{ "affinity": 1.5, "salience": 0.12 },
+        "replied_neutral": { "affinity": 0.3, "salience": 0.1 },
+        "replied_hostile": { "affinity": -2.0, "salience": 0.18 }
+      },
+      "lowAffinityBelow": -10,
+      "highAffinityAbove": 35,
+      "clampAffinity": [-100, 100]
+    },
+    "memory": {
+      "maxEntries": 20,
+      "ttlSimMs": 21600000,
+      "replyNoveltyWindowSimMs": 1800000,
+      "replyNoveltyPenalty": 0.25
+    },
+    "counts": {
+      "followerDefaults": {
+        "kol":     [20000, 80000],
+        "active":  [2000, 12000],
+        "regular": [300, 2000],
+        "lurker":  [50, 500]
+      },
+      "followerGain": { "perLike": 0.05, "perFriendlyReply": 0.2 },
+      "reachCap": 0.6,
+      "jitterFrac": 0.25,
+      "topicHeatWeight": 0.18,
+      "velPerLike": 0.03,
+      "velPerReply": 0.08,
+      "likeRate": 0.06,
+      "repostRate": 0.006,
+      "viewGrowthPerMin": 0.0008
+    },
+    "sceneHeat": {
+      "postBump": 1.0,
+      "replyBump": 0.4,
+      "decayPerMin": 0.012
+    },
+    "celebrity": {
+      "followerRatio": 8,
+      "minFollowers": 3000,
+      "hypedProb": 0.5,
+      "dunkThickSkinConfidence": 55,
+      "dunkCombativeThreshold": 55
+    },
+    "topicSaturation": {
+      "seenBump": 1.0,
+      "seenDecayPerMinute": 0.1,
+      "threshold": 5,
+      "suppressionFactor": 0.13,
+      "suppressionFloor": 0.3,
+      "attentionSpanDamp": 0.008,
+      "metaSnarkThreshold": 8,
+      "metaSnarkProb": 0.2
+    },
+    "llm": {
+      "enabled": false,
+      "model": "",
+      "maxTokens": 2048,
+      "buffer": { "lowThreshold": 6, "batchSize": 12, "maxPerKey": 40 },
+      "refillEveryTicks": 30,
+      "maxKeysPerPass": 4,
+      "prompt": {
+        "system": "你是中文互联网社区的氛围内容生成器。任务是批量生成真实网友会发的【顶层帖子】（不是回复别人）。只输出帖子本身，不解释。",
+        "userTemplate": "请围绕「{scene}」这个圈子，生成 {count} 条该社区网友的顶层帖子，整体基调：{stance}。\n要求：\n1. 像真人随手发的，口语化；可少量网络用语/缩写，但别堆梗、别浮夸。\n2. 长度与语气有变化：有的一句话，有的两三句；分享、日常、提问、小吐槽混着来。\n3. 每条表达完整、是个能让人接话的话题，不要半句话。\n4. 不要 emoji 刷屏、不要话题标签(#)、不要 @人、不要编号。\n输出：每行一条，纯文本，不要引号、不要开场白或解释。",
+        "stanceByMode": {
+          "正常讨论": "真实用户的日常讨论与分享，中性偏正",
+          "吹捧": "正面安利、夸赞为主，夹杂自然玩梗",
+          "挑衅": "挑刺、抬杠、阴阳的口吻，但不脏话不人身攻击",
+          "贬低": "唱衰、专挑缺点吐槽",
+          "元吐槽": "对这个话题最近刷屏的元吐槽"
+        }
+      },
+      "_note": "LLM 成品帖批量补水（A 路：盲生成）。默认 enabled=false（第一波纯确定性）；第二波接 LLMScheduler 全套后由编辑器/配置开启。"
+    }
   }
 }

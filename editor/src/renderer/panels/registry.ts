@@ -6,6 +6,8 @@ import { InspectorPanel } from './InspectorPanel.js';
 import { ContentPoolPanel } from './ContentPoolPanel.js';
 import { PreviewerPanel } from './PreviewerPanel.js';
 import { NpcDesignerPanel } from './NpcDesignerPanel.js';
+import { SandboxFeedPanel } from './SandboxFeedPanel.js';
+import { SandboxInspectorPanel } from './SandboxInspectorPanel.js';
 import { PlaceholderPanel } from './PlaceholderPanel.js';
 
 /**
@@ -26,6 +28,8 @@ export const PANELS: PanelDef[] = [
   { id: 'npc', title: 'NPC 设计器', component: NpcDesignerPanel },
   { id: 'pools', title: '内容池', component: ContentPoolPanel },
   { id: 'preview', title: '预览器', component: PreviewerPanel },
+  { id: 'sandbox', title: '模拟沙盒', component: SandboxFeedPanel },
+  { id: 'sandbox-npc', title: '沙盒 NPC', component: SandboxInspectorPanel },
   { id: 'lore', title: '设定文档', component: PlaceholderPanel },
   { id: 'graph', title: '社交图谱', component: PlaceholderPanel },
   { id: 'topics', title: '话题', component: PlaceholderPanel },

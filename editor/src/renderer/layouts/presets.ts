@@ -18,6 +18,7 @@ export const PRESETS: Preset[] = [
   { id: 'observe', name: '观察', panes: ['console', 'timeline', 'inspector'], build: buildObserve },
   { id: 'npc', name: 'NPC 建设', panes: ['npc', 'inspector'] },
   { id: 'pools', name: '内容池', panes: ['pools', 'pools', 'preview'], build: buildPools },
+  { id: 'sandbox', name: '模拟沙盒', panes: ['sandbox', 'sandbox-npc'], build: buildSandbox },
   { id: 'lore', name: '设定', panes: ['lore', 'inspector'] },
 ];
 
@@ -64,6 +65,24 @@ function buildPools(api: DockviewApi): void {
   const right = api.addPanel({ ...base('pane-2', 'pools', { tab: 'component' }), position: { referencePanel: 'pane-1', direction: 'right' } });
   // 预览器贴在右侧面板下方。
   api.addPanel({ ...base('pane-3', 'preview', {}), position: { referencePanel: right.id, direction: 'below' } });
+}
+
+/** 模拟沙盒布局：左 信息流(宽) | 右 NPC 内态检视器(窄)。 */
+function buildSandbox(api: DockviewApi): void {
+  api.clear();
+  const base = (id: string, type: string) => ({
+    id,
+    component: 'pane-host',
+    title: panelById[type]?.title ?? type,
+    params: { panelType: type },
+  });
+  api.addPanel(base('pane-1', 'sandbox'));
+  const npc = api.addPanel({ ...base('pane-2', 'sandbox-npc'), position: { referencePanel: 'pane-1', direction: 'right' } });
+  try {
+    npc.api.setSize({ width: 320 }); // 检视器窄栏
+  } catch {
+    /* 容器尺寸未就绪时忽略 */
+  }
 }
 
 /** 观察布局：控制台顶部通栏；下方 时间轴(宽) | 检视器(窄) 并排。 */

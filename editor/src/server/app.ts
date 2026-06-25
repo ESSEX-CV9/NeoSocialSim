@@ -79,6 +79,7 @@ async function registerEditorSwagger(app: FastifyInstance): Promise<void> {
         { name: 'trace', description: '决策轨迹：只读 sim-trace.db + SSE 推流' },
         { name: 'pools', description: '内容池：读写世界文件夹三层池文件 + 预览（代理模拟器活引擎）' },
         { name: 'npc', description: 'NPC 设计器：建号 + 读写 NPC 档案（代理社交站 admin，带 key）' },
+        { name: 'sandbox', description: '状态机沙盒（干跑）：代理模拟器控制通道，驱动内存内模拟与读快照' },
         { name: 'meta', description: '健康检查' },
       ],
     },
@@ -676,6 +677,78 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
         return { error: 'simulator not running' };
       }
     },
+  );
+
+  // --- 状态机沙盒（干跑）：代理模拟器控制通道。模拟器未运行则 503，renderer 优雅提示。 ---
+
+  /** 代理一个沙盒控制端点到模拟器；返回其响应（含最新快照）。模拟器不可达回 503。 */
+  async function proxySandbox(
+    method: 'GET' | 'POST',
+    subpath: string,
+    body: unknown,
+    reply: FastifyReply,
+  ): Promise<unknown> {
+    try {
+      const res = await fetch(`${SIM_CONTROL}/sandbox/${subpath}`, {
+        method,
+        ...(method === 'POST'
+          ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) }
+          : {}),
+      });
+      reply.status(res.status);
+      return await res.json();
+    } catch {
+      reply.status(503);
+      return { error: 'simulator not running' };
+    }
+  }
+
+  app.get(
+    '/api/sandbox/snapshot',
+    { schema: { tags: ['sandbox'], summary: '沙盒世界快照（代理模拟器）', operationId: 'getSandboxSnapshot' } },
+    (_req, reply) => proxySandbox('GET', 'snapshot', undefined, reply),
+  );
+
+  app.post<{ Body: { worldId?: string; mode?: string } }>(
+    '/api/sandbox/load-world',
+    { schema: { tags: ['sandbox'], summary: '加载世界到沙盒（代理）', operationId: 'sandboxLoadWorld' } },
+    (req, reply) => proxySandbox('POST', 'load-world', req.body, reply),
+  );
+
+  app.post(
+    '/api/sandbox/reset',
+    { schema: { tags: ['sandbox'], summary: '重置沙盒（代理）', operationId: 'sandboxReset' } },
+    (_req, reply) => proxySandbox('POST', 'reset', {}, reply),
+  );
+
+  app.post(
+    '/api/sandbox/run',
+    { schema: { tags: ['sandbox'], summary: '播放沙盒（代理）', operationId: 'sandboxRun' } },
+    (_req, reply) => proxySandbox('POST', 'run', {}, reply),
+  );
+
+  app.post(
+    '/api/sandbox/pause',
+    { schema: { tags: ['sandbox'], summary: '暂停沙盒（代理）', operationId: 'sandboxPause' } },
+    (_req, reply) => proxySandbox('POST', 'pause', {}, reply),
+  );
+
+  app.post<{ Body: { speed?: number } }>(
+    '/api/sandbox/set-speed',
+    { schema: { tags: ['sandbox'], summary: '设置沙盒播放速度（代理）', operationId: 'sandboxSetSpeed' } },
+    (req, reply) => proxySandbox('POST', 'set-speed', req.body, reply),
+  );
+
+  app.post<{ Body: { n?: number } }>(
+    '/api/sandbox/step',
+    { schema: { tags: ['sandbox'], summary: '单步/步进 N（代理）', operationId: 'sandboxStep' } },
+    (req, reply) => proxySandbox('POST', 'step', req.body, reply),
+  );
+
+  app.post(
+    '/api/sandbox/inject',
+    { schema: { tags: ['sandbox'], summary: '注入挑衅帖（代理）', operationId: 'sandboxInject' } },
+    (_req, reply) => proxySandbox('POST', 'inject', {}, reply),
   );
 
   return app;

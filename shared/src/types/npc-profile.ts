@@ -72,6 +72,13 @@ export interface PersonaTraits {
 export type Chronotype = 'early' | 'balanced' | 'night';
 
 /**
+ * 发帖档位：决定一个号发顶层帖的频率量级（互动频率不受此限）。
+ * kol 高频博主 / active 活跃 / regular 普通（1–2 帖/天）/ lurker 潜水（几天一帖、主点赞）。
+ * 档位→发帖速率映射在 `tuning.sandbox.activity.posting.archetypes`；缺省按 `regular`。
+ */
+export type PostingArchetype = 'kol' | 'active' | 'regular' | 'lurker';
+
+/**
  * 行为参数覆盖（可选精调）。不填则由性格细项经 `tuning.npc.derive` 派生。
  */
 export interface NpcBehaviorOverrides {
@@ -106,6 +113,8 @@ export interface NpcProfile {
   poolAffinities?: Record<string, number>;
   /** 作息型（填活跃曲线的预设源）。 */
   chronotype: Chronotype;
+  /** 可选：发帖档位（顶层帖频率量级）。缺省按 `regular`。 */
+  postingArchetype?: PostingArchetype;
   /** 可选：24 个 0..1 强度，覆盖作息型曲线（0 = 该小时离线）。 */
   activeHours?: number[];
   /** 可选：精调行为参数；不填全走派生。 */
