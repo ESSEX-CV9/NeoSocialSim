@@ -80,6 +80,8 @@ export const sandbox = {
   setSpeed: (speed: number) => action('set-speed', { speed }),
   step: (n: number) => action('step', { n }),
   inject: () => action('inject'),
+  setLlm: (on: boolean) => action('set-llm', { on }),
+  reloadLlm: () => action('reload-llm'),
 };
 
 export function setSelectedNpc(userId: number | null): void {

@@ -8,6 +8,9 @@ import { PreviewerPanel } from './PreviewerPanel.js';
 import { NpcDesignerPanel } from './NpcDesignerPanel.js';
 import { SandboxFeedPanel } from './SandboxFeedPanel.js';
 import { SandboxInspectorPanel } from './SandboxInspectorPanel.js';
+import { SandboxAgentPanel } from './SandboxAgentPanel.js';
+import { PersonaEditorPanel } from './PersonaEditorPanel.js';
+import { LlmConfigPanel } from './LlmConfigPanel.js';
 import { PlaceholderPanel } from './PlaceholderPanel.js';
 
 /**
@@ -30,12 +33,14 @@ export const PANELS: PanelDef[] = [
   { id: 'preview', title: '预览器', component: PreviewerPanel },
   { id: 'sandbox', title: '模拟沙盒', component: SandboxFeedPanel },
   { id: 'sandbox-npc', title: '沙盒 NPC', component: SandboxInspectorPanel },
+  { id: 'sandbox-agent', title: '沙盒 Agent', component: SandboxAgentPanel },
+  { id: 'persona', title: '人设话术', component: PersonaEditorPanel },
   { id: 'lore', title: '设定文档', component: PlaceholderPanel },
   { id: 'graph', title: '社交图谱', component: PlaceholderPanel },
   { id: 'topics', title: '话题', component: PlaceholderPanel },
   { id: 'stats', title: '数据统计', component: PlaceholderPanel },
   { id: 'media', title: '媒体库', component: PlaceholderPanel },
-  { id: 'llm', title: 'LLM 面板', component: PlaceholderPanel },
+  { id: 'llm', title: 'LLM 配置', component: LlmConfigPanel },
 ];
 
 export const panelById: Record<string, PanelDef> = Object.fromEntries(PANELS.map((p) => [p.id, p]));

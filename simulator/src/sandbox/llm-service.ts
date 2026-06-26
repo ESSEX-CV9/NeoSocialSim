@@ -6,13 +6,12 @@
  * 全部经 LLMScheduler 限流；无可用配置或调用失败一律 degrade（返回 [] / null / ok:false），由调用方落确定性兜底。
  * 模型档：本波全用 lowModel（成本优先，见交接对齐 2026-06-26）。
  */
-import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AgentRuntime } from '../llm/agent-runtime.js';
 import { LLMScheduler } from '../llm/scheduler.js';
 import { loadLLMConfig } from '../llm/config.js';
 import { createProvider } from '../llm/provider-factory.js';
-import type { LLMConfig, LLMProvider } from '../llm/types.js';
+import type { LLMProvider } from '../llm/types.js';
 import { logger } from '../logger.js';
 import { get } from './tuning.js';
 import type { PersonaPromptService } from './persona-prompt.js';
@@ -80,16 +79,34 @@ export class SandboxLlm {
   private model = '';
   private scheduler = new LLMScheduler(2);
   private persona: PersonaPromptService | null = null;
+  private readonly configPath: string;
 
   constructor(dataDir: string) {
-    const cfg = resolveLlmConfig(dataDir);
+    this.configPath = join(dataDir, 'llm-config.json');
+    this.load();
+  }
+
+  /**
+   * 读规范的 LLM 配置（`data/llm-config.json` 新格式：providers[] + High/Low 档），用 low 档建 provider。
+   * 与 server AgentRunner / admin llm-config 同一份配置；缺失/未配置 → provider=null、LLM 路径 degrade。
+   * 不兼容旧格式——配置由 LLM Config 面板按新格式写入。
+   */
+  private load(): void {
+    const cfg = loadLLMConfig(this.configPath);
     if (cfg) {
       this.provider = createProvider(cfg);
       this.model = cfg.lowModel || cfg.highModel;
       logger.info(`[sandbox-llm] LLM 就绪：${cfg.provider} / ${this.model}`);
     } else {
-      logger.info('[sandbox-llm] 未找到可用 LLM 配置（data/llm-config.json），LLM 路径将全部 degrade 到确定性兜底');
+      this.provider = null;
+      this.model = '';
+      logger.info('[sandbox-llm] 未配置可用 LLM（data/llm-config.json）——请在 LLM Config 面板设置；LLM 路径暂走确定性兜底');
     }
+  }
+
+  /** 重读配置 + 重建 provider（编辑器存配置后经控制端点触发，无需重启模拟器）。 */
+  reload(): void {
+    this.load();
   }
 
   /** 配置是否就绪（供 snapshot.llmConfigured / 面板显示）。 */
@@ -213,46 +230,4 @@ function textOf(content: Array<{ type: string }>): string {
     .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
     .map((b) => b.text)
     .join('\n');
-}
-
-const PROVIDER_DEFAULT_MODEL: Record<LLMConfig['provider'], string> = {
-  deepseek: 'deepseek-chat',
-  claude: 'claude-haiku-4-5-20251001',
-  gemini: 'gemini-2.5-flash',
-};
-
-/**
- * 解析沙盒可用的 LLM 配置，**兼容两种 data/llm-config.json 形态**：
- *  - 编辑器新格式（providers[] + highModel="id|model"）→ 走 loadLLMConfig；
- *  - 旧/简单格式（顶层 provider + apiKey，无 model）→ 直读、补该 provider 的默认模型。
- * 都拿不到可用 key 返回 null（LLM 路径全 degrade）。
- */
-function resolveLlmConfig(dataDir: string): LLMConfig | null {
-  const path = join(dataDir, 'llm-config.json');
-  const editorFmt = loadLLMConfig(path);
-  if (editorFmt) return editorFmt;
-  if (!existsSync(path)) return null;
-  let raw: Record<string, unknown>;
-  try {
-    raw = JSON.parse(readFileSync(path, 'utf-8').replace(/^﻿/, '')) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-  const apiKey =
-    (typeof raw.apiKey === 'string' && raw.apiKey) ||
-    (raw.providers as Array<{ apiKey?: string }> | undefined)?.find((p) => p.apiKey)?.apiKey;
-  if (!apiKey) return null;
-  const sourceMap: Record<string, LLMConfig['provider']> = {
-    deepseek: 'deepseek', openai: 'deepseek', anthropic: 'claude', claude: 'claude', google: 'gemini', gemini: 'gemini',
-  };
-  const provider = sourceMap[String(raw.provider ?? 'deepseek')] ?? 'deepseek';
-  const model = (typeof raw.model === 'string' && raw.model) || PROVIDER_DEFAULT_MODEL[provider];
-  return {
-    provider,
-    apiKey,
-    highModel: model,
-    lowModel: model,
-    baseUrl: typeof raw.baseUrl === 'string' && raw.baseUrl ? raw.baseUrl : undefined,
-    proxy: undefined,
-  };
 }

@@ -99,6 +99,11 @@ export class SandboxRunner {
     this.llmOn = on;
   }
 
+  /** 重读 LLM 配置 + 重建 provider（编辑器 LLM Config 面板存盘后触发，无需重启模拟器）。 */
+  reloadLlm(): void {
+    this.llm.reload();
+  }
+
   /** LLM 调度器是否空闲（无排队、无在跑）——smoke 等待在途任务排空用。 */
   llmIdle(): boolean {
     const s = this.llm.schedulerStatus();

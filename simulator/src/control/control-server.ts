@@ -115,6 +115,14 @@ async function handleSandbox(
         runner.inject();
         sendJson(res, 200, runner.snapshot());
         return;
+      case '/sandbox/set-llm':
+        runner.setLlmEnabled(Boolean(body.on));
+        sendJson(res, 200, runner.snapshot());
+        return;
+      case '/sandbox/reload-llm':
+        runner.reloadLlm();
+        sendJson(res, 200, runner.snapshot());
+        return;
     }
   }
   sendJson(res, 404, { error: 'not found' });

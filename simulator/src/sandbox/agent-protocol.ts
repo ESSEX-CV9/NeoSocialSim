@@ -67,34 +67,8 @@ export interface AgentRunResult {
   error?: string;
 }
 
-/** 人设话术分档：数值命中此档（min≤值≤max，缺省边界不限）则贡献 text。 */
-export interface PersonaBand {
-  min?: number;
-  max?: number;
-  text: string;
-}
-
-/**
- * 人设话术配置（作者资产）：把 NPC 的数值翻成"怎么演"的自然语言。
- * 引擎只按数值命中档，说出来的每句话都是作者写的。各组按维度名 → 分档表；extra 是每次都附的额外说明。
- */
-export interface PersonaPromptConfig {
-  alignment: Record<string, PersonaBand[]>;
-  traits: Record<string, PersonaBand[]>;
-  mood: Record<string, PersonaBand[]>;
-  extra: string;
-}
-
-/** 单个 NPC 的人设话术覆盖（稀疏、逐字段）：只记被自定义的字段，其余回落全局默认。 */
-export interface PersonaOverride {
-  alignment?: Record<string, PersonaBand[]>;
-  traits?: Record<string, PersonaBand[]>;
-  mood?: Record<string, PersonaBand[]>;
-  extra?: string;
-}
-
-/** 全部 NPC 的覆盖映射，按 handle 索引。 */
-export type PersonaOverrides = Record<string, PersonaOverride>;
+// 人设话术配置类型已上移到 shared（编辑器↔模拟器跨进程契约）；此处再导出供沙盒内部沿用旧引用路径。
+export type { PersonaBand, PersonaPromptConfig, PersonaOverride, PersonaOverrides } from '@socialsim/shared';
 
 /**
  * 半 LLM 内容生成的「动作规格」：状态机已决定要做什么（发什么形态的帖 / 回哪条 / 什么 intent），

@@ -67,7 +67,7 @@ function buildPools(api: DockviewApi): void {
   api.addPanel({ ...base('pane-3', 'preview', {}), position: { referencePanel: right.id, direction: 'below' } });
 }
 
-/** 模拟沙盒布局：左 信息流(宽) | 右 NPC 内态检视器(窄)。 */
+/** 模拟沙盒布局：左 信息流(宽) | 右 检视器/Agent/人设话术 三页签(窄)。 */
 function buildSandbox(api: DockviewApi): void {
   api.clear();
   const base = (id: string, type: string) => ({
@@ -78,8 +78,12 @@ function buildSandbox(api: DockviewApi): void {
   });
   api.addPanel(base('pane-1', 'sandbox'));
   const npc = api.addPanel({ ...base('pane-2', 'sandbox-npc'), position: { referencePanel: 'pane-1', direction: 'right' } });
+  // 右栏同组页签：检视器 / LLM配置 / Agent / 人设话术（无 direction = 进同组成 tab）。
+  api.addPanel({ ...base('pane-3', 'llm'), position: { referencePanel: npc.id } });
+  api.addPanel({ ...base('pane-4', 'sandbox-agent'), position: { referencePanel: npc.id } });
+  api.addPanel({ ...base('pane-5', 'persona'), position: { referencePanel: npc.id } });
   try {
-    npc.api.setSize({ width: 320 }); // 检视器窄栏
+    npc.api.setSize({ width: 360 }); // 右栏窄
   } catch {
     /* 容器尺寸未就绪时忽略 */
   }

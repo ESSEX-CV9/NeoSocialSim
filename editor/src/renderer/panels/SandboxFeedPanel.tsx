@@ -6,7 +6,7 @@ import { useSandbox, sandbox, activeWorldId, setSelectedNpc } from '../state/san
 /**
  * 沙盒信息流面板：在编辑器里跑一段世界、看 NPC 活起来——帖子流 + 播放/暂停/调速/单步/注入/重置。
  * 内存内干跑，可弃、不写真实社交站。点作者名在右侧检视器看其内态。
- * （第一波纯确定性：只「空世界从零」起跑，无 LLM 控件——做了什么才摆什么。）
+ * LLM 开关控制三路（half_llm 现场生成 / pure_llm agent / 盲补水）启用与否；关时全 degrade 到确定性兜底。
  */
 
 const INTENT_ZH: Record<string, string> = { attack: '挑衅', mock: '阴阳', support: '夸夸', earnest: '正常' };
@@ -81,13 +81,20 @@ export function SandboxFeedPanel(_props: IDockviewPanelProps) {
 
       {/* 状态条 */}
       {loaded && snap && (
-        <div className="flex items-center gap-3 px-3 py-1.5 text-[11px] text-(--dim) border-b border-[#15171b]">
+        <div className="flex flex-wrap items-center gap-3 px-3 py-1.5 text-[11px] text-(--dim) border-b border-[#15171b]">
           <span>世界 <span className="text-(--text)">{snap.worldId}</span></span>
           <span>第 {hours} 模拟时</span>
           <span>tick {snap.tick}</span>
           <span>{snap.npcs.length} 人</span>
           <span>{tops.length} 帖 / {replies.length} 回复</span>
           <span style={{ color: running ? 'var(--green)' : 'var(--amber)' }}>{running ? `播放中 ×${snap.speed}` : '已暂停'}</span>
+          <LlmControls
+            configured={snap.llmConfigured}
+            enabled={snap.llmEnabled}
+            bufferTotal={Object.values(snap.bufferLevels).reduce((a, b) => a + b, 0)}
+            busy={busy}
+            onToggle={(on) => void withBusy(() => sandbox.setLlm(on))}
+          />
         </div>
       )}
 
@@ -158,4 +165,38 @@ function PostView({ post, reply }: { post: SandboxPostDto; reply?: boolean }) {
 
 function Tag({ children }: { children: React.ReactNode }) {
   return <span className="px-1.5 py-0.5 rounded bg-(--chip) border border-(--border) text-(--dim)">{children}</span>;
+}
+
+/** LLM master 开关 + 状态：未配置时禁用并提示；启用后显示补水缓冲余量。 */
+function LlmControls({
+  configured,
+  enabled,
+  bufferTotal,
+  busy,
+  onToggle,
+}: {
+  configured: boolean;
+  enabled: boolean;
+  bufferTotal: number;
+  busy: boolean;
+  onToggle: (on: boolean) => void;
+}) {
+  if (!configured) {
+    return <span className="text-(--amber)" title="缺 data/llm-config.json 的 key">LLM 未配置</span>;
+  }
+  return (
+    <span className="flex items-center gap-2 ml-auto">
+      <button
+        className={`px-2 py-0.5 rounded-lg text-[11px] border cursor-pointer disabled:opacity-50 ${
+          enabled ? 'bg-(--blue) border-(--blue) text-white' : 'bg-(--chip) border-(--border) text-(--text)'
+        }`}
+        disabled={busy}
+        onClick={() => onToggle(!enabled)}
+        title="开关 LLM 三路（half_llm 现场生成 / pure_llm agent / 盲补水）；关时全走确定性兜底"
+      >
+        <i className="ri-sparkling-2-line" /> LLM {enabled ? '开' : '关'}
+      </button>
+      {enabled && bufferTotal > 0 && <span title="盲补水成品帖缓冲余量">缓冲 {bufferTotal}</span>}
+    </span>
+  );
 }

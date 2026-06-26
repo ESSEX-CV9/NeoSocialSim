@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import fastifySwagger from '@fastify/swagger';
 import fastifySwaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
-import type { StoredSimTraceEvent } from '@socialsim/shared';
+import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride } from '@socialsim/shared';
 import { aggregateTimeline } from './timeline-aggregator.js';
 import { TraceReader } from './trace-reader.js';
 import { TraceSseHub } from './trace-sse.js';
@@ -14,6 +14,12 @@ import {
   type PoolLayer,
   type PoolScope,
 } from './pool-files.js';
+import {
+  readPersonaPrompt,
+  writePersonaPrompt,
+  readPersonaOverrides,
+  writePersonaOverride,
+} from './persona-files.js';
 
 /** 编辑器后端：renderer 的唯一数据源，聚合/代理社交站 admin API，承载布局存档等编辑器配置。
  *  基础设施配置（端口/社交站地址/数据根目录）经 env，与具体世界无关。 */
@@ -749,6 +755,72 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     '/api/sandbox/inject',
     { schema: { tags: ['sandbox'], summary: '注入挑衅帖（代理）', operationId: 'sandboxInject' } },
     (_req, reply) => proxySandbox('POST', 'inject', {}, reply),
+  );
+
+  app.post<{ Body: { on?: boolean } }>(
+    '/api/sandbox/set-llm',
+    { schema: { tags: ['sandbox'], summary: '切沙盒 LLM master 开关（代理）', operationId: 'sandboxSetLlm' } },
+    (req, reply) => proxySandbox('POST', 'set-llm', req.body, reply),
+  );
+
+  app.post(
+    '/api/sandbox/reload-llm',
+    { schema: { tags: ['sandbox'], summary: '重读 LLM 配置重建 provider（代理）', operationId: 'sandboxReloadLlm' } },
+    (_req, reply) => proxySandbox('POST', 'reload-llm', {}, reply),
+  );
+
+  // --- LLM 配置：代理社交站 admin llm-config（规范配置入口，与 server AgentRunner 同一份 data/llm-config.json）。 ---
+
+  app.get(
+    '/api/llm-config',
+    { schema: { tags: ['llm'], summary: '读 LLM 配置（代理 admin，key 打码）', operationId: 'getLlmConfig' } },
+    (_req, reply) => adminFetch('/api/admin/llm-config', { method: 'GET' }, reply),
+  );
+
+  app.put<{ Body: unknown }>(
+    '/api/llm-config',
+    { schema: { tags: ['llm'], summary: '存 LLM 配置（代理 admin）', operationId: 'putLlmConfig' } },
+    (req, reply) => adminFetch('/api/admin/llm-config', { method: 'PUT', body: req.body ?? {} }, reply),
+  );
+
+  app.post<{ Body: unknown }>(
+    '/api/llm-config/fetch-models',
+    { schema: { tags: ['llm'], summary: '拉模型列表（代理 admin）', operationId: 'fetchLlmModels' } },
+    (req, reply) => adminFetch('/api/admin/llm-config/fetch-models', { method: 'POST', body: req.body ?? {} }, reply),
+  );
+
+  // --- 人设话术：编辑器后端直读写文件（全局默认 + 世界级逐 NPC 覆盖）。模拟器每次生成时重读，存盘即热生效。 ---
+
+  app.get(
+    '/api/persona-prompt',
+    { schema: { tags: ['persona'], summary: '读全局人设话术', operationId: 'getPersonaPrompt' } },
+    () => readPersonaPrompt(DATA_DIR),
+  );
+
+  app.put<{ Body: PersonaPromptConfig }>(
+    '/api/persona-prompt',
+    { schema: { tags: ['persona'], summary: '写全局人设话术', operationId: 'putPersonaPrompt' } },
+    (req) => writePersonaPrompt(DATA_DIR, req.body),
+  );
+
+  app.get(
+    '/api/persona-overrides',
+    { schema: { tags: ['persona'], summary: '读活动世界全部 NPC 人设话术覆盖', operationId: 'getPersonaOverrides' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readPersonaOverrides(DATA_DIR, id);
+    },
+  );
+
+  app.put<{ Params: { handle: string }; Body: PersonaOverride }>(
+    '/api/persona-overrides/:handle',
+    { schema: { tags: ['persona'], summary: '写某 NPC 人设话术覆盖（空=删除）', operationId: 'putPersonaOverride' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return writePersonaOverride(DATA_DIR, id, req.params.handle, req.body ?? {});
+    },
   );
 
   return app;
