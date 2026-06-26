@@ -4,8 +4,8 @@ import type { LLMProvider, LLMMessage, LLMResponse, ToolDefinition, ContentBlock
 export class GeminiProvider implements LLMProvider {
   private client: GoogleGenAI;
 
-  constructor(apiKey: string) {
-    this.client = new GoogleGenAI({ apiKey });
+  constructor(apiKey: string, baseURL?: string) {
+    this.client = new GoogleGenAI(baseURL ? { apiKey, httpOptions: { baseUrl: baseURL } } : { apiKey });
   }
 
   async chat(params: {

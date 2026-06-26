@@ -66,6 +66,28 @@ export interface SandboxPostDto {
   trace?: { poolId: string; grammar: string; intent?: string; source?: string };
 }
 
+/** agent 循环的一步（assistant 文本 / 一次工具调用），供面板的 Cursor 式步骤查看器展示。 */
+export interface SandboxAgentStepDto {
+  step: number;
+  role: 'assistant' | 'tool';
+  content: string;
+  toolName?: string;
+  toolInput?: Record<string, unknown>;
+}
+
+/** 一次 pure_llm agent 运行的记录（最近若干次，供步骤查看器）。 */
+export interface SandboxAgentRunDto {
+  handle: string;
+  displayName: string;
+  /** 运行发生时的模拟时间。 */
+  at: number;
+  ok: boolean;
+  steps: SandboxAgentStepDto[];
+  actionsApplied: number;
+  error?: string;
+  tokens?: { input: number; output: number };
+}
+
 /** 一次沙盒世界快照。 */
 export interface SandboxSnapshotDto {
   /** 是否已加载世界（未加载时其余字段为空）。 */
@@ -82,8 +104,12 @@ export interface SandboxSnapshotDto {
   posts: SandboxPostDto[];
   /** 最近事件日志行（最新在后，封顶）。 */
   log: string[];
-  /** LLM 成品帖缓冲池各键余量（第二波前恒空）。 */
+  /** LLM 成品帖缓冲池各键余量。 */
   bufferLevels: Record<string, number>;
-  /** LLM 是否就绪（第二波前恒 false）。 */
+  /** LLM 是否就绪（data/llm-config.json 可用）。 */
   llmConfigured: boolean;
+  /** LLM 路径是否启用（master 开关 × 就绪）。关时所有 LLM 路径 degrade 到确定性兜底。 */
+  llmEnabled: boolean;
+  /** 最近若干次 pure_llm agent 运行（最新在前，封顶）。 */
+  agentRuns: SandboxAgentRunDto[];
 }

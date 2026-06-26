@@ -4,8 +4,8 @@ import type { LLMProvider, LLMMessage, LLMResponse, ToolDefinition, ContentBlock
 export class ClaudeProvider implements LLMProvider {
   private client: Anthropic;
 
-  constructor(apiKey: string) {
-    this.client = new Anthropic({ apiKey });
+  constructor(apiKey: string, baseURL?: string) {
+    this.client = new Anthropic(baseURL ? { apiKey, baseURL } : { apiKey });
   }
 
   async chat(params: {

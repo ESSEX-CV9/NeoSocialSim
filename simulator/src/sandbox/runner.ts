@@ -3,6 +3,7 @@ import type {
   SandboxNpcDto,
   SandboxPostDto,
   SandboxStartMode,
+  SandboxAgentRunDto,
 } from '@socialsim/shared';
 import { TuningService } from '../tuning/tuning-service.js';
 import { loadPools } from '../content-pool/pool-loader.js';
@@ -13,11 +14,17 @@ import { setSandboxTuning } from './tuning.js';
 import { loadSandboxNpcs, synthesizeReplyTwins } from './loader.js';
 import { displayedCounts } from './systems/counts-system.js';
 import { SIM_MS_PER_HOUR } from './util.js';
+import { SandboxLlm } from './llm-service.js';
+import { PersonaPromptService } from './persona-prompt.js';
+import { buildContentRequest, buildSnapshot, applyAgentTurn } from './agent-bridge.js';
+import { refillTick } from './systems/refill-system.js';
+import type { AgentRunResult } from './agent-protocol.js';
 import type { NpcRuntime, SandboxPost } from './types.js';
 
 /** 快照里帖子 / 日志的封顶（最新优先）。 */
 const POSTS_CAP = 250;
 const LOG_CAP = 200;
+const AGENT_RUN_CAP = 30;
 const DEFAULT_SPEED = 4; // tick/秒
 const MIN_SPEED = 1;
 const MAX_SPEED = 120;
@@ -39,9 +46,19 @@ export class SandboxRunner {
   private speed = DEFAULT_SPEED;
   private timer: ReturnType<typeof setInterval> | null = null;
   private logBuf: string[] = [];
+  /** 进程级 LLM 服务（持 provider + scheduler + config）。换世界不重建，只重绑 persona。 */
+  private llm: SandboxLlm;
+  /** LLM master 开关（运行时态）：实际启用 = configured × llmOn。loadWorld 时从 tuning enabled 取初值。 */
+  private llmOn = false;
+  /** 世界代次：每次 loadWorld/reset 自增，在途 LLM 任务回来若代次不符即丢弃（防写已弃世界）。 */
+  private generation = 0;
+  private lastRefillTick = 0;
+  /** 最近若干次 pure_llm agent 运行（最新在前，封顶）。 */
+  private agentRuns: SandboxAgentRunDto[] = [];
 
   constructor(private dataDir: string) {
     this.tuning = new TuningService(dataDir);
+    this.llm = new SandboxLlm(dataDir);
   }
 
   /** 加载（或重载）一个世界到沙盒：读 tuning / 内容池 / npc-profiles / rivals，建 World+Engine。暂停态。 */
@@ -59,10 +76,33 @@ export class SandboxRunner {
     this.worldId = worldId;
     this.startMode = mode;
     this.logBuf = [];
+    this.agentRuns = [];
+    this.lastRefillTick = 0;
+    this.generation++; // 在途旧世界 LLM 任务回来即作废
+    // LLM：重绑该世界的人设话术服务；master 开关取该世界 tuning 的 enabled 初值。
+    this.llm.bindPersona(new PersonaPromptService(this.dataDir, worldId));
+    this.llmOn = this.tuning.get<boolean>('sandbox.llm.enabled') ?? false;
     logger.info(
-      `[sandbox] loaded world ${worldId} (mode=${mode}): ${npcs.length} NPC / ${pools.pools.length} 池`,
+      `[sandbox] loaded world ${worldId} (mode=${mode}): ${npcs.length} NPC / ${pools.pools.length} 池` +
+        `；LLM ${this.llm.configured ? (this.llmOn ? '启用' : '就绪未开') : '未配置'}`,
     );
     // seed 模式（从世界现有内容播种）待阶段 3.5；当前 fresh = 空世界从零。
+  }
+
+  /** LLM 实际启用 = 配置就绪 × master 开关。三泵据此决定走 LLM 还是 degrade。 */
+  private llmActive(): boolean {
+    return this.llm.configured && this.llmOn;
+  }
+
+  /** 运行时切 LLM master 开关（控制通道 / smoke 用）。关时所有 LLM 路径 degrade 到确定性兜底。 */
+  setLlmEnabled(on: boolean): void {
+    this.llmOn = on;
+  }
+
+  /** LLM 调度器是否空闲（无排队、无在跑）——smoke 等待在途任务排空用。 */
+  llmIdle(): boolean {
+    const s = this.llm.schedulerStatus();
+    return s.queued === 0 && s.running === 0;
   }
 
   /** 重置：用同一世界 + 同一起始态重新加载（清空内存世界）。 */
@@ -112,27 +152,108 @@ export class SandboxRunner {
     if (!this.engine || !this.world) return;
     const snap = this.engine.tick();
     this.appendLog(snap.log);
-    this.drainQueues();
+    this.pumpContent();
+    this.pumpAgents();
+    this.pumpRefill();
   }
 
   /**
-   * 第一波兑现：half_llm 待生成内容用确定性兜底立即建帖（degrade）；pure_llm 回合入队即清 busy（空转）。
-   * 第二波此处换成走 LLMScheduler 的内容/agent 泵。
+   * half_llm 内容泵：状态机已入队待生成内容（contentQueue）。LLM 启用→经 scheduler 现场单生成，文本回来再 commit 建帖；
+   * 关闭/无配置→立即 commit(null) 走确定性兜底（degrade）。在途任务回来若世界已换/重置则丢弃。
    */
-  private drainQueues(): void {
+  private pumpContent(): void {
     const w = this.world;
     if (!w) return;
+    const gen = this.generation;
     for (const pending of w.contentQueue.splice(0)) {
-      try {
-        pending.commit(null);
-      } catch (err) {
-        logger.error('[sandbox] content commit 失败:', err);
+      if (!this.llmActive()) {
+        this.safeCommit(pending.commit, null);
+        continue;
       }
+      const req = buildContentRequest(w, pending.npcId, pending.spec);
+      if (!req) {
+        this.safeCommit(pending.commit, null);
+        continue;
+      }
+      void this.llm
+        .generateContent(req)
+        .then((text) => {
+          if (this.generation === gen && this.world === w) this.safeCommit(pending.commit, text);
+        })
+        .catch(() => {
+          if (this.generation === gen && this.world === w) this.safeCommit(pending.commit, null); // 调度过期等 → 兜底
+        });
     }
+  }
+
+  /**
+   * pure_llm agent 泵：状态机按节律入队 agent 回合（agentTurnQueue）。LLM 启用→经 scheduler 跑 agentic 循环、应用写动作；
+   * 关闭/无配置→仅解除 busy（空转）。回合记录入 agentRuns 供面板查看；在途回来若世界已换则丢弃。
+   */
+  private pumpAgents(): void {
+    const w = this.world;
+    if (!w) return;
+    const gen = this.generation;
     for (const id of w.agentTurnQueue.splice(0)) {
       const npc = w.npcById(id);
-      if (npc) npc.agentBusy = false;
+      if (!npc) continue;
+      if (!this.llmActive()) {
+        npc.agentBusy = false;
+        continue;
+      }
+      const snap = buildSnapshot(w, id);
+      if (!snap) {
+        npc.agentBusy = false;
+        continue;
+      }
+      void this.llm
+        .runAgent(snap)
+        .then((res) => {
+          if (this.generation !== gen || this.world !== w) return;
+          const applied = res.ok ? applyAgentTurn(w, id, res.actions) : 0;
+          if (!res.ok) npc.agentBusy = false; // 成功路径 applyAgentTurn 已解除 busy
+          this.recordAgentRun(npc, res, applied);
+        })
+        .catch(() => {
+          if (this.generation === gen && this.world === w) npc.agentBusy = false;
+        });
     }
+  }
+
+  /** 补水泵：按 refillEveryTicks 节律在后台补 LLM 成品帖缓冲（与发帖解耦）。LLM 关闭时不跑。 */
+  private pumpRefill(): void {
+    const w = this.world;
+    if (!w || !this.llmActive()) return;
+    const interval = this.tuning.get<number>('sandbox.llm.refillEveryTicks') ?? 30;
+    if (w.tick - this.lastRefillTick < interval) return;
+    this.lastRefillTick = w.tick;
+    const gen = this.generation;
+    void refillTick(w, this.llm, (m) => {
+      if (this.generation === gen && this.world === w) this.appendLog([m]);
+    }).catch((err) => logger.warn('[sandbox] 补水失败:', err));
+  }
+
+  private safeCommit(commit: (text: string | null) => void, text: string | null): void {
+    try {
+      commit(text);
+    } catch (err) {
+      logger.error('[sandbox] content commit 失败:', err);
+    }
+  }
+
+  private recordAgentRun(npc: NpcRuntime, res: AgentRunResult, applied: number): void {
+    const run: SandboxAgentRunDto = {
+      handle: npc.profile.handle,
+      displayName: npc.displayName,
+      at: this.world?.simTime ?? 0,
+      ok: res.ok,
+      steps: res.steps,
+      actionsApplied: applied,
+      ...(res.error !== undefined ? { error: res.error } : {}),
+      ...(res.tokens !== undefined ? { tokens: res.tokens } : {}),
+    };
+    this.agentRuns.unshift(run);
+    if (this.agentRuns.length > AGENT_RUN_CAP) this.agentRuns.length = AGENT_RUN_CAP;
   }
 
   private appendLog(lines: string[]): void {
@@ -162,7 +283,9 @@ export class SandboxRunner {
         posts: [],
         log: [],
         bufferLevels: {},
-        llmConfigured: false,
+        llmConfigured: this.llm.configured,
+        llmEnabled: false,
+        agentRuns: [],
       };
     }
     const nameOf = (id: number): string => w.npcById(id)?.displayName ?? `#${id}`;
@@ -178,7 +301,9 @@ export class SandboxRunner {
       posts: w.recentPosts(POSTS_CAP).map((p) => this.postDto(w, p, nameOf)),
       log: [...this.logBuf],
       bufferLevels: w.buffer.levels(),
-      llmConfigured: false,
+      llmConfigured: this.llm.configured,
+      llmEnabled: this.llmActive(),
+      agentRuns: [...this.agentRuns],
     };
   }
 

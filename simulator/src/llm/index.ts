@@ -9,3 +9,4 @@ export { createToolExecutor } from './tools.js';
 export { LLMScheduler } from './scheduler.js';
 export type { TaskPriority } from './scheduler.js';
 export { loadLLMConfig } from './config.js';
+export { createProvider } from './provider-factory.js';

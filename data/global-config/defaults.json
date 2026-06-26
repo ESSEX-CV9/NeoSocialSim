@@ -253,7 +253,30 @@
           "元吐槽": "对这个话题最近刷屏的元吐槽"
         }
       },
-      "_note": "LLM 成品帖批量补水（A 路：盲生成）。默认 enabled=false（第一波纯确定性）；第二波接 LLMScheduler 全套后由编辑器/配置开启。"
+      "contentGen": {
+        "systemTemplate": "你是中文社交平台上的真实用户。你的人设：{persona}。当前状态：{mood}。像真人随手发的：口语、可少量网络黑话，但别浮夸、别堆梗、别写小作文。只输出内容本身，不要引号、不要解释、不要前后缀。",
+        "maxTokens": 512,
+        "genreInstr": {
+          "分享": "分享你的体验或近况",
+          "吐槽": "吐槽两句",
+          "测评": "给个简短的真实测评",
+          "观点": "说说你的看法",
+          "求讨论": "抛个问题、求大家讨论"
+        },
+        "intentInstr": {
+          "attack": "挑刺、反驳",
+          "mock": "阴阳怪气地损一句（但不脏话、不人身攻击）",
+          "support": "附和、赞同",
+          "earnest": "正常地补充讨论"
+        }
+      },
+      "agent": {
+        "systemPrompt": "你是中文社交平台（类似微博 / X）上的一个真实用户：{name}。\n你的人设：{persona}\n你此刻的状态：{mood}\n你关注的圈子：{factions}。\n\n你正在像真人一样刷平台。请：\n1. 用工具了解情况——browse_timeline 看最近大家在聊什么；需要时用 get_thread 看某条帖下面的讨论、read_npc_profile 看某个人是谁。\n2. 再决定做一件事：以你的身份发一条顶层帖（create_post），或回复一条你真有话想说的帖（reply_to_post），或给你认同的帖点赞（like_post）。\n\n要求：\n- 说话符合你的人设、口语化、像真人随手发的，别浮夸、别堆梗、别写小作文。\n- 发帖 / 回复内容要完整、是个能让人接话的话题。\n- 想清楚再动手，动作不超过一两个；做完简单说一句你做了什么就结束，不要反复刷。",
+        "userMessage": "现在轮到你刷社交平台了。先用工具了解情况，再决定以你的身份发帖、回复或点赞。",
+        "maxSteps": 10,
+        "maxTokens": 1024
+      },
+      "_note": "LLM 三路：prompt=A 路盲补水(refill)、contentGen=half_llm 现场单生成、agent=pure_llm agentic 循环。默认 enabled=false；编辑器/smoke 开启后接 LLMScheduler。模型档本波全用 lowModel。"
     }
   }
 }
