@@ -151,14 +151,9 @@ const fetchModelsBodySchema = {
     source: { type: 'string' },
     apiKey: { type: 'string' },
     baseUrl: { type: 'string' },
+    // 传 apiKey 打码（含 ...）或空时，按 providerId 用服务端已存的真 key 拉取（同 saveLlmConfig 处理打码 key）。
+    providerId: { type: 'string' },
   },
-} as const;
-
-const runAgentBodySchema = {
-  type: 'object',
-  required: ['prompt'],
-  additionalProperties: false,
-  properties: { prompt: { type: 'string' } },
 } as const;
 
 const heartbeatBodySchema = {
@@ -382,12 +377,6 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRoutesDeps)
     controller.fetchModels,
   );
 
-  // Agent 手动触发（执行记录归模拟器写入 sim-trace.db，server 不留日志存储）
-  app.post<{ Body: { prompt: string } }>(
-    '/api/admin/run-agent',
-    admin('拉起 Agent 执行', 'runAgent', { body: runAgentBodySchema }),
-    controller.runAgent,
-  );
 
   // Simulator status (no auth — editor polls GET, simulator posts heartbeat; localhost infra)
   app.get(

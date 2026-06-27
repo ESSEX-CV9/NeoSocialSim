@@ -194,12 +194,6 @@ Post-Admin "$api/admin/agent-logs" @{ taskLabel = 'test-task'; steps = 3; tokens
 $agentLogs2 = Get-Admin "$api/admin/agent-logs"
 Assert "agent log posted" (@($agentLogs2.logs).Count -gt 0)
 
-# === Run Agent ===
-Write-Output "`n--- Run Agent ---"
-$runAgentStatus = Get-StatusCode { Post-Admin "$api/admin/run-agent" @{ prompt = 'test prompt' } }
-# 400 expected (no valid API key after cleanup above), 200 if a real key is configured
-Assert "run-agent endpoint exists (400 or 200)" ($runAgentStatus -eq 400 -or $runAgentStatus -eq 200)
-
 # === No-auth guard ===
 Write-Output "`n--- Auth Guard ---"
 Assert "admin API rejects no auth" ((Get-StatusCode { Invoke-RestMethod "$api/admin/posts" -Method Post -ContentType $json -Body '{"authorId":1,"content":"x"}' }) -eq 401)

@@ -196,21 +196,11 @@ export class AdminController {
   };
 
   fetchModels = async (
-    req: FastifyRequest<{ Body: { source: string; apiKey: string; baseUrl?: string } }>,
+    req: FastifyRequest<{ Body: { source: string; apiKey: string; baseUrl?: string; providerId?: string } }>,
     reply: FastifyReply,
   ) => {
-    const models = await this.service.fetchModels(req.body.source, req.body.apiKey, req.body.baseUrl);
+    const models = await this.service.fetchModels(req.body.source, req.body.apiKey, req.body.baseUrl, req.body.providerId);
     reply.send({ models });
-  };
-
-  // --- Agent ---
-
-  runAgent = async (
-    req: FastifyRequest<{ Body: { prompt: string } }>,
-    reply: FastifyReply,
-  ) => {
-    const result = await this.service.runAgent(req.body.prompt);
-    reply.send(result);
   };
 
   // --- Simulator ---

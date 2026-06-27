@@ -425,7 +425,12 @@ export class AdminService {
     this.writeRawConfig(existing);
   }
 
-  async fetchModels(source: string, apiKey: string, baseUrl?: string): Promise<string[]> {
+  async fetchModels(source: string, apiKey: string, baseUrl?: string, providerId?: string): Promise<string[]> {
+    // apiKey 打码（含 ...）或空时，按 providerId 取服务端已存的真 key（GET 出去的 key 是打码的，已存 provider 无需重输）。
+    if ((!apiKey || apiKey.includes('...')) && providerId) {
+      const stored = this.readRawConfig().providers.find(p => p.id === providerId);
+      if (stored?.apiKey) apiKey = stored.apiKey;
+    }
     try {
       switch (source) {
         case 'openai':
@@ -456,14 +461,6 @@ export class AdminService {
     } catch {
       return [];
     }
-  }
-
-  // --- Agent（LLM 触发；执行记录归模拟器写入 per-world sim-trace.db 的 gm_agent_log 表，不在 server 留内存态） ---
-
-  async runAgent(prompt: string): Promise<unknown> {
-    const { AgentRunner } = await import('./agent-runner.js');
-    const runner = new AgentRunner(this.worldManager);
-    return runner.run(prompt);
   }
 
   // --- 模拟器状态（心跳上报；按新鲜度判 running） ---

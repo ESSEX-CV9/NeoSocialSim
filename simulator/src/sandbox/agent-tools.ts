@@ -4,8 +4,8 @@
  * 读工具从快照读；写工具累积成 actions（runner 跑完 agent 回合后由 agent-bridge.applyAgentTurn 应用回 World）。
  * 移植自 sim-lab/src/server/agent-tools.ts。
  */
-import type { ToolDefinition } from '../llm/types.js';
 import type { ToolExecutor } from '../llm/tools.js';
+import { SANDBOX_TOOL_DEFS } from '../llm/tool-defs.js';
 import type { AgentSnapshot, AgentSnapshotPost, AgentAction } from './agent-protocol.js';
 import type { PersonaPromptService } from './persona-prompt.js';
 
@@ -20,53 +20,8 @@ export function createSandboxAgentTools(snap: AgentSnapshot, persona: PersonaPro
   const npcById = new Map(snap.npcs.map((n) => [n.userId, n]));
   let synthSeq = 0;
 
-  const definitions: ToolDefinition[] = [
-    // 身份/人设/心情默认注入系统提示词，read_self 仅作备用（通常无需调用）。
-    {
-      name: 'read_self',
-      description: '（备用）回顾你自己的身份/人设/当前心情/最近发过的帖。你的身份通常已在系统提示词里给出，一般无需调用此工具。',
-      input_schema: { type: 'object', properties: {} },
-    },
-    {
-      name: 'browse_timeline',
-      description: '浏览最近的全站帖子（最新在前），看看大家在聊什么。',
-      input_schema: { type: 'object', properties: { limit: { type: 'number', description: '取多少条，默认 12' } } },
-    },
-    {
-      name: 'get_thread',
-      description: '看某条帖所在讨论串下的全部帖子（按串根 id）。',
-      input_schema: { type: 'object', properties: { rootId: { type: 'string' } }, required: ['rootId'] },
-    },
-    {
-      name: 'read_npc_profile',
-      description: '按 userId 看另一个用户是谁（昵称、关注圈子、立场）。',
-      input_schema: { type: 'object', properties: { userId: { type: 'number' } }, required: ['userId'] },
-    },
-    {
-      name: 'create_post',
-      description: '以你的身份发一条顶层帖。scene 选填，是这条帖聊的圈子（如你关注的某个领域）。',
-      input_schema: {
-        type: 'object',
-        properties: { content: { type: 'string', description: '帖子正文' }, scene: { type: 'string', description: '聊的圈子（选填）' } },
-        required: ['content'],
-      },
-    },
-    {
-      name: 'reply_to_post',
-      description: '回复某条帖（postId 取自 browse_timeline / get_thread）。',
-      input_schema: { type: 'object', properties: { postId: { type: 'string' }, content: { type: 'string' } }, required: ['postId', 'content'] },
-    },
-    {
-      name: 'like_post',
-      description: '给某条帖点赞。',
-      input_schema: { type: 'object', properties: { postId: { type: 'string' } }, required: ['postId'] },
-    },
-    {
-      name: 'search_media',
-      description: '搜图（沙盒暂未接入，调用会提示发纯文本即可）。',
-      input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
-    },
-  ];
+  // 工具定义取自协议层 tool-defs.ts（与活后端共享同一份定义源）；本后端只实现下面的 execute。
+  const definitions = SANDBOX_TOOL_DEFS;
 
   function brief(p: AgentSnapshotPost) {
     return { id: p.id, authorId: p.authorId, author: p.authorName, text: p.text, scene: p.scene, likes: p.likeCount, replies: p.replyCount, rootId: p.rootId };
