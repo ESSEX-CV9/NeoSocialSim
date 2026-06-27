@@ -33,7 +33,7 @@ export const PANELS: PanelDef[] = [
   { id: 'preview', title: '预览器', component: PreviewerPanel },
   { id: 'sandbox', title: '模拟沙盒', component: SandboxFeedPanel },
   { id: 'sandbox-npc', title: '沙盒 NPC', component: SandboxInspectorPanel },
-  { id: 'sandbox-agent', title: '沙盒 Agent', component: SandboxAgentPanel },
+  { id: 'sandbox-agent', title: 'Agent', component: SandboxAgentPanel },
   { id: 'persona', title: '人设话术', component: PersonaEditorPanel },
   { id: 'lore', title: '设定文档', component: PlaceholderPanel },
   { id: 'graph', title: '社交图谱', component: PlaceholderPanel },

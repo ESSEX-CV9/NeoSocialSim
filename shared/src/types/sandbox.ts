@@ -86,6 +86,8 @@ export interface SandboxAgentRunDto {
   actionsApplied: number;
   error?: string;
   tokens?: { input: number; output: number };
+  /** agent 跑在哪个数据出口：沙盒干跑（内存）/ 活世界（HTTP API，M5-5）。缺省按沙盒。 */
+  source?: 'sandbox' | 'live';
 }
 
 /** 一次沙盒世界快照。 */

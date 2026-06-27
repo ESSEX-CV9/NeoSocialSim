@@ -33,7 +33,8 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
   const [cfg, setCfg] = useState<LlmConfig | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  // 非致命提示（拉模型/保存/读取的成败）走面板内可关闭的提示条，不替换面板。
+  const [notice, setNotice] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
 
   useEffect(() => {
     void fetch(`${base()}/api/llm-config`)
@@ -41,10 +42,13 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
       .then((c: Partial<LlmConfig>) =>
         setCfg({ providers: c.providers ?? [], highModel: c.highModel ?? '', lowModel: c.lowModel ?? '' }),
       )
-      .catch((e) => setErr(String(e)));
+      .catch((e) => {
+        // 读取失败也给个可用的空面板 + 提示条，别把整个面板顶成错误文本。
+        setCfg({ providers: [], highModel: '', lowModel: '' });
+        setNotice({ kind: 'error', text: `读取配置失败：${String(e)}` });
+      });
   }, []);
 
-  if (err) return <div className="p-3 text-sm text-(--pink)">{err}</div>;
   if (!cfg) return <div className="p-3 text-sm text-(--dim)">加载 LLM 配置…</div>;
 
   const setProvider = (id: string, patch: Partial<Provider>) =>
@@ -61,28 +65,34 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
     setCfg((c) => (c ? { ...c, providers: c.providers.filter((p) => p.id !== id) } : c));
 
   const fetchModels = async (p: Provider) => {
-    if (p.apiKey.includes('...') || !p.apiKey) {
-      setErr('拉取模型需要完整 API Key——请先在该提供商里重新输入 key。');
+    const masked = p.apiKey.includes('...'); // 打码=已存的真 key 在服务端，传 providerId 让服务端用它
+    if (!p.apiKey && !masked) {
+      setNotice({ kind: 'error', text: `「${p.name}」请先填 API Key 再拉取模型。` });
       return;
     }
-    setErr(null);
+    setNotice(null);
     try {
       const res = await fetch(`${base()}/api/llm-config/fetch-models`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: p.source, apiKey: p.apiKey, baseUrl: p.baseUrl || undefined }),
+        body: JSON.stringify({ source: p.source, apiKey: p.apiKey, baseUrl: p.baseUrl || undefined, providerId: p.id }),
       });
       const data = (await res.json()) as { models?: string[]; error?: string };
-      if (data.error) { setErr(`拉取失败：${data.error}`); return; }
-      setProvider(p.id, { models: data.models ?? [] });
+      if (data.error || !res.ok) {
+        setNotice({ kind: 'error', text: `「${p.name}」拉取模型失败：${data.error ?? res.status}（检查 Key / Base URL / 网络）` });
+        return;
+      }
+      const models = data.models ?? [];
+      setProvider(p.id, { models });
+      setNotice({ kind: 'ok', text: `「${p.name}」拉取到 ${models.length} 个模型。` });
     } catch (e) {
-      setErr(String(e));
+      setNotice({ kind: 'error', text: `「${p.name}」拉取模型失败：${String(e)}` });
     }
   };
 
   const onSave = async () => {
     setBusy(true);
-    setErr(null);
+    setNotice(null);
     try {
       await fetch(`${base()}/api/llm-config`, {
         method: 'PUT',
@@ -94,7 +104,7 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
       setSaved(true);
       setTimeout(() => setSaved(false), 1500);
     } catch (e) {
-      setErr(String(e));
+      setNotice({ kind: 'error', text: `保存失败：${String(e)}` });
     } finally {
       setBusy(false);
     }
@@ -114,7 +124,18 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
       </div>
 
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
-        {err && <div className="text-(--pink) text-xs">{err}</div>}
+        {notice && (
+          <div
+            className="flex items-start gap-2 rounded-lg border px-2.5 py-1.5 text-xs"
+            style={{
+              borderColor: notice.kind === 'error' ? 'var(--pink)' : 'var(--green)',
+              color: notice.kind === 'error' ? 'var(--pink)' : 'var(--green)',
+            }}
+          >
+            <span className="flex-1">{notice.text}</span>
+            <button className="cursor-pointer opacity-70 hover:opacity-100" onClick={() => setNotice(null)} title="关闭">✕</button>
+          </div>
+        )}
 
         {!cfg.providers.length && <div className={lbl}>还没有提供商。点下方「+ 添加提供商」，填 Key 后拉取模型、再选 High/Low 档。</div>}
 

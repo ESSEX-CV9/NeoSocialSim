@@ -49,6 +49,9 @@ function RunCard({ run, defaultOpen }: { run: SandboxAgentRunDto; defaultOpen: b
       >
         <i className={open ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} />
         <span className="font-semibold text-(--text)">{run.displayName}</span>
+        <span className="px-1 py-0.5 rounded bg-(--chip) border border-(--border) text-[10px] text-(--dim)">
+          {run.source === 'live' ? '实时' : '沙盒'}
+        </span>
         <span style={{ color: run.ok ? 'var(--green)' : 'var(--pink)' }}>{run.ok ? '成功' : '失败'}</span>
         <span className="text-(--dim)">{run.steps.length} 步 · 写 {run.actionsApplied} · {tools} 工具</span>
         {run.tokens && <span className="text-(--dim) ml-auto">{run.tokens.input}+{run.tokens.output} tok</span>}

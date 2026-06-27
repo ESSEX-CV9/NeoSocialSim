@@ -254,6 +254,7 @@ export class SandboxRunner {
       ok: res.ok,
       steps: res.steps,
       actionsApplied: applied,
+      source: 'sandbox',
       ...(res.error !== undefined ? { error: res.error } : {}),
       ...(res.tokens !== undefined ? { tokens: res.tokens } : {}),
     };
