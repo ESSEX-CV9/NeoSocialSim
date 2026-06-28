@@ -9,6 +9,7 @@
  */
 
 import type { DrivingMode, NpcProfile, PersonaTraits } from '@socialsim/shared';
+import type { Mood, Edge, MemoryEntry, SceneSeen, Activity, Attention, RuntimeFlags, PostingArchetype } from '../state/inner-state.js';
 
 export interface ProfileComponent {
   userId: string;
@@ -20,6 +21,8 @@ export interface ProfileComponent {
   alignment: { lawfulness: number; morality: number };
   /** 由 alignment 派生（可被作者覆盖）的性格细项。 */
   persona: PersonaTraits;
+  /** 发帖档位：决定发顶层帖的频率量级（KOL/活跃/普通/潜水）。缺省 regular。 */
+  archetype: PostingArchetype;
   interests: string[];
   factions: string[];
   /** 立场（争议轴 → 位置）；缺省由 factions 派生，状态机层消费。 */
@@ -70,6 +73,21 @@ export interface Entity {
   emotion: EmotionComponent;
   topicInterest: TopicInterestComponent;
   auth?: AuthComponent;
+  // --- 状态机运行时内态（Layer 4–5，落 npc-state.db；见 state/inner-state.ts）---
+  /** 情绪五维（energy/valence/volatility/boredom/confidence）。 */
+  mood: Mood;
+  /** 稀疏关系映射：仅交互过的人入表（key = string userId）。 */
+  relationships: Map<string, Edge>;
+  /** 短记忆环形队列。 */
+  memory: MemoryEntry[];
+  /** 话题厌倦：各场景最近撞见次数（随时间衰减）。 */
+  sceneSeen: Map<string, SceneSeen>;
+  /** Activity FSM 当前态。 */
+  activity: Activity;
+  /** 注意力指针（InThread/Beefing 时不为空）。 */
+  attention: Attention | null;
+  /** 运行时标量与瞬态标记（lastPostAt/合成涨粉持久化；seen/agentBusy 瞬态）。 */
+  flags: RuntimeFlags;
 }
 
 export interface System {

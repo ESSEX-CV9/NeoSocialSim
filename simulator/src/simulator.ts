@@ -6,7 +6,9 @@ import { EntityRegistry } from './ecs/entity-registry.js';
 import { PostingSystem } from './systems/posting-system.js';
 import { InteractionSystem } from './systems/interaction-system.js';
 import { CascadeSystem } from './systems/cascade-system.js';
+import { MaintainSystem } from './systems/maintain-system.js';
 import { TraceSink } from './trace/trace-sink.js';
+import { NpcStateStore } from './state/npc-state-store.js';
 import { TuningService } from './tuning/tuning-service.js';
 import { loadPools } from './content-pool/pool-loader.js';
 import { startControlServer } from './control/control-server.js';
@@ -45,6 +47,7 @@ export class Simulator {
   private api: ApiClient;
   private traceSink: TraceSink;
   private tuning: TuningService;
+  private npcState: NpcStateStore;
   private loadedPools: LoadedPools | null = null;
   private session: WorldSession | null = null;
   private clock: WorldClock | null = null;
@@ -61,6 +64,7 @@ export class Simulator {
     this.api = new ApiClient({ baseUrl: config.apiBaseUrl });
     this.traceSink = new TraceSink(config.dataDir, config.traceSinkUrl);
     this.tuning = new TuningService(config.dataDir);
+    this.npcState = new NpcStateStore(config.dataDir, this.tuning);
   }
 
   start(): void {
@@ -89,6 +93,7 @@ export class Simulator {
       this.controlServer = null;
     }
     if (this.session) this.flush(this.session);
+    this.npcState.close();
     this.traceSink.close();
   }
 
@@ -139,6 +144,8 @@ export class Simulator {
             logger.error(`System ${system.name} error:`, err);
           }
         }
+        // 每 tick 防抖提交 NPC 内态（mood/关系/记忆…）到 npc-state.db。
+        this.npcState.flush(entities, ctx.simTime);
       }
     } catch (err) {
       logger.error('Loop error:', err);
@@ -171,6 +178,7 @@ export class Simulator {
     }
 
     this.traceSink.setWorld(worldId);
+    this.npcState.setWorld(worldId);
     // 直读世界文件夹的配置：全局 defaults + 世界级 tuning.json override（见 docs/m5-x-phase1-baseline.md）。
     this.tuning.load(worldId);
     // 直读并合并三类内容池来源（全局原子 + 世界场景 + 话题），供 PostingSystem 组装发帖。
@@ -209,8 +217,13 @@ export class Simulator {
       }
     }
 
+    // 用 npc-state.db 的持久态恢复内态并做启动 Gap Mitigation（无行则保留新 NPC 默认）。
+    this.npcState.loadInto(registry.getAll(), this.simNow(), this.clock?.scale ?? 1);
+
     const entityMap = new Map<string, Entity>(registry.getAll().map(e => [e.id, e]));
     const systems: System[] = [
+      // 先维护内态（mood/记忆/关系衰减），再跑行为系统（对齐 sim-lab engine：maintain → 行为）。
+      new MaintainSystem(this.tuning),
       // 传内容池提供者（取最新）而非固定快照，支持热重载后立即生效。
       new PostingSystem(this.api, () => this.loadedPools!, this.tuning, this.traceSink),
       new InteractionSystem(this.api, this.traceSink, entityMap, this.tuning),
@@ -221,9 +234,10 @@ export class Simulator {
     logger.info(`World ${worldId} ready: ${registry.count()} driven account(s)`);
   }
 
-  /** flush 旧世界运行时状态。Step 0 暂无运行时态（mood/memory 等在后续里程碑加），占位日志。 */
+  /** flush 旧世界运行时状态：强制把该世界全部 NPC 内态持久化到其 npc-state.db（切世界/停止时调用）。 */
   private flush(session: WorldSession): void {
-    logger.info(`Flushed world ${session.worldId} (no runtime state in Step 0)`);
+    this.npcState.flush(session.registry.getAll(), this.simNow(), true);
+    logger.info(`Flushed world ${session.worldId} NPC state (${session.registry.count()} accounts)`);
     this.lastFlushedWorldId = session.worldId;
     this.lastFlushAt = Date.now();
   }

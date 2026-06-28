@@ -1,14 +1,26 @@
 import type { Entity, DrivenAccount } from './types.js';
 import type { TuningService } from '../tuning/tuning-service.js';
+import type { PostingArchetype } from '../state/inner-state.js';
+import { emptyRuntimeFlags, initActivity } from '../state/inner-state.js';
+import { initMood } from '../systems/sm/mood.js';
 import { derivePersona, deriveBehavior, deriveActiveHours } from './derive-npc.js';
+
+const ARCHETYPES: readonly PostingArchetype[] = ['kol', 'active', 'regular', 'lurker'];
 
 export class EntityRegistry {
   private entities = new Map<string, Entity>();
 
-  /** 注册一个被驱动账号：性格细项 / 行为参数 / 活跃曲线由档案经 TuningService 派生。 */
+  /**
+   * 注册一个被驱动账号：性格细项 / 行为参数 / 活跃曲线由档案经 TuningService 派生；
+   * 运行时内态（mood/关系/记忆/活动…）以"新 NPC"默认初始化（mood=persona 派生 baseline），
+   * 随后由 NpcStateStore 用 npc-state.db 的持久态覆盖（有行）或保留此默认（无行）。
+   */
   register(account: DrivenAccount, tuning: TuningService): Entity {
     const p = account.profile;
     const persona = derivePersona(p, tuning);
+    const archetype: PostingArchetype = ARCHETYPES.includes(p.postingArchetype as PostingArchetype)
+      ? (p.postingArchetype as PostingArchetype)
+      : 'regular';
     const entity: Entity = {
       id: account.userId,
       profile: {
@@ -18,6 +30,7 @@ export class EntityRegistry {
         drivingMode: p.drivingMode,
         alignment: p.alignment,
         persona,
+        archetype,
         interests: p.interests ?? [],
         factions: p.factions ?? [],
         stances: p.stances ?? {},
@@ -30,6 +43,13 @@ export class EntityRegistry {
       behavior: deriveBehavior(persona, p, tuning),
       emotion: { mood: 'neutral', intensity: 0.5 },
       topicInterest: { topicWeights: new Map() },
+      mood: initMood(persona, tuning),
+      relationships: new Map(),
+      memory: [],
+      sceneSeen: new Map(),
+      activity: initActivity(0),
+      attention: null,
+      flags: emptyRuntimeFlags(),
     };
     this.entities.set(account.userId, entity);
     return entity;

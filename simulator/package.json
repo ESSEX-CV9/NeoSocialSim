@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
+    "smoke:state": "tsx src/state/npc-state.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
