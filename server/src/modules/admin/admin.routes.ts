@@ -178,6 +178,17 @@ const filenameParamsSchema = {
   required: ['filename'],
   properties: { filename: { type: 'string' } },
 } as const;
+// fastify 通配段，捕获到 req.params['*']，可含子文件夹路径（'世界观/地理.md'）
+const loreWildcardParamsSchema = {
+  type: 'object',
+  required: ['*'],
+  properties: { '*': { type: 'string' } },
+} as const;
+const loreSearchQuerySchema = {
+  type: 'object',
+  required: ['q'],
+  properties: { q: { type: 'string' } },
+} as const;
 const userIdParamsSchema = {
   type: 'object',
   required: ['userId'],
@@ -228,21 +239,26 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRoutesDeps)
     controller.bulkImport,
   );
 
-  // Lore
+  // Lore（条目路由用通配 *，支持子文件夹路径；search 为静态段、find-my-way 静态优先于通配）
   app.get('/api/admin/lore', admin('列设定文档', 'listLore'), controller.listLore);
-  app.get<{ Params: { filename: string } }>(
-    '/api/admin/lore/:filename',
-    admin('读设定文档', 'readLore', { params: filenameParamsSchema }),
+  app.get<{ Querystring: { q: string } }>(
+    '/api/admin/lore/search',
+    admin('全文搜索设定文档', 'searchLore', { querystring: loreSearchQuerySchema }),
+    controller.searchLore,
+  );
+  app.get<{ Params: { '*': string } }>(
+    '/api/admin/lore/*',
+    admin('读设定文档', 'readLore', { params: loreWildcardParamsSchema }),
     controller.readLore,
   );
-  app.put<{ Params: { filename: string }; Body: { content: string } }>(
-    '/api/admin/lore/:filename',
-    admin('写设定文档', 'writeLore', { params: filenameParamsSchema, body: writeLoreBodySchema }),
+  app.put<{ Params: { '*': string }; Body: { content: string } }>(
+    '/api/admin/lore/*',
+    admin('写设定文档', 'writeLore', { params: loreWildcardParamsSchema, body: writeLoreBodySchema }),
     controller.writeLore,
   );
-  app.delete<{ Params: { filename: string } }>(
-    '/api/admin/lore/:filename',
-    admin('删设定文档', 'deleteLore', { params: filenameParamsSchema }),
+  app.delete<{ Params: { '*': string } }>(
+    '/api/admin/lore/*',
+    admin('删设定文档', 'deleteLore', { params: loreWildcardParamsSchema }),
     controller.deleteLore,
   );
 

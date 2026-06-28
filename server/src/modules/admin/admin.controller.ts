@@ -63,20 +63,24 @@ export class AdminController {
     reply.send(this.lore.list());
   };
 
-  readLore = async (req: FastifyRequest<{ Params: { filename: string } }>, reply: FastifyReply) => {
-    reply.send(this.lore.read(req.params.filename));
+  searchLore = async (req: FastifyRequest<{ Querystring: { q: string } }>, reply: FastifyReply) => {
+    reply.send({ hits: this.lore.search(req.query.q) });
+  };
+
+  readLore = async (req: FastifyRequest<{ Params: { '*': string } }>, reply: FastifyReply) => {
+    reply.send(this.lore.read(req.params['*']));
   };
 
   writeLore = async (
-    req: FastifyRequest<{ Params: { filename: string }; Body: { content: string } }>,
+    req: FastifyRequest<{ Params: { '*': string }; Body: { content: string } }>,
     reply: FastifyReply,
   ) => {
-    this.lore.write(req.params.filename, req.body.content);
+    this.lore.write(req.params['*'], req.body.content);
     reply.send({ ok: true });
   };
 
-  deleteLore = async (req: FastifyRequest<{ Params: { filename: string } }>, reply: FastifyReply) => {
-    this.lore.remove(req.params.filename);
+  deleteLore = async (req: FastifyRequest<{ Params: { '*': string } }>, reply: FastifyReply) => {
+    this.lore.remove(req.params['*']);
     reply.status(204).send();
   };
 
