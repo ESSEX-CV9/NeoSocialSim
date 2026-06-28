@@ -1,0 +1,247 @@
+import type { Entity } from '../../ecs/types.js';
+import type { ReplyIntent } from '../../state/inner-state.js';
+import type { EngineCtx } from './engine-ctx.js';
+import type { WorldPost } from './world-view.js';
+import { clamp, req } from './util.js';
+import { assembleFrom, bindPoolToTopic, modeForIntent, rivalTopicFor, selectPool } from './content.js';
+import { decideReplyIntent, relevance, sentimentOfIntent } from './intent.js';
+import { addMemory, repliedToRecently } from './memory.js';
+import { applyInteraction, relationshipPull } from './relationship.js';
+import { applyMoodEvent, energyCosts, spendEnergy } from './mood.js';
+import { isOnline, setState } from './activity.js';
+import { noteSceneSeen, topicSaturationMult } from './topic.js';
+import { isRivalScene } from './faction-rivals.js';
+import { commitPost } from './commit.js';
+
+/**
+ * ReplySystem：浏览真站时间线 → 按相关性/情绪/关系判定点赞与回复 → 回复语气由 intent 决策决定。
+ * 回复落地后把效果作用到被回复的**驱动 NPC**（mood 事件/关系/记忆），并可能把对方拉进 InThread——
+ * 这是「一来一回」的机制起点（撕逼升级 Beefing 属 Phase 3）。忠实移植自 sim-lab `systems/reply-system.ts`。
+ */
+
+export interface ReactOutcome {
+  enteredThreadId?: string;
+}
+
+function replyProb(entity: Entity, rel: number, tuning: TuningGet): number {
+  const base = tuning.n('reaction.replyBaseProb');
+  const ef = tuning.n('reaction.replyEnergyFactor');
+  return base * (entity.mood.energy * ef) * Math.min(1, rel);
+}
+
+// 小包装：少写 req<number>(ctx.tuning, ...)。
+interface TuningGet {
+  n(path: string): number;
+}
+function tg(ctx: EngineCtx): TuningGet {
+  return { n: (p: string) => req<number>(ctx.tuning, p) };
+}
+
+/**
+ * 可见度倍率：帖越火越容易被更多人更快地回/赞（马太效应）。Phase 2 直接用真站**真实**曝光（viewCount）；
+ * Phase 3 计数注水叠加于其上、自然反馈进可见度。对家帖封顶（敌意首接触，不放大）。
+ */
+function visibilityMult(entity: Entity, post: WorldPost, ctx: EngineCtx): number {
+  const v = req<{ base: number; logSlope: number; clampLo: number; clampHi: number; hostileCap: number }>(
+    ctx.tuning,
+    'reaction.visibility',
+  );
+  let m = clamp(v.base + v.logSlope * Math.log10(1 + post.viewCount), v.clampLo, v.clampHi);
+  if (isRivalScene(post.scene, entity.profile.factions, ctx.rivals)) m = Math.min(m, v.hostileCap);
+  return m;
+}
+
+/** 点赞：写真站 → 被赞作者（若被驱动）mood +、关系刷新。 */
+async function doLike(entity: Entity, post: WorldPost, ctx: EngineCtx): Promise<void> {
+  if (entity.flags.liked.has(post.id)) return;
+  const token = entity.auth?.token;
+  if (!token) return;
+  try {
+    await ctx.api.likePost(token, post.id);
+  } catch (err) {
+    ctx.log(`点赞失败 @${entity.profile.handle}: ${String(err)}`);
+    return;
+  }
+  entity.flags.liked.add(post.id);
+  applyInteraction(entity, post.authorId, 'liked', ctx.simNow, ctx.tuning, 'friendly');
+  const author = ctx.entityMap.get(post.authorId);
+  if (author) applyMoodEvent(author, 'ownPostLiked', ctx.tuning); // 涨粉属 Phase 3 计数注水
+  ctx.trace.emit({
+    at: Date.now(),
+    simTime: ctx.simNow,
+    entity: entity.profile.handle,
+    action: 'like',
+    activityState: entity.activity.state,
+    targetPostId: post.id,
+  });
+  ctx.log(`👍 ${entity.profile.displayName} 赞了 ${author?.profile.displayName ?? post.authorId} 的帖`);
+}
+
+/**
+ * 回复一条帖。forcedIntent 用于（Phase 3）Beefing；否则走 intent 决策。返回 true=回了。
+ * Phase 2 确定性：决定即建帖（half_llm 现场生成留 Phase 5）。
+ */
+export async function doReply(
+  entity: Entity,
+  post: WorldPost,
+  ctx: EngineCtx,
+  rng: () => number,
+  forcedIntent?: ReplyIntent,
+): Promise<boolean> {
+  const pools = ctx.pools();
+  const tuning = ctx.tuning;
+  let intent = forcedIntent ?? decideReplyIntent(entity, post, rng, tuning, ctx.rivals);
+  // 敌意回复骂"对手阵营的产品"（不继承本帖话题）；非敌意继承父帖话题接话。
+  let topic = post.topic;
+  if (sentimentOfIntent(intent) === 'hostile') {
+    const opp = ctx.entityMap.get(post.authorId);
+    const rt = opp ? rivalTopicFor(entity, opp, rng, pools, ctx.rivals) : null;
+    if (rt) topic = rt;
+    else intent = 'earnest'; // 找不到对家角度（队友/无对立）→ 不强行骂队友
+  }
+  const mode = modeForIntent(intent, tuning);
+  const pool = selectPool(entity, 'reply', mode, rng, pools, tuning);
+  if (!pool) return false;
+  const sentiment = sentimentOfIntent(intent);
+  const content = assembleFrom(entity, bindPoolToTopic(pool, topic), rng, pools, tuning);
+  if (!content) return false;
+  const replyScene = topic?.scene ?? post.scene ?? content.scene;
+
+  const r = await commitPost(
+    entity,
+    {
+      text: content.text,
+      shape: 'reply',
+      replyToId: post.id,
+      rootId: post.rootId,
+      sentiment,
+      ...(replyScene !== undefined ? { scene: replyScene } : {}),
+      ...(content.mode !== undefined ? { mode: content.mode } : {}),
+      ...(topic ? { topic } : {}),
+      intent,
+      poolId: content.poolId,
+      grammar: content.grammar,
+      source: 'pool',
+    },
+    ctx,
+  );
+  if (!r) return false;
+
+  spendEnergy(entity, energyCosts(tuning).reply);
+  addMemory(entity, { type: 'replied_to', to: post.authorId, postId: r.id, at: ctx.simNow }, tuning);
+  applyInteraction(entity, post.authorId, 'replied', ctx.simNow, tuning, sentiment);
+  const author = ctx.entityMap.get(post.authorId);
+  ctx.log(`💬 ${entity.profile.displayName} 回复 ${author?.profile.displayName ?? post.authorId}（${intent}）：「${content.text}」`);
+  if (author) receiveReply(author, { id: r.id, rootId: r.rootId, sentiment }, entity, ctx, rng);
+  return true;
+}
+
+/** 被回复者收到回复的后果：mood/关系/记忆 + 非戏剧态下进 InThread（敌意升级 Beefing 属 Phase 3）。 */
+function receiveReply(
+  target: Entity,
+  reply: { id: string; rootId: string; sentiment: 'friendly' | 'hostile' | 'neutral' },
+  from: Entity,
+  ctx: EngineCtx,
+  rng: () => number,
+): void {
+  const sentiment = reply.sentiment;
+  applyMoodEvent(target, `ownPostReplied_${sentiment}`, ctx.tuning);
+  applyInteraction(target, from.profile.userId, 'replied', ctx.simNow, ctx.tuning, sentiment);
+  addMemory(target, { type: 'reply_received', from: from.profile.userId, postId: reply.id, sentiment, at: ctx.simNow }, ctx.tuning);
+  // 名人效应 / 撕逼升级属 Phase 3。
+  if (!isOnline(target, ctx.simNow, ctx.tuning)) return;
+  if (target.activity.state === 'Beefing' || target.activity.state === 'Tilted') return;
+
+  if (sentiment === 'hostile') {
+    // Phase 2：敌意只盯串（Beefing 升级 Phase 3）。
+    setState(target, 'InThread', ctx.simNow, { targetPostId: reply.rootId });
+    return;
+  }
+  // 非敌意：有概率进入该串接着聊；已在盯这条串就不重复切换。
+  const alreadyHere = target.activity.state === 'InThread' && target.activity.targetPostId === reply.rootId;
+  if (!alreadyHere && rng() < req<number>(ctx.tuning, 'reaction.followUpOnReplyProb')) {
+    setState(target, 'InThread', ctx.simNow, { targetPostId: reply.rootId });
+  }
+}
+
+/**
+ * Browsing 一拍：只瞥一小批新帖、最多做一件事（点一个赞 或 回一条）。
+ * 赞高频默认、靠跨 tick 细水长流；回复中频、需话题、被关系拉动。浏览推进靠标 seen。
+ */
+export async function browseAndReact(entity: Entity, ctx: EngineCtx, rng: () => number): Promise<ReactOutcome> {
+  const t = tg(ctx);
+  const limit = req<number>(ctx.tuning, 'reaction.browseScanLimit');
+  const ignore = req<number>(ctx.tuning, 'reaction.ignoreBelowRelevance');
+  const likeBase = req<number>(ctx.tuning, 'reaction.likeBaseProb');
+  const novPenalty = req<number>(ctx.tuning, 'memory.replyNoveltyPenalty');
+  const outcome: ReactOutcome = {};
+
+  const candidates = ctx.view
+    .recentPosts(limit)
+    .filter((p) => p.authorId !== entity.profile.userId)
+    .map((post) => ({
+      post,
+      rel: relevance(entity, post, ctx.tuning, ctx.rivals),
+      vis: visibilityMult(entity, post, ctx),
+      sat: topicSaturationMult(entity, post.scene, ctx.tuning),
+    }))
+    .filter((x) => x.rel >= ignore)
+    .sort((a, b) => b.rel * b.vis * b.sat - a.rel * a.vis * a.sat);
+  if (!candidates.length) return outcome;
+
+  // 撞到这些话题就记一笔厌倦（同场景一拍只记一次）。
+  const seenScenes = new Set<string>();
+  for (const x of candidates) {
+    if (x.post.scene && !seenScenes.has(x.post.scene)) {
+      seenScenes.add(x.post.scene);
+      noteSceneSeen(entity, x.post.scene, ctx.simNow, ctx.tuning);
+    }
+  }
+
+  // ① 回复（至多一条）：取最相关、有话题、还没考虑过回复的帖。
+  const replyCand = candidates.find((x) => x.post.topic && !entity.flags.seen.has(x.post.id));
+  if (replyCand) {
+    entity.flags.seen.add(replyCand.post.id);
+    let p = replyProb(entity, replyCand.rel, t) * relationshipPull(entity, replyCand.post.authorId, ctx.tuning) * replyCand.vis * replyCand.sat;
+    if (repliedToRecently(entity, replyCand.post.authorId, ctx.simNow, ctx.tuning)) p *= novPenalty;
+    if (rng() < p) {
+      const replied = await doReply(entity, replyCand.post, ctx, rng);
+      if (replied) {
+        outcome.enteredThreadId = replyCand.post.rootId;
+        return outcome;
+      }
+    }
+  }
+
+  // ② 点赞（至多一个）：取最相关、我还没赞过的帖。
+  const likeCand = candidates.find((x) => !entity.flags.liked.has(x.post.id));
+  if (likeCand && rng() < likeBase * Math.min(1, likeCand.rel) * likeCand.vis * likeCand.sat) {
+    await doLike(entity, likeCand.post, ctx);
+  }
+  return outcome;
+}
+
+/** InThread：只盯本串新回复，相关就接话。返回是否还有动静。 */
+export async function watchThread(entity: Entity, ctx: EngineCtx, rng: () => number): Promise<boolean> {
+  const threadId = entity.activity.targetPostId;
+  if (!threadId) return false;
+  const ignore = req<number>(ctx.tuning, 'reaction.ignoreBelowRelevance');
+  const t = tg(ctx);
+  const replies = await ctx.view.threadReplies(threadId, req<number>(ctx.tuning, 'reaction.browseScanLimit'));
+  let acted = false;
+  for (const post of replies) {
+    if (post.authorId === entity.profile.userId || entity.flags.seen.has(post.id)) continue;
+    entity.flags.seen.add(post.id);
+    acted = true;
+    if (!post.topic) continue;
+    const rel = relevance(entity, post, ctx.tuning, ctx.rivals);
+    if (rel < ignore) continue;
+    let p = replyProb(entity, rel, t) * relationshipPull(entity, post.authorId, ctx.tuning);
+    if (repliedToRecently(entity, post.authorId, ctx.simNow, ctx.tuning)) p *= req<number>(ctx.tuning, 'memory.replyNoveltyPenalty');
+    if (rng() < p) {
+      await doReply(entity, post, ctx, rng);
+      break;
+    }
+  }
+  return acted;
+}

@@ -1,0 +1,137 @@
+import type { LoadedPools } from '@socialsim/shared';
+import type { System, Entity, TickContext } from '../ecs/types.js';
+import type { ApiClient } from '../api-client.js';
+import type { TuningService } from '../tuning/tuning-service.js';
+import type { TraceSink } from '../trace/trace-sink.js';
+import type { NpcStateStore } from '../state/npc-state-store.js';
+import { logger } from '../logger.js';
+import { SIM_MS_PER_HOUR, SIM_MS_PER_MINUTE, req } from './sm/util.js';
+import { maintain } from './sm/maintain.js';
+import {
+  energyCosts,
+  energyThresholds,
+  resetBoredom,
+  spendEnergy,
+} from './sm/mood.js';
+import { boredomWakeFloor, isOnline, lurkingWakeProb, pBrowsingToComposing, setState, stateExpired } from './sm/activity.js';
+import { composeTopPost } from './sm/posting.js';
+import { browseAndReact, watchThread } from './sm/reply.js';
+import { WorldView } from './sm/world-view.js';
+import { WorldRuntime } from './sm/world-runtime.js';
+import type { FactionRivals } from './sm/faction-rivals.js';
+import type { EngineCtx } from './sm/engine-ctx.js';
+
+/**
+ * 状态机系统：忠实移植 sim-lab `engine.ts` 的 tick——每 tick 维护内态（衰减）+ 跑 Activity FSM，
+ * 取代 Phase 1 的 MaintainSystem 与旧三系统（posting/interaction/cascade）。直接驱动真站：
+ * 读经 WorldView（每 tick 一次全局流）、写经 ApiClient、内态在 Entity 组件、引擎运行时态在 WorldRuntime。
+ * Phase 2：确定性五态（Offline/Lurking/Browsing/Composing/InThread）。
+ * 戏剧态（Beefing/Hyped/Tilted）+ 升级 + 死帖 + LLM 三路属 Phase 3/5。
+ */
+export class StateMachineSystem implements System {
+  readonly name = 'StateMachineSystem';
+  private lastSimTime = 0;
+  private view: WorldView;
+
+  constructor(
+    private api: ApiClient,
+    private tuning: TuningService,
+    private trace: TraceSink,
+    private store: NpcStateStore,
+    private getPools: () => LoadedPools,
+    private entityMap: Map<string, Entity>,
+    private runtime: WorldRuntime,
+    private rivals: FactionRivals,
+  ) {
+    this.view = new WorldView(api, store);
+  }
+
+  async update(entities: Entity[], tick: TickContext): Promise<void> {
+    const simNow = tick.simTime;
+    const deltaSimMs = this.lastSimTime === 0 ? 0 : Math.max(0, simNow - this.lastSimTime);
+    this.lastSimTime = simNow;
+    const simMinutes = deltaSimMs / SIM_MS_PER_MINUTE;
+    const simHours = deltaSimMs / SIM_MS_PER_HOUR;
+
+    const scanLimit = req<number>(this.tuning, 'reaction.browseScanLimit');
+    await this.view.refresh(scanLimit);
+
+    const ctx: EngineCtx = {
+      api: this.api,
+      tuning: this.tuning,
+      trace: this.trace,
+      store: this.store,
+      pools: this.getPools,
+      view: this.view,
+      runtime: this.runtime,
+      entityMap: this.entityMap,
+      rivals: this.rivals,
+      simNow,
+      tickNumber: tick.tickNumber,
+      log: (m: string) => logger.info(m),
+    };
+
+    for (const e of entities) {
+      maintain(e, simMinutes, simHours, simNow, this.tuning);
+      try {
+        await stepFsm(e, ctx);
+      } catch (err) {
+        logger.error(`stepFsm error for @${e.profile.handle}:`, err);
+      }
+    }
+    this.runtime.decaySceneHeat(simMinutes, this.tuning);
+  }
+}
+
+/** Activity FSM 一拍（Phase 2 五态）。忠实移植 sim-lab `engine.stepFsm` 的确定性分支。 */
+async function stepFsm(entity: Entity, ctx: EngineCtx): Promise<void> {
+  const { tuning, simNow } = ctx;
+  const rng = ctx.runtime.rngFor(entity.profile.handle, ctx.tickNumber);
+  const online = isOnline(entity, simNow, tuning);
+  const tired = energyThresholds(tuning).tired;
+
+  switch (entity.activity.state) {
+    case 'Offline':
+      if (online) setState(entity, 'Lurking', simNow);
+      break;
+
+    case 'Lurking':
+      if (!online) { setState(entity, 'Offline', simNow); break; }
+      if (entity.mood.energy < energyThresholds(tuning).wake) break; // 精力没回够前继续休息
+      if (entity.mood.boredom >= boredomWakeFloor(tuning) || rng() < lurkingWakeProb(entity, tuning)) {
+        setState(entity, 'Browsing', simNow);
+      }
+      break;
+
+    case 'Browsing': {
+      if (!online) { setState(entity, 'Lurking', simNow); break; }
+      if (entity.mood.energy < tired) { setState(entity, 'Lurking', simNow); break; }
+      if (rng() < pBrowsingToComposing(entity, simNow, tuning)) { setState(entity, 'Composing', simNow); break; }
+      const outcome = await browseAndReact(entity, ctx, rng);
+      if (entity.activity.state === 'Browsing' && outcome.enteredThreadId) {
+        setState(entity, 'InThread', simNow, { targetPostId: outcome.enteredThreadId });
+      }
+      break;
+    }
+
+    case 'Composing': {
+      const posted = await composeTopPost(entity, ctx, rng);
+      if (posted) { spendEnergy(entity, energyCosts(tuning).compose); resetBoredom(entity, tuning); }
+      setState(entity, 'Browsing', simNow);
+      break;
+    }
+
+    case 'InThread': {
+      if (!online) { setState(entity, 'Lurking', simNow); break; }
+      if (entity.mood.energy < tired) { setState(entity, 'Lurking', simNow); break; }
+      if (stateExpired(entity, simNow, tuning)) { setState(entity, 'Browsing', simNow); break; }
+      const acted = await watchThread(entity, ctx, rng);
+      if (!acted && entity.activity.state === 'InThread') setState(entity, 'Browsing', simNow);
+      break;
+    }
+
+    default:
+      // Beefing/Hyped/Tilted 属 Phase 3，Phase 2 不应进入；兜底回 Lurking/Offline。
+      setState(entity, online ? 'Lurking' : 'Offline', simNow);
+  }
+}

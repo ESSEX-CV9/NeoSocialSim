@@ -72,6 +72,15 @@ export interface SceneSeen {
 }
 
 /**
+ * 帖子话题：发帖时定好这帖聊的具体东西（哪个主体/卖点/黑点），以「组件名 → 选定值」记录。
+ * 回复继承父帖的 bindings，使对话围绕同一对象——确定性阶段「读懂父帖」的实现方式。
+ */
+export interface PostTopic {
+  scene: string;
+  bindings: Record<string, string>;
+}
+
+/**
  * 运行时标量与瞬态标记。lastPostAt/lastBeefEndAt/syntheticFollowers 持久化；
  * seen/agentBusy 为瞬态（浏览去重 / agent 占用），不持久、重建无害。
  */
@@ -84,12 +93,14 @@ export interface RuntimeFlags {
   syntheticFollowers: number;
   /** 本 NPC 已读过的帖子 id（浏览推进用，瞬态）。 */
   seen: Set<string>;
+  /** 本 NPC 已赞过的帖子 id（避免重复赞；赞幂等故瞬态、重启重建无害）。 */
+  liked: Set<string>;
   /** agent 驱动号：有一个 agent 回合正在跑（瞬态）。 */
   agentBusy: boolean;
 }
 
 export function emptyRuntimeFlags(): RuntimeFlags {
-  return { lastPostAt: 0, lastBeefEndAt: 0, syntheticFollowers: 0, seen: new Set(), agentBusy: false };
+  return { lastPostAt: 0, lastBeefEndAt: 0, syntheticFollowers: 0, seen: new Set(), liked: new Set(), agentBusy: false };
 }
 
 export function initActivity(simTime: number): Activity {

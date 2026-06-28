@@ -3,9 +3,25 @@ import { mkdirSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { Entity } from '../ecs/types.js';
-import type { Activity, Attention, Edge, MemoryEntry, Mood, SceneSeen } from './inner-state.js';
+import type { Activity, Attention, Edge, MemoryEntry, Mood, PostTopic, SceneSeen } from './inner-state.js';
 import { applyGapMitigation } from '../systems/sm/maintain.js';
 import { logger } from '../logger.js';
+
+/**
+ * 模拟器自有的"我们发的帖"的引擎注解（绝不进 world.db，分库原则）。
+ * 真站帖没有 scene/mode/topic/birthSceneHeat 这些引擎内部概念，发帖时写这里、读帖时回贴。
+ * injected_* 为 Phase 3 计数注水的累计已注入量（只增收敛），Phase 2 留默认。
+ */
+export interface SimPostMeta {
+  postId: string;
+  scene?: string;
+  mode?: string;
+  sentiment?: string;
+  topic?: PostTopic;
+  birthSceneHeat?: number;
+  rootId?: string;
+  createdAtSim: number;
+}
 
 /**
  * NPC 运行时内态 sink：把每个被驱动 NPC 的 mood/关系/记忆/话题厌倦/活动/注意/标量
@@ -42,6 +58,8 @@ export class NpcStateStore {
   private db: Database.Database | null = null;
   private upsertStmt: Database.Statement | null = null;
   private selectStmt: Database.Statement | null = null;
+  private metaGetStmt: Database.Statement | null = null;
+  private metaPutStmt: Database.Statement | null = null;
   private worldId: string | null = null;
   private lastFlushRealMs = 0;
 
@@ -67,9 +85,22 @@ export class NpcStateStore {
           synthetic_followers INTEGER NOT NULL DEFAULT 0,
           blob TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS sim_post_meta (
+          post_id TEXT PRIMARY KEY,
+          scene TEXT,
+          mode TEXT,
+          sentiment TEXT,
+          topic_json TEXT,
+          birth_scene_heat REAL,
+          root_id TEXT,
+          created_at_sim INTEGER NOT NULL,
+          injected_likes INTEGER NOT NULL DEFAULT 0,
+          injected_views INTEGER NOT NULL DEFAULT 0,
+          injected_reposts INTEGER NOT NULL DEFAULT 0
+        );
       `);
-      if ((db.pragma('user_version', { simple: true }) as number) < 1) {
-        db.pragma('user_version = 1');
+      if ((db.pragma('user_version', { simple: true }) as number) < 2) {
+        db.pragma('user_version = 2'); // v1=仅 npc_state；v2=+sim_post_meta
       }
       this.upsertStmt = db.prepare(`
         INSERT INTO npc_state
@@ -85,6 +116,15 @@ export class NpcStateStore {
           blob = excluded.blob
       `);
       this.selectStmt = db.prepare('SELECT * FROM npc_state WHERE user_id = ?');
+      this.metaGetStmt = db.prepare('SELECT * FROM sim_post_meta WHERE post_id = ?');
+      this.metaPutStmt = db.prepare(`
+        INSERT INTO sim_post_meta (post_id, scene, mode, sentiment, topic_json, birth_scene_heat, root_id, created_at_sim)
+        VALUES (@post_id, @scene, @mode, @sentiment, @topic_json, @birth_scene_heat, @root_id, @created_at_sim)
+        ON CONFLICT(post_id) DO UPDATE SET
+          scene = excluded.scene, mode = excluded.mode, sentiment = excluded.sentiment,
+          topic_json = excluded.topic_json, birth_scene_heat = excluded.birth_scene_heat,
+          root_id = excluded.root_id, created_at_sim = excluded.created_at_sim
+      `);
       this.db = db;
       this.worldId = worldId;
       logger.info(`NPC state store bound to ${dbPath}`);
@@ -93,7 +133,50 @@ export class NpcStateStore {
       this.db = null;
       this.upsertStmt = null;
       this.selectStmt = null;
+      this.metaGetStmt = null;
+      this.metaPutStmt = null;
       this.worldId = null;
+    }
+  }
+
+  /** 读某帖的引擎注解（我们自己发的帖才有）。 */
+  getPostMeta(postId: string): SimPostMeta | undefined {
+    if (!this.metaGetStmt) return undefined;
+    try {
+      const r = this.metaGetStmt.get(postId) as
+        | { post_id: string; scene: string | null; mode: string | null; sentiment: string | null; topic_json: string | null; birth_scene_heat: number | null; root_id: string | null; created_at_sim: number }
+        | undefined;
+      if (!r) return undefined;
+      const out: SimPostMeta = { postId: r.post_id, createdAtSim: r.created_at_sim };
+      if (r.scene !== null) out.scene = r.scene;
+      if (r.mode !== null) out.mode = r.mode;
+      if (r.sentiment !== null) out.sentiment = r.sentiment;
+      if (r.topic_json !== null) out.topic = JSON.parse(r.topic_json) as PostTopic;
+      if (r.birth_scene_heat !== null) out.birthSceneHeat = r.birth_scene_heat;
+      if (r.root_id !== null) out.rootId = r.root_id;
+      return out;
+    } catch (err) {
+      logger.error(`sim_post_meta get failed for ${postId}:`, err);
+      return undefined;
+    }
+  }
+
+  /** 写某帖的引擎注解（发帖成功后同步调用）。 */
+  putPostMeta(meta: SimPostMeta): void {
+    if (!this.metaPutStmt) return;
+    try {
+      this.metaPutStmt.run({
+        post_id: meta.postId,
+        scene: meta.scene ?? null,
+        mode: meta.mode ?? null,
+        sentiment: meta.sentiment ?? null,
+        topic_json: meta.topic ? JSON.stringify(meta.topic) : null,
+        birth_scene_heat: meta.birthSceneHeat ?? null,
+        root_id: meta.rootId ?? null,
+        created_at_sim: meta.createdAtSim,
+      });
+    } catch (err) {
+      logger.error(`sim_post_meta put failed for ${meta.postId}:`, err);
     }
   }
 
@@ -183,6 +266,8 @@ export class NpcStateStore {
     this.db = null;
     this.upsertStmt = null;
     this.selectStmt = null;
+    this.metaGetStmt = null;
+    this.metaPutStmt = null;
     this.worldId = null;
   }
 }

@@ -1,0 +1,73 @@
+import type { PoolShape } from '@socialsim/shared';
+import type { Entity } from '../../ecs/types.js';
+import type { PostTopic, ReplyIntent, Sentiment } from '../../state/inner-state.js';
+import type { EngineCtx } from './engine-ctx.js';
+import { req } from './util.js';
+
+/**
+ * 发帖落地（取代 sim-lab `world.addPost`）：写真站 → 拿真 id → 落引擎注解 sim_post_meta →
+ * 给场景加热度 → 吐轨迹。返回 { id, rootId }（rootId：顶层帖=自身、回复=父帖串根）；失败/无 token 返回 null。
+ */
+export interface CommitSpec {
+  text: string;
+  shape: PoolShape;
+  replyToId?: string;
+  /** 回复必填=父帖 rootId；顶层帖忽略（用产出的新 id）。 */
+  rootId?: string;
+  scene?: string;
+  mode?: string;
+  sentiment?: Sentiment;
+  topic?: PostTopic;
+  intent?: ReplyIntent;
+  poolId?: string;
+  grammar?: string;
+  source?: 'pool' | 'llm';
+}
+
+export async function commitPost(entity: Entity, spec: CommitSpec, ctx: EngineCtx): Promise<{ id: string; rootId: string } | null> {
+  const token = entity.auth?.token;
+  if (!token) return null;
+  // 出生即定该场景当前热度（加热前捕获 = 它入场时的环境热度），供注水话题倍率用。
+  const birthSceneHeat = ctx.runtime.sceneHeatOf(spec.scene);
+  let id: string;
+  try {
+    const res = await ctx.api.createPost(token, spec.text, spec.replyToId);
+    id = res.id;
+  } catch (err) {
+    ctx.log(`发帖失败 @${entity.profile.handle}: ${String(err)}`);
+    return null;
+  }
+  const rootId = spec.shape === 'standalone' ? id : (spec.rootId ?? id);
+
+  ctx.store.putPostMeta({
+    postId: id,
+    createdAtSim: ctx.simNow,
+    rootId,
+    ...(spec.scene !== undefined ? { scene: spec.scene } : {}),
+    ...(spec.mode !== undefined ? { mode: spec.mode } : {}),
+    ...(spec.sentiment !== undefined ? { sentiment: spec.sentiment } : {}),
+    ...(spec.topic !== undefined ? { topic: spec.topic } : {}),
+    birthSceneHeat,
+  });
+
+  if (spec.scene) {
+    const bump = req<{ postBump: number; replyBump: number }>(ctx.tuning, 'sceneHeat');
+    ctx.runtime.bumpSceneHeat(spec.scene, spec.shape === 'standalone' ? bump.postBump : bump.replyBump);
+  }
+
+  ctx.trace.emit({
+    at: Date.now(),
+    simTime: ctx.simNow,
+    entity: entity.profile.handle,
+    action: spec.shape === 'standalone' ? 'post' : spec.shape,
+    activityState: entity.activity.state,
+    shape: spec.shape,
+    postId: id,
+    ...(spec.intent !== undefined ? { intent: spec.intent } : {}),
+    ...(spec.poolId !== undefined ? { poolId: spec.poolId } : {}),
+    ...(spec.grammar !== undefined ? { entryId: `${spec.grammar}｜${spec.mode ?? ''}` } : {}),
+    ...(spec.replyToId !== undefined ? { targetPostId: spec.replyToId } : {}),
+  });
+
+  return { id, rootId };
+}

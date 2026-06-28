@@ -1,12 +1,11 @@
 import http from 'node:http';
-import { watch, existsSync, type FSWatcher } from 'node:fs';
+import { watch, existsSync, readFileSync, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import { ApiClient } from './api-client.js';
 import { EntityRegistry } from './ecs/entity-registry.js';
-import { PostingSystem } from './systems/posting-system.js';
-import { InteractionSystem } from './systems/interaction-system.js';
-import { CascadeSystem } from './systems/cascade-system.js';
-import { MaintainSystem } from './systems/maintain-system.js';
+import { StateMachineSystem } from './systems/state-machine-system.js';
+import { WorldRuntime } from './systems/sm/world-runtime.js';
+import { DEFAULT_FACTION_RIVALS, type FactionRivals } from './systems/sm/faction-rivals.js';
 import { TraceSink } from './trace/trace-sink.js';
 import { NpcStateStore } from './state/npc-state-store.js';
 import { TuningService } from './tuning/tuning-service.js';
@@ -19,12 +18,6 @@ import { logger } from './logger.js';
 
 /** 内容池子目录名：fs watch 只关心这些目录下的 .json 改动（避开 world.db-wal 等高频写）。 */
 const POOL_DIRS = ['components', 'grammars', 'pools', 'scene-pools', 'topic-pools'];
-
-/** 级联回复用的兜底短语料（Phase 3 由 reply 形态的内容池接管）。 */
-const REPLY_POOL = [
-  '确实', '有道理', '笑死', '同意', '不太认同', '哈哈哈',
-  '学到了', '太真实了', '蹲一个后续', 'mark', '+1', '离谱',
-];
 
 interface WorldClock {
   anchorSimMs: number;
@@ -221,17 +214,31 @@ export class Simulator {
     this.npcState.loadInto(registry.getAll(), this.simNow(), this.clock?.scale ?? 1);
 
     const entityMap = new Map<string, Entity>(registry.getAll().map(e => [e.id, e]));
+    // 引擎级运行时态（场景热度 + RNG），随世界切换/重启即弃。
+    const runtime = new WorldRuntime();
+    // 派系对立表：世界级注册表 data/worlds/<id>/rivals.json，缺省用默认。
+    const rivals = this.loadRivals(worldId);
     const systems: System[] = [
-      // 先维护内态（mood/记忆/关系衰减），再跑行为系统（对齐 sim-lab engine：maintain → 行为）。
-      new MaintainSystem(this.tuning),
+      // 状态机系统：每 tick 维护内态 + 跑 Activity FSM 驱动真站（取代旧三系统）。
       // 传内容池提供者（取最新）而非固定快照，支持热重载后立即生效。
-      new PostingSystem(this.api, () => this.loadedPools!, this.tuning, this.traceSink),
-      new InteractionSystem(this.api, this.traceSink, entityMap, this.tuning),
-      new CascadeSystem(this.api, entityMap, [...REPLY_POOL], this.traceSink),
+      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals),
     ];
 
     this.session = { worldId, registry, systems };
     logger.info(`World ${worldId} ready: ${registry.count()} driven account(s)`);
+  }
+
+  /** 读世界派系对立表 rivals.json（FactionRivals）；缺失/不可解析用默认表。 */
+  private loadRivals(worldId: string): FactionRivals {
+    const file = path.join(this.config.dataDir, 'worlds', worldId, 'rivals.json');
+    if (!existsSync(file)) return DEFAULT_FACTION_RIVALS;
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf-8').replace(/^﻿/, '')) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as FactionRivals;
+    } catch (err) {
+      logger.warn(`读取 rivals.json 失败（用默认对立表）${file}:`, err);
+    }
+    return DEFAULT_FACTION_RIVALS;
   }
 
   /** flush 旧世界运行时状态：强制把该世界全部 NPC 内态持久化到其 npc-state.db（切世界/停止时调用）。 */

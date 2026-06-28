@@ -62,8 +62,13 @@ export class ApiClient {
     await this.delete(`/api/users/${userId}/follow`, token);
   }
 
-  async getTimeline(token: string, limit = 20, feed: 'home' | 'global' = 'global'): Promise<{ items: any[]; nextCursor: string | null }> {
+  async getTimeline(token: string | undefined, limit = 20, feed: 'home' | 'global' = 'global'): Promise<{ items: any[]; nextCursor: string | null }> {
     return await this.get(`/api/timeline/${feed}?limit=${limit}`, token);
+  }
+
+  /** 某帖的回复（GET /api/posts/:id/replies），InThread 追串用。免鉴权（optionalAuth）。 */
+  async getPostReplies(postId: string, limit = 30, token?: string): Promise<{ items: any[]; nextCursor: string | null }> {
+    return await this.get(`/api/posts/${postId}/replies?limit=${limit}`, token);
   }
 
   async getUserPosts(userId: string, token?: string, limit = 20): Promise<{ items: any[]; nextCursor: string | null }> {
