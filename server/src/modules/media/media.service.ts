@@ -174,6 +174,27 @@ export class MediaService {
     return this.createFromBuffer(ownerId, buf, mime, source, url);
   }
 
+  /** 某账号的媒体库（新→旧，base64url(JSON) 游标分页）。供 NPC 设计器媒体页浏览/挑图。 */
+  listLibrary(ownerId: number, opts: { cursor?: string; limit?: number }): { items: MediaView[]; nextCursor: string | null } {
+    const { db } = this.worldManager.current();
+    const limit = Math.min(Math.max(opts.limit ?? 30, 1), 60);
+    let beforeId: number | undefined;
+    if (opts.cursor) {
+      try {
+        beforeId = (JSON.parse(Buffer.from(opts.cursor, 'base64url').toString()) as number[])[0];
+      } catch {
+        beforeId = undefined;
+      }
+    }
+    const rows = mediaRepo.listByOwner(db, ownerId, limit + 1, beforeId);
+    const hasMore = rows.length > limit;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+    const items = page.map((r) => this.toView(r));
+    const last = page[page.length - 1];
+    const nextCursor = hasMore && last ? Buffer.from(JSON.stringify([last.id])).toString('base64url') : null;
+    return { items, nextCursor };
+  }
+
   /** 视频从流式上传创建：先落临时文件（不进内存），入库后改名为 <id>.<ext> */
   async createVideoFromStream(
     ownerId: number,

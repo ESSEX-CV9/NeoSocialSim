@@ -52,6 +52,14 @@ export class MediaController {
     return reply.status(201).send({ media });
   };
 
+  library = async (
+    req: FastifyRequest<{ Querystring: { cursor?: string; limit?: number } }>,
+    reply: FastifyReply,
+  ) => {
+    const page = this.service.listLibrary(req.user.sub, req.query);
+    return reply.send(page);
+  };
+
   file = async (
     req: FastifyRequest<{ Params: { id: number }; Querystring: { w: string } }>,
     reply: FastifyReply,

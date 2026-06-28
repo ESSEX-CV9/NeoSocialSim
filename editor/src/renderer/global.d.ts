@@ -1,5 +1,8 @@
 export {};
 
+// prismjs 语言子模块无类型声明，仅作副作用引入（注册 YAML 语法到 Prism）。
+declare module 'prismjs/components/prism-yaml';
+
 declare global {
   interface Window {
     editor: {

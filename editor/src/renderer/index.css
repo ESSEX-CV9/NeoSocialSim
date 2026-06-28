@@ -95,3 +95,12 @@ body {
 .dockview-theme-abyss .dv-resize-container {
   border-radius: 10px;
 }
+
+/* YAML 编辑器（react-simple-code-editor + prismjs）暗色 token 配色 */
+.yaml-code .token.key { color: #7dd3fc; }
+.yaml-code .token.string { color: #a5d6a7; }
+.yaml-code .token.comment { color: #6b7280; font-style: italic; }
+.yaml-code .token.punctuation { color: #94a3b8; }
+.yaml-code .token.number,
+.yaml-code .token.boolean,
+.yaml-code .token.tag { color: #f0b072; }

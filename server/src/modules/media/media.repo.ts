@@ -88,6 +88,18 @@ export const mediaRepo = {
     return db.prepare('SELECT * FROM media WHERE id = ?').get(id) as MediaRow | undefined;
   },
 
+  /** 某账号的媒体库（新→旧，id 游标分页）。beforeId 为上一页最后一条 id（不含）。 */
+  listByOwner(db: WorldDb, ownerId: number, limit: number, beforeId?: number): MediaRow[] {
+    if (beforeId != null) {
+      return db
+        .prepare('SELECT * FROM media WHERE owner_id = ? AND id < ? ORDER BY id DESC LIMIT ?')
+        .all(ownerId, beforeId, limit) as MediaRow[];
+    }
+    return db
+      .prepare('SELECT * FROM media WHERE owner_id = ? ORDER BY id DESC LIMIT ?')
+      .all(ownerId, limit) as MediaRow[];
+  },
+
   findByIds(db: WorldDb, ids: number[]): MediaRow[] {
     if (ids.length === 0) return [];
     const placeholders = ids.map(() => '?').join(',');

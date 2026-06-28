@@ -63,6 +63,29 @@ export function registerMediaRoutes(app: FastifyInstance, deps: MediaRoutesDeps)
     },
     controller.fromUrl,
   );
+  // 我的媒体库（owner = 当前登录账号）：供 NPC 设计器经 login-as 票据浏览/挑图。
+  app.get<{ Querystring: { cursor?: string; limit?: number } }>(
+    '/api/media/library',
+    {
+      preHandler: deps.requireAuth,
+      schema: {
+        tags: ['media'],
+        summary: '我的媒体库（游标分页）',
+        operationId: 'listMyMedia',
+        security: REQUIRE_JWT,
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            cursor: { type: 'string' },
+            limit: { type: 'integer', minimum: 1, maximum: 60 },
+          },
+        },
+        response: { 200: { type: 'object', additionalProperties: true } },
+      },
+    },
+    controller.library,
+  );
   // 公开：<img>/<video> 标签无法携带 Authorization 头
   app.get<{ Params: { id: number }; Querystring: { w: string } }>(
     '/api/media/:id/file',

@@ -20,6 +20,7 @@ import {
   readPersonaOverrides,
   writePersonaOverride,
 } from './persona-files.js';
+import { readNpcDoc, writeNpcDoc, readNpcMacros, writeNpcMacros, isNpcDoc } from './npc-rp-files.js';
 
 /** 编辑器后端：renderer 的唯一数据源，聚合/代理社交站 admin API，承载布局存档等编辑器配置。
  *  基础设施配置（端口/社交站地址/数据根目录）经 env，与具体世界无关。 */
@@ -44,6 +45,53 @@ async function adminFetch(
       // FST_ERR_CTP_EMPTY_JSON_BODY 返 400（修前 npc-profiles DELETE 同样隐患）。
       headers: {
         Authorization: `Bearer ${ADMIN_KEY}`,
+        ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    });
+    reply.status(res.status);
+    if (res.status === 204) return null;
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  } catch {
+    reply.status(502);
+    return { error: 'social server unreachable' };
+  }
+}
+
+/** 凭 admin key 为某账号换一张登录票（不存明文密码），供以该账号身份改资料 / 操作媒体。 */
+async function loginAsToken(userId: number): Promise<string | null> {
+  try {
+    const res = await fetch(`${SOCIAL_API}/api/admin/login-as`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ADMIN_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId }),
+    });
+    if (!res.ok) return null;
+    const d = (await res.json()) as { token?: string };
+    return d.token ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 以某账号身份（login-as 票据）调社交站 JWT 端点。返回 json，回填状态码；票据/社交站不可达回 502。 */
+async function userFetch(
+  userId: number,
+  socialPath: string,
+  init: { method: 'GET' | 'POST' | 'PATCH'; body?: unknown },
+  reply: FastifyReply,
+): Promise<unknown> {
+  const token = await loginAsToken(userId);
+  if (!token) {
+    reply.status(502);
+    return { error: 'login-as failed' };
+  }
+  try {
+    const res = await fetch(`${SOCIAL_API}${socialPath}`, {
+      method: init.method,
+      headers: {
+        Authorization: `Bearer ${token}`,
         ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
@@ -191,6 +239,9 @@ function lockLayouts<T>(fn: () => Promise<T>): Promise<T> {
 /** 组装编辑器后端 app（不监听）。swagger 须在路由前 await 注册。 */
 export async function buildEditorApp(): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
+
+  // 本地图片上传走 octet-stream 原始字节（renderer 读文件后 POST 裸 bytes，后端转成 multipart 发社交站）。
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
 
   // 本地 renderer（electron file:// 或 vite dev server）跨源访问，放行 localhost。
   app.addHook('onRequest', async (req, reply) => {
@@ -778,6 +829,192 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
       const id = await requireWorld(reply);
       if (!id) return reply;
       return writePersonaOverride(DATA_DIR, id, req.params.handle, req.body ?? {});
+    },
+  );
+
+  // --- NPC 身份层（头像/横幅/简介/认证）：经 login-as 票据以该账号身份改资料（PATCH /api/users/me）。 ---
+  // 身份资料的“读”复用已有 GET /api/users/:handle（公开，返回 avatarUrl/bannerUrl/bio/verified 等）。
+  app.patch<{ Params: { userId: string }; Body: unknown }>(
+    '/api/npc/:userId/identity',
+    { schema: { tags: ['npc'], summary: '改 NPC 身份资料（经 login-as → PATCH users/me）', operationId: 'patchNpcIdentity' } },
+    (req, reply) => userFetch(Number(req.params.userId), '/api/users/me', { method: 'PATCH', body: req.body ?? {} }, reply),
+  );
+
+  // --- NPC 媒体库（owner = 该账号）：列 / 搜图 / 外链入库 / 本地上传，全经 login-as 票据。 ---
+  app.get<{ Params: { userId: string }; Querystring: { cursor?: string; limit?: string } }>(
+    '/api/npc/:userId/media',
+    { schema: { tags: ['npc'], summary: '列 NPC 媒体库（经 login-as）', operationId: 'listNpcMedia' } },
+    (req, reply) => {
+      const q = new URLSearchParams();
+      if (req.query.cursor) q.set('cursor', req.query.cursor);
+      if (req.query.limit) q.set('limit', req.query.limit);
+      const qs = q.toString();
+      return userFetch(Number(req.params.userId), `/api/media/library${qs ? `?${qs}` : ''}`, { method: 'GET' }, reply);
+    },
+  );
+
+  app.get<{ Params: { userId: string } }>(
+    '/api/npc/:userId/media-search/sources',
+    { schema: { tags: ['npc'], summary: '搜图源列表（经 login-as）', operationId: 'npcMediaSearchSources' } },
+    (req, reply) => userFetch(Number(req.params.userId), '/api/media-search/sources', { method: 'GET' }, reply),
+  );
+
+  app.get<{ Params: { userId: string }; Querystring: { q?: string; source?: string; rating?: string } }>(
+    '/api/npc/:userId/media-search',
+    { schema: { tags: ['npc'], summary: '搜图（经 login-as 调媒体搜索）', operationId: 'npcMediaSearch' } },
+    (req, reply) => {
+      const q = new URLSearchParams();
+      if (req.query.q) q.set('q', req.query.q);
+      if (req.query.source) q.set('source', req.query.source);
+      if (req.query.rating) q.set('rating', req.query.rating);
+      return userFetch(Number(req.params.userId), `/api/media-search?${q.toString()}`, { method: 'GET' }, reply);
+    },
+  );
+
+  app.post<{ Params: { userId: string }; Body: { url?: string; source?: string } }>(
+    '/api/npc/:userId/media/from-url',
+    { schema: { tags: ['npc'], summary: '外链入库到 NPC 媒体库（经 login-as）', operationId: 'npcMediaFromUrl' } },
+    (req, reply) => userFetch(Number(req.params.userId), '/api/media/from-url', { method: 'POST', body: req.body ?? {} }, reply),
+  );
+
+  // 本地图片上传：renderer POST 裸字节（application/octet-stream），后端转成 multipart 以该账号身份发社交站。
+  app.post<{ Params: { userId: string }; Querystring: { filename?: string; mime?: string }; Body: Buffer }>(
+    '/api/npc/:userId/media/upload',
+    { schema: { tags: ['npc'], summary: '本地图片上传到 NPC 媒体库（经 login-as）', operationId: 'npcMediaUpload' } },
+    async (req, reply) => {
+      const buf = req.body;
+      if (!Buffer.isBuffer(buf) || buf.length === 0) {
+        reply.status(400);
+        return { error: 'empty body' };
+      }
+      const token = await loginAsToken(Number(req.params.userId));
+      if (!token) {
+        reply.status(502);
+        return { error: 'login-as failed' };
+      }
+      try {
+        const fd = new FormData();
+        fd.append('file', new Blob([new Uint8Array(buf)], { type: req.query.mime || 'application/octet-stream' }), req.query.filename || 'upload');
+        const res = await fetch(`${SOCIAL_API}/api/media/upload`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: fd,
+        });
+        reply.status(res.status);
+        const text = await res.text();
+        return text ? JSON.parse(text) : null;
+      } catch {
+        reply.status(502);
+        return { error: 'social server unreachable' };
+      }
+    },
+  );
+
+  // 媒体文件代理：renderer 不直连社交站，故图片字节经此转发（图片 ≤10MB，整块转发即可）。
+  app.get<{ Params: { id: string }; Querystring: { w?: string } }>(
+    '/api/media-file/:id',
+    { schema: { tags: ['npc'], summary: '媒体文件代理（renderer 显示头像/横幅/图库）', operationId: 'proxyMediaFile' } },
+    async (req, reply) => {
+      try {
+        const res = await fetch(
+          `${SOCIAL_API}/api/media/${encodeURIComponent(req.params.id)}/file?w=${encodeURIComponent(req.query.w ?? '')}`,
+        );
+        reply.status(res.status);
+        const ct = res.headers.get('content-type');
+        if (ct) reply.header('Content-Type', ct);
+        const ab = await res.arrayBuffer();
+        return reply.send(Buffer.from(ab));
+      } catch {
+        reply.status(502);
+        return { error: 'social server unreachable' };
+      }
+    },
+  );
+
+  // 搜图缩略图代理（社交站 preview 公开端点；renderer 不直连社交站）。
+  app.get<{ Querystring: { url?: string } }>(
+    '/api/media-preview',
+    { schema: { tags: ['npc'], summary: '搜图缩略图代理', operationId: 'proxyMediaPreview' } },
+    async (req, reply) => {
+      try {
+        const res = await fetch(`${SOCIAL_API}/api/media-search/preview?url=${encodeURIComponent(req.query.url ?? '')}`);
+        reply.status(res.status);
+        const ct = res.headers.get('content-type');
+        if (ct) reply.header('Content-Type', ct);
+        const ab = await res.arrayBuffer();
+        return reply.send(Buffer.from(ab));
+      } catch {
+        reply.status(502);
+        return { error: 'social server unreachable' };
+      }
+    },
+  );
+
+  // --- NPC 人设RP：编辑器后端直读写世界文件夹 npcs/<handle>/（character.md / fewshot.md / macros.json）。 ---
+  app.get<{ Params: { handle: string; doc: string } }>(
+    '/api/npc-doc/:handle/:doc',
+    { schema: { tags: ['npc'], summary: '读 NPC RP 文档（character / fewshot）', operationId: 'getNpcDoc' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return { error: 'no active world' };
+      if (!isNpcDoc(req.params.doc)) {
+        reply.status(400);
+        return { error: 'bad doc' };
+      }
+      try {
+        return { content: await readNpcDoc(DATA_DIR, id, req.params.handle, req.params.doc) };
+      } catch (e) {
+        reply.status(400);
+        return { error: String(e) };
+      }
+    },
+  );
+  app.put<{ Params: { handle: string; doc: string }; Body: { content?: string } }>(
+    '/api/npc-doc/:handle/:doc',
+    { schema: { tags: ['npc'], summary: '写 NPC RP 文档（character / fewshot）', operationId: 'putNpcDoc' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return { error: 'no active world' };
+      if (!isNpcDoc(req.params.doc)) {
+        reply.status(400);
+        return { error: 'bad doc' };
+      }
+      try {
+        await writeNpcDoc(DATA_DIR, id, req.params.handle, req.params.doc, req.body?.content ?? '');
+        return { ok: true };
+      } catch (e) {
+        reply.status(400);
+        return { error: String(e) };
+      }
+    },
+  );
+  app.get<{ Params: { handle: string } }>(
+    '/api/npc-macros/:handle',
+    { schema: { tags: ['npc'], summary: '读 NPC 自定义宏表', operationId: 'getNpcMacros' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return { error: 'no active world' };
+      try {
+        return { macros: await readNpcMacros(DATA_DIR, id, req.params.handle) };
+      } catch (e) {
+        reply.status(400);
+        return { error: String(e) };
+      }
+    },
+  );
+  app.put<{ Params: { handle: string }; Body: { macros?: Record<string, string> } }>(
+    '/api/npc-macros/:handle',
+    { schema: { tags: ['npc'], summary: '写 NPC 自定义宏表', operationId: 'putNpcMacros' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return { error: 'no active world' };
+      try {
+        await writeNpcMacros(DATA_DIR, id, req.params.handle, req.body?.macros ?? {});
+        return { ok: true };
+      } catch (e) {
+        reply.status(400);
+        return { error: String(e) };
+      }
     },
   );
 
