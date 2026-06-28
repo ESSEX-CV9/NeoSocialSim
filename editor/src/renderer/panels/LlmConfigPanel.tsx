@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview';
-import { sandbox } from '../state/sandbox-bus.js';
 
 /**
  * LLM 配置面板：管理 data/llm-config.json（与社交站 server AgentRunner 同一份规范配置）。
  * 增删改 provider（名称 / 来源 / Base URL / API Key / 模型列表 + 拉取模型）+ 选 High/Low 档。
  * 经编辑器后端代理社交站 admin llm-config（GET key 打码、PUT 保留未改的旧 key、fetch-models 拉模型）。
- * 存盘后触发沙盒重读配置，模拟器无需重启即用新 key。
+ * 存盘即写入 data/llm-config.json，消费方下次读配置时生效。
  */
 
 type Source = 'anthropic' | 'google' | 'openai' | 'deepseek';
@@ -99,8 +98,6 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ providers: cfg.providers, highModel: cfg.highModel, lowModel: cfg.lowModel }),
       });
-      // 让模拟器重读配置（沙盒未起则 503，配置已存盘、起后自然生效）。
-      await sandbox.reloadLlm().catch(() => {});
       setSaved(true);
       setTimeout(() => setSaved(false), 1500);
     } catch (e) {
@@ -175,7 +172,7 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
         </button>
 
         <div className="rounded-lg border border-(--border) bg-(--panel) p-2.5 space-y-2">
-          <div className={lbl}>档位选择（沙盒用 Low 档，社交站 GM/Agent 用 High 档）</div>
+          <div className={lbl}>档位选择（普通回帖 / 补水用 Low 档，GM / 核心 NPC 用 High 档）</div>
           <div className="flex items-center gap-2">
             <span className={`${lbl} w-10`}>High</span>
             <select className={`${inp} flex-1`} value={cfg.highModel} onChange={(e) => setCfg({ ...cfg, highModel: e.target.value })}>
@@ -201,7 +198,7 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
         >
           {saved ? '已保存 ✓' : '保存配置'}
         </button>
-        <span className={lbl}>保存即让模拟器重读、立刻生效</span>
+        <span className={lbl}>保存即写入 data/llm-config.json</span>
       </div>
     </div>
   );

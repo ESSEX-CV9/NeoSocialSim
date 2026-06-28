@@ -10,7 +10,6 @@ import { TraceSink } from './trace/trace-sink.js';
 import { TuningService } from './tuning/tuning-service.js';
 import { loadPools } from './content-pool/pool-loader.js';
 import { startControlServer } from './control/control-server.js';
-import { SandboxRunner } from './sandbox/runner.js';
 import type { LoadedPools } from '@socialsim/shared';
 import type { System, Entity, TickContext, SimulatorConfig, DrivenAccount } from './ecs/types.js';
 import type { SimulatorHeartbeat } from '@socialsim/shared';
@@ -57,14 +56,11 @@ export class Simulator {
   private controlServer: http.Server | null = null;
   private poolWatchers: FSWatcher[] = [];
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
-  /** 状态机沙盒（干跑模式）：独立于跟随活动世界的真实主循环，由编辑器经控制通道驱动。 */
-  private sandbox: SandboxRunner;
 
   constructor(private config: SimulatorConfig) {
     this.api = new ApiClient({ baseUrl: config.apiBaseUrl });
     this.traceSink = new TraceSink(config.dataDir, config.traceSinkUrl);
     this.tuning = new TuningService(config.dataDir);
-    this.sandbox = new SandboxRunner(config.dataDir);
   }
 
   start(): void {
@@ -77,7 +73,6 @@ export class Simulator {
       getPools: () => this.loadedPools,
       exprVarDefault: () => this.tuning.get<number>('pools.exprVarDefault') ?? 0.5,
       optionalProb: () => this.tuning.get<number>('pools.optionalProb') ?? 0.5,
-      sandbox: () => this.sandbox,
     });
     this.scheduleNext();
   }
@@ -89,7 +84,6 @@ export class Simulator {
       this.timer = null;
     }
     this.unwatchPools();
-    this.sandbox.dispose();
     if (this.controlServer) {
       this.controlServer.close();
       this.controlServer = null;

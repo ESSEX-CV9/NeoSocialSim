@@ -40,7 +40,12 @@ async function adminFetch(
   try {
     const res = await fetch(`${SOCIAL_API}${socialPath}`, {
       method: init.method,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ADMIN_KEY}` },
+      // 仅在有 body 时带 Content-Type：无 body 的 DELETE 若带 application/json，社交站 fastify 会以
+      // FST_ERR_CTP_EMPTY_JSON_BODY 返 400（修前 npc-profiles DELETE 同样隐患）。
+      headers: {
+        Authorization: `Bearer ${ADMIN_KEY}`,
+        ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
     });
     reply.status(res.status);
@@ -85,7 +90,7 @@ async function registerEditorSwagger(app: FastifyInstance): Promise<void> {
         { name: 'trace', description: '决策轨迹：只读 sim-trace.db + SSE 推流' },
         { name: 'pools', description: '内容池：读写世界文件夹三层池文件 + 预览（代理模拟器活引擎）' },
         { name: 'npc', description: 'NPC 设计器：建号 + 读写 NPC 档案（代理社交站 admin，带 key）' },
-        { name: 'sandbox', description: '状态机沙盒（干跑）：代理模拟器控制通道，驱动内存内模拟与读快照' },
+        { name: 'lore', description: '设定文档：读写活动世界 lore/*.md（代理社交站 admin，带 key）' },
         { name: 'meta', description: '健康检查' },
       ],
     },
@@ -665,6 +670,43 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     (req, reply) => adminFetch('/api/admin/users', { method: 'POST', body: req.body ?? {} }, reply),
   );
 
+  // --- 设定文档 lore（代理社交站 admin；活动世界的 data/worlds/<id>/lore/*.md） ---
+  // 路径含中文 + 子文件夹斜杠：逐段编码、保留 '/'（整体编码会把分隔符转成 %2F 致错）。
+  const encLore = (p: string) => p.split('/').map(encodeURIComponent).join('/');
+
+  // 列设定文档（含摘要 / 大小 / outlinks）。
+  app.get(
+    '/api/lore',
+    { schema: { tags: ['lore'], summary: '列设定文档（代理 admin）', operationId: 'listLore' } },
+    (_req, reply) => adminFetch('/api/admin/lore', { method: 'GET' }, reply),
+  );
+
+  // 全文搜索（静态段，注册在通配 /api/lore/* 之前；find-my-way 静态优先于通配）。
+  app.get<{ Querystring: { q?: string } }>(
+    '/api/lore/search',
+    { schema: { tags: ['lore'], summary: '全文搜索设定文档（代理 admin）', operationId: 'searchLore' } },
+    (req, reply) =>
+      adminFetch(`/api/admin/lore/search?q=${encodeURIComponent(req.query.q ?? '')}`, { method: 'GET' }, reply),
+  );
+
+  // 读 / 写 / 删某设定文档（通配段支持子文件夹路径）。
+  app.get<{ Params: { '*': string } }>(
+    '/api/lore/*',
+    { schema: { tags: ['lore'], summary: '读设定文档（代理 admin）', operationId: 'readLore' } },
+    (req, reply) => adminFetch(`/api/admin/lore/${encLore(req.params['*'])}`, { method: 'GET' }, reply),
+  );
+  app.put<{ Params: { '*': string }; Body: unknown }>(
+    '/api/lore/*',
+    { schema: { tags: ['lore'], summary: '写设定文档（代理 admin）', operationId: 'writeLore' } },
+    (req, reply) =>
+      adminFetch(`/api/admin/lore/${encLore(req.params['*'])}`, { method: 'PUT', body: req.body ?? {} }, reply),
+  );
+  app.delete<{ Params: { '*': string } }>(
+    '/api/lore/*',
+    { schema: { tags: ['lore'], summary: '删设定文档（代理 admin）', operationId: 'deleteLore' } },
+    (req, reply) => adminFetch(`/api/admin/lore/${encLore(req.params['*'])}`, { method: 'DELETE' }, reply),
+  );
+
   // 预览：代理到模拟器本地控制接口，用其活引擎组装（模拟器未运行则 503，renderer 优雅提示）。
   app.post(
     '/api/content-pools/preview',
@@ -683,90 +725,6 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
         return { error: 'simulator not running' };
       }
     },
-  );
-
-  // --- 状态机沙盒（干跑）：代理模拟器控制通道。模拟器未运行则 503，renderer 优雅提示。 ---
-
-  /** 代理一个沙盒控制端点到模拟器；返回其响应（含最新快照）。模拟器不可达回 503。 */
-  async function proxySandbox(
-    method: 'GET' | 'POST',
-    subpath: string,
-    body: unknown,
-    reply: FastifyReply,
-  ): Promise<unknown> {
-    try {
-      const res = await fetch(`${SIM_CONTROL}/sandbox/${subpath}`, {
-        method,
-        ...(method === 'POST'
-          ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) }
-          : {}),
-      });
-      reply.status(res.status);
-      return await res.json();
-    } catch {
-      reply.status(503);
-      return { error: 'simulator not running' };
-    }
-  }
-
-  app.get(
-    '/api/sandbox/snapshot',
-    { schema: { tags: ['sandbox'], summary: '沙盒世界快照（代理模拟器）', operationId: 'getSandboxSnapshot' } },
-    (_req, reply) => proxySandbox('GET', 'snapshot', undefined, reply),
-  );
-
-  app.post<{ Body: { worldId?: string; mode?: string } }>(
-    '/api/sandbox/load-world',
-    { schema: { tags: ['sandbox'], summary: '加载世界到沙盒（代理）', operationId: 'sandboxLoadWorld' } },
-    (req, reply) => proxySandbox('POST', 'load-world', req.body, reply),
-  );
-
-  app.post(
-    '/api/sandbox/reset',
-    { schema: { tags: ['sandbox'], summary: '重置沙盒（代理）', operationId: 'sandboxReset' } },
-    (_req, reply) => proxySandbox('POST', 'reset', {}, reply),
-  );
-
-  app.post(
-    '/api/sandbox/run',
-    { schema: { tags: ['sandbox'], summary: '播放沙盒（代理）', operationId: 'sandboxRun' } },
-    (_req, reply) => proxySandbox('POST', 'run', {}, reply),
-  );
-
-  app.post(
-    '/api/sandbox/pause',
-    { schema: { tags: ['sandbox'], summary: '暂停沙盒（代理）', operationId: 'sandboxPause' } },
-    (_req, reply) => proxySandbox('POST', 'pause', {}, reply),
-  );
-
-  app.post<{ Body: { speed?: number } }>(
-    '/api/sandbox/set-speed',
-    { schema: { tags: ['sandbox'], summary: '设置沙盒播放速度（代理）', operationId: 'sandboxSetSpeed' } },
-    (req, reply) => proxySandbox('POST', 'set-speed', req.body, reply),
-  );
-
-  app.post<{ Body: { n?: number } }>(
-    '/api/sandbox/step',
-    { schema: { tags: ['sandbox'], summary: '单步/步进 N（代理）', operationId: 'sandboxStep' } },
-    (req, reply) => proxySandbox('POST', 'step', req.body, reply),
-  );
-
-  app.post(
-    '/api/sandbox/inject',
-    { schema: { tags: ['sandbox'], summary: '注入挑衅帖（代理）', operationId: 'sandboxInject' } },
-    (_req, reply) => proxySandbox('POST', 'inject', {}, reply),
-  );
-
-  app.post<{ Body: { on?: boolean } }>(
-    '/api/sandbox/set-llm',
-    { schema: { tags: ['sandbox'], summary: '切沙盒 LLM master 开关（代理）', operationId: 'sandboxSetLlm' } },
-    (req, reply) => proxySandbox('POST', 'set-llm', req.body, reply),
-  );
-
-  app.post(
-    '/api/sandbox/reload-llm',
-    { schema: { tags: ['sandbox'], summary: '重读 LLM 配置重建 provider（代理）', operationId: 'sandboxReloadLlm' } },
-    (_req, reply) => proxySandbox('POST', 'reload-llm', {}, reply),
   );
 
   // --- LLM 配置：代理社交站 admin llm-config（规范配置入口，与 server AgentRunner 同一份 data/llm-config.json）。 ---

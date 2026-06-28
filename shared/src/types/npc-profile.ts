@@ -74,7 +74,7 @@ export type Chronotype = 'early' | 'balanced' | 'night';
 /**
  * 发帖档位：决定一个号发顶层帖的频率量级（互动频率不受此限）。
  * kol 高频博主 / active 活跃 / regular 普通（1–2 帖/天）/ lurker 潜水（几天一帖、主点赞）。
- * 档位→发帖速率映射在 `tuning.sandbox.activity.posting.archetypes`；缺省按 `regular`。
+ * 档位→发帖速率映射为可调值（待行为引擎回填时落到 tuning）；缺省按 `regular`。
  */
 export type PostingArchetype = 'kol' | 'active' | 'regular' | 'lurker';
 

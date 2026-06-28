@@ -6,8 +6,6 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
-    "sandbox:smoke": "tsx src/sandbox/smoke.ts",
-    "sandbox:smoke:llm": "tsx src/sandbox/smoke-llm.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

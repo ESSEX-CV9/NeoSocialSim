@@ -8,5 +8,4 @@ export * from './types/trace.js';
 export * from './types/simulator.js';
 export * from './types/content-pool.js';
 export * from './types/npc-profile.js';
-export * from './types/sandbox.js';
 export * from './types/persona.js';

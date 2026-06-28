@@ -6,8 +6,6 @@ import {
   type PoolPreviewSample,
 } from '@socialsim/shared';
 import { assembleDetailed, seededRng } from '../content-pool/assembler.js';
-import type { SandboxStartMode } from '@socialsim/shared';
-import type { SandboxRunner } from '../sandbox/runner.js';
 import { logger } from '../logger.js';
 
 /**
@@ -22,8 +20,6 @@ export interface ControlDeps {
   getPools(): LoadedPools | null;
   exprVarDefault(): number;
   optionalProb(): number;
-  /** 状态机沙盒运行器（干跑模式），供编辑器沙盒面板驱动；未启用为 null。 */
-  sandbox(): SandboxRunner | null;
 }
 
 export function startControlServer(port: number, deps: ControlDeps): http.Server {
@@ -48,82 +44,6 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, deps:
     const body = (await readJson(req)) as PoolPreviewRequest;
     sendJson(res, 200, preview(body, deps));
     return;
-  }
-  if (url.startsWith('/sandbox/')) {
-    await handleSandbox(req, res, url, deps);
-    return;
-  }
-  sendJson(res, 404, { error: 'not found' });
-}
-
-/**
- * 沙盒控制端点：编辑器后端代理这些请求驱动干跑引擎。所有动作返回最新快照（少一趟往返）。
- * 未启用沙盒返回 503，编辑器侧据此提示。
- */
-async function handleSandbox(
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-  url: string,
-  deps: ControlDeps,
-): Promise<void> {
-  const runner = deps.sandbox();
-  if (!runner) {
-    sendJson(res, 503, { error: 'sandbox not available' });
-    return;
-  }
-  const path = url.split('?')[0] ?? url;
-
-  if (req.method === 'GET' && path === '/sandbox/snapshot') {
-    sendJson(res, 200, runner.snapshot());
-    return;
-  }
-  if (req.method === 'POST') {
-    const body = (await readJson(req).catch(() => ({}))) as Record<string, unknown>;
-    switch (path) {
-      case '/sandbox/load-world': {
-        const worldId = String(body.worldId ?? '');
-        const mode = (body.mode === 'seed' ? 'seed' : 'fresh') as SandboxStartMode;
-        if (!worldId) {
-          sendJson(res, 400, { error: 'worldId required' });
-          return;
-        }
-        runner.loadWorld(worldId, mode);
-        sendJson(res, 200, runner.snapshot());
-        return;
-      }
-      case '/sandbox/reset':
-        runner.reset();
-        sendJson(res, 200, runner.snapshot());
-        return;
-      case '/sandbox/run':
-        runner.run();
-        sendJson(res, 200, runner.snapshot());
-        return;
-      case '/sandbox/pause':
-        runner.pause();
-        sendJson(res, 200, runner.snapshot());
-        return;
-      case '/sandbox/set-speed':
-        runner.setSpeed(Number(body.speed ?? 4));
-        sendJson(res, 200, runner.snapshot());
-        return;
-      case '/sandbox/step':
-        runner.stepN(Number(body.n ?? 1));
-        sendJson(res, 200, runner.snapshot());
-        return;
-      case '/sandbox/inject':
-        runner.inject();
-        sendJson(res, 200, runner.snapshot());
-        return;
-      case '/sandbox/set-llm':
-        runner.setLlmEnabled(Boolean(body.on));
-        sendJson(res, 200, runner.snapshot());
-        return;
-      case '/sandbox/reload-llm':
-        runner.reloadLlm();
-        sendJson(res, 200, runner.snapshot());
-        return;
-    }
   }
   sendJson(res, 404, { error: 'not found' });
 }
