@@ -7,6 +7,8 @@ import {
   type PromptPreviewRequest,
   type PromptPreviewResponse,
   type PromptRunResponse,
+  type StatusPreviewRequest,
+  type StatusPreviewResponse,
 } from '@socialsim/shared';
 import { assembleDetailed, seededRng } from '../content-pool/assembler.js';
 import { logger } from '../logger.js';
@@ -27,6 +29,8 @@ export interface ControlDeps {
   previewPrompt?(req: PromptPreviewRequest): PromptPreviewResponse | { error: string };
   /** 真跑一次：就当前提示词让 RP 生成一条内容（不跑 CA，使产出对应所见提示词）。 */
   runPrompt?(req: PromptPreviewRequest): Promise<PromptRunResponse>;
+  /** 反向预览：贴一段“发生的事”，跑 Status agent 看参数怎么动。 */
+  previewStatus?(req: StatusPreviewRequest): Promise<StatusPreviewResponse>;
 }
 
 export function startControlServer(port: number, deps: ControlDeps): http.Server {
@@ -45,6 +49,13 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, deps:
   const url = req.url ?? '/';
   if (req.method === 'GET' && url.startsWith('/health')) {
     sendJson(res, 200, { ok: true, boundWorldId: deps.boundWorldId() });
+    return;
+  }
+  // Status 反向预览：须在 /preview-prompt 之前判（路径更长优先）。
+  if (req.method === 'POST' && url.startsWith('/preview-status')) {
+    const body = (await readJson(req)) as StatusPreviewRequest;
+    const r = deps.previewStatus ? await deps.previewStatus(body) : { error: '不支持' };
+    sendJson(res, 'error' in r ? 400 : 200, r);
     return;
   }
   // 提示词预览：须在 /preview（内容池）之前判，否则 startsWith('/preview') 会先吞掉 /preview-prompt*。

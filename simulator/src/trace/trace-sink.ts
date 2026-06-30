@@ -88,6 +88,19 @@ export class TraceSink {
     }
   }
 
+  /** 往 gm_agent_log 表写一条日志（Status 回写 / GM 决策 / Agent 执行等）。降级不中断写世界。 */
+  emitAgentLog(entry: { at: number; simTime: number; kind: string; taskLabel?: string; summary?: string; detail?: string }): void {
+    if (!this.db) return;
+    try {
+      this.db.prepare(`
+        INSERT INTO gm_agent_log (at, sim_time, kind, task_label, summary, detail)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(entry.at, entry.simTime, entry.kind, entry.taskLabel ?? null, entry.summary ?? null, entry.detail ?? null);
+    } catch (err) {
+      logger.error('Agent log emit failed:', err);
+    }
+  }
+
   emit(event: SimTraceEvent): void {
     if (!this.insertStmt) return;
     try {

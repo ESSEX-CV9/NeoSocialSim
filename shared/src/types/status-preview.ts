@@ -1,0 +1,65 @@
+/**
+ * Status 回写预览契约（编辑器后端 ↔ 模拟器本地控制接口，见 docs/m5-editor-design.md §5 反向视图）。
+ *
+ * 反向预览让作者检验「一件事对角色意味着什么」：输入一段"发生的事"，模拟器跑一次 Status agent，
+ * 返回它发了哪些参数操作、各参数 before→after。这是预览面板的另一半——正向看提示词、反向看参数变化。
+ *
+ * ParamOp / AppliedOp / RejectedOp 同时供模拟器实时回写路径与编辑器预览面板使用，故放 shared。
+ */
+
+// ─── 上行桥操作类型（Status agent 产出 → 上行桥翻成数值）───
+
+/** Status agent 对参数发出的一条粗粒度操作。两种形态：增量（在当前值上加减）或状态（直接拽到极端档）。 */
+export type ParamOp =
+  | { param: string; kind: 'delta'; level: string; direction: 'up' | 'down' }
+  | { param: string; kind: 'state'; anchor: string };
+
+/** 一条操作被成功应用后的明细。 */
+export interface AppliedOp {
+  param: string;
+  before: number;
+  after: number;
+  note: string;
+}
+
+/** 一条操作被拒绝的明细（参数不存在、不可调、档位不在闭集内等）。 */
+export interface RejectedOp {
+  param: string;
+  reason: string;
+}
+
+/** applyParamOps 的完整返回：逐条已应用 + 逐条被拒。 */
+export interface UpBridgeResult {
+  applied: AppliedOp[];
+  rejected: RejectedOp[];
+}
+
+// ─── Status 事件（积累待回写的互动）───
+
+/** 一条待回写的互动事件（积累在 entity 上，浏览时打包给 Status agent）。 */
+export interface StatusEvent {
+  kind: 'reply_received' | 'quote_received' | 'own_post_published';
+  simTime: number;
+  /** 事件的文本描述（含实际内容，供拼 eventDesc 给 Status agent）。 */
+  description: string;
+}
+
+// ─── 预览请求/响应 ───
+
+/**
+ * 反向预览请求（编辑器后端 → 模拟器本地控制接口）。
+ * 作者输入一段"发生的事"，模拟器跑 Status agent 判断参数怎么动。
+ */
+export interface StatusPreviewRequest {
+  /** 预览哪个角色。 */
+  handle: string;
+  /** 发生的事（自然语言描述，交给 Status agent 判断）。 */
+  event: string;
+  /** 可选：假想参数值覆盖（同正向预览的 overrides）。 */
+  overrides?: Record<string, number>;
+}
+
+/** 反向预览响应：Status agent 产出的操作 + 应用结果。 */
+export type StatusPreviewResponse =
+  | { ops: ParamOp[]; applied: AppliedOp[]; rejected: RejectedOp[] }
+  | { error: string };

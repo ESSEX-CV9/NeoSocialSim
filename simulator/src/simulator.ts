@@ -18,9 +18,12 @@ import type { LLMProvider } from './llm/types.js';
 import { PoolContentSource } from './content-source/pool-content-source.js';
 import { LlmContentSource } from './content-source/llm-content-source.js';
 import { ContentRouter } from './content-source/router.js';
+import { StatusWritebackQueue } from './systems/status-writeback-queue.js';
 import { buildPersonaPrompt, describePersonaDims } from './prompt/persona-prompt.js';
 import { runRpGeneration } from './agents/rp.js';
-import type { LoadedPools, PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse } from '@socialsim/shared';
+import type { LoadedPools, PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse, StatusPreviewRequest, StatusPreviewResponse } from '@socialsim/shared';
+import { runStatusManage } from './agents/status.js';
+import { applyParamOps } from './prompt/up-bridge.js';
 import type { System, Entity, TickContext, SimulatorConfig, DrivenAccount } from './ecs/types.js';
 import type { SimulatorHeartbeat } from '@socialsim/shared';
 import { logger } from './logger.js';
@@ -93,6 +96,7 @@ export class Simulator {
       optionalProb: () => this.tuning.get<number>('pools.optionalProb') ?? 0.5,
       previewPrompt: (req) => this.previewPrompt(req),
       runPrompt: (req) => this.runPrompt(req),
+      previewStatus: (req) => this.previewStatusHandler(req),
     });
     this.scheduleNext();
   }
@@ -250,10 +254,15 @@ export class Simulator {
           llm: new LlmContentSource(this.llmProvider, this.llmHighModel, this.llmScheduler, this.api, this.config.dataDir, this.config.adminToken),
         })
       : new ContentRouter({ pool });
+    // Status 回写异步队列：有 LLM 时创建，无则 null（pure_llm 账号的回写不触发）。
+    const statusQueue = this.llmProvider
+      ? new StatusWritebackQueue(this.llmProvider, this.llmHighModel, this.llmScheduler, this.tuning, this.traceSink)
+      : null;
+
     const systems: System[] = [
       // 状态机系统：每 tick 维护内态 + 跑 Activity FSM 驱动真站（取代旧三系统）。
       // 传内容池提供者（取最新）而非固定快照，支持热重载后立即生效。
-      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router),
+      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue),
     ];
 
     this.session = { worldId, registry, systems };
@@ -324,6 +333,21 @@ export class Simulator {
       return text ? { text } : { text: null, message: '大模型未产出内容' };
     } catch (err) {
       return { text: null, message: `大模型调用失败：${String(err)}` };
+    }
+  }
+
+  /** 控制接口：反向预览——贴一段“发生的事”，跑 Status agent 看参数怎么动。 */
+  private async previewStatusHandler(req: StatusPreviewRequest): Promise<StatusPreviewResponse> {
+    if (!this.session?.worldId) return { error: '模拟器未绑定世界' };
+    if (!this.llmProvider) return { error: '未配置大模型（data/llm-config.json）' };
+    const e = this.previewEntity(req.handle, req.overrides);
+    if (!e) return { error: `当前世界没有被驱动的账号 @${req.handle}` };
+    try {
+      const ops = await runStatusManage(this.llmProvider, this.llmHighModel, this.llmScheduler, this.tuning, e, req.event);
+      const result = applyParamOps(e, ops, this.tuning);
+      return { ops, applied: result.applied, rejected: result.rejected };
+    } catch (err) {
+      return { error: `Status agent 调用失败：${String(err)}` };
     }
   }
 

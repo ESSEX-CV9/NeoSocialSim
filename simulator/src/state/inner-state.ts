@@ -1,3 +1,5 @@
+import type { StatusEvent } from '@socialsim/shared';
+
 /**
  * NPC 运行时内态类型（数值五层的 Mood / Relationship / Memory / Attention / Activity）。
  * 忠实移植自 sim-lab `engine/types.ts`，差别仅在：用户 id 在 simulator 侧一律为 string（sim-lab 用 number），
@@ -102,7 +104,7 @@ export interface PostTopic {
 
 /**
  * 运行时标量与瞬态标记。lastPostAt/lastBeefEndAt/syntheticFollowers 持久化；
- * seen/agentBusy 为瞬态（浏览去重 / agent 占用），不持久、重建无害。
+ * seen/agentBusy/lastStatusWritebackAt/pendingStatusEvents 为瞬态（不持久、重建无害）。
  */
 export interface RuntimeFlags {
   /** 上次发顶层帖的 sim time（发帖冷却用）。 */
@@ -117,10 +119,14 @@ export interface RuntimeFlags {
   liked: Set<string>;
   /** agent 驱动号：有一个 agent 回合正在跑（瞬态）。 */
   agentBusy: boolean;
+  /** 上次 Status 回写完成的 sim time（频率控制用，瞬态）。 */
+  lastStatusWritebackAt: number;
+  /** 积累的待回写互动事件（瞬态，不持久化；浏览时打包给 Status agent）。 */
+  pendingStatusEvents: StatusEvent[];
 }
 
 export function emptyRuntimeFlags(): RuntimeFlags {
-  return { lastPostAt: 0, lastBeefEndAt: 0, syntheticFollowers: 0, seen: new Set(), liked: new Set(), agentBusy: false };
+  return { lastPostAt: 0, lastBeefEndAt: 0, syntheticFollowers: 0, seen: new Set(), liked: new Set(), agentBusy: false, lastStatusWritebackAt: 0, pendingStatusEvents: [] };
 }
 
 export function initActivity(simTime: number): Activity {

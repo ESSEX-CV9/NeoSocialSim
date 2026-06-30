@@ -131,14 +131,14 @@ export async function doReply(
   applyInteraction(entity, post.authorId, 'replied', ctx.simNow, tuning, sentiment);
   const author = ctx.entityMap.get(post.authorId);
   ctx.log(`💬 ${entity.profile.displayName} 回复 ${author?.profile.displayName ?? post.authorId}（${intent}）：「${rc.text}」`);
-  if (author) receiveReply(author, { id: r.id, rootId: r.rootId, sentiment }, entity, ctx, rng);
+  if (author) receiveReply(author, { id: r.id, rootId: r.rootId, sentiment, text: rc.text, source: rc.source }, entity, ctx, rng);
   return true;
 }
 
 /** 被回复者收到回复的后果：mood/关系/记忆 + 非戏剧态下进 InThread（敌意升级 Beefing 属 Phase 3）。 */
 function receiveReply(
   target: Entity,
-  reply: { id: string; rootId: string; sentiment: 'friendly' | 'hostile' | 'neutral' },
+  reply: { id: string; rootId: string; sentiment: 'friendly' | 'hostile' | 'neutral'; text: string; source?: 'pool' | 'llm' | 'inventory' },
   from: Entity,
   ctx: EngineCtx,
   rng: () => number,
@@ -147,6 +147,17 @@ function receiveReply(
   applyMoodEvent(target, `ownPostReplied_${sentiment}`, ctx.tuning);
   applyInteraction(target, from.profile.userId, 'replied', ctx.simNow, ctx.tuning, sentiment);
   addMemory(target, { type: 'reply_received', from: from.profile.userId, postId: reply.id, sentiment, at: ctx.simNow }, ctx.tuning);
+
+  // pure_llm 账号攒待回写事件（过滤模板来源的氛围回复，不值得 LLM 判断）。
+  if (target.profile.drivingMode === 'pure_llm' && reply.source !== 'pool') {
+    const sentimentLabel = sentiment === 'hostile' ? '语气：敌意' : sentiment === 'friendly' ? '语气：友善' : '语气：中性';
+    target.flags.pendingStatusEvents.push({
+      kind: 'reply_received',
+      simTime: ctx.simNow,
+      description: `@${from.profile.handle} 回复了你：「${reply.text}」（${sentimentLabel}）`,
+    });
+  }
+
   // 名人效应 / 撕逼升级属 Phase 3。
   if (!isOnline(target, ctx.simNow, ctx.tuning)) return;
   if (target.activity.state === 'Beefing' || target.activity.state === 'Tilted') return;
@@ -168,6 +179,9 @@ function receiveReply(
  * 赞高频默认、靠跨 tick 细水长流；回复中频、需话题、被关系拉动。浏览推进靠标 seen。
  */
 export async function browseAndReact(entity: Entity, ctx: EngineCtx, rng: () => number): Promise<ReactOutcome> {
+  // Status 回写触发：pure_llm 账号浏览时，检查积累的有意义互动是否满足条件。
+  maybeFlushStatusEvents(entity, ctx);
+
   const t = tg(ctx);
   const limit = req<number>(ctx.tuning, 'reaction.browseScanLimit');
   const ignore = req<number>(ctx.tuning, 'reaction.ignoreBelowRelevance');
@@ -243,4 +257,29 @@ export async function watchThread(entity: Entity, ctx: EngineCtx, rng: () => num
     }
   }
   return acted;
+}
+
+
+/** pure_llm 账号浏览时：检查积累的互动事件是否满足回写条件，满足则打包入队。 */
+function maybeFlushStatusEvents(entity: Entity, ctx: EngineCtx): void {
+  if (entity.profile.drivingMode !== 'pure_llm') return;
+  if (!ctx.statusQueue) return;
+  const pending = entity.flags.pendingStatusEvents;
+  if (pending.length === 0) return;
+
+  const minInterval = (ctx.tuning.get<number>('status.minIntervalSimMin') ?? 60) * 60_000; // 转 ms
+  const minEvents = ctx.tuning.get<number>('status.minPendingEvents') ?? 2;
+
+  // 频率控制：距上次回写不足最小间隔，跳过
+  if (ctx.simNow - entity.flags.lastStatusWritebackAt < minInterval) return;
+  // 攒批下限：事件不够，跳过
+  if (pending.length < minEvents) return;
+
+  // 打包事件描述
+  const lines = pending.map((ev, i) => `${i + 1}. ${ev.description}`);
+  const eventDesc = `你上线后看到了这些互动：\n${lines.join('\n')}`;
+
+  ctx.statusQueue.enqueue({ entity, eventDesc, simTime: ctx.simNow });
+  entity.flags.lastStatusWritebackAt = ctx.simNow;
+  entity.flags.pendingStatusEvents = [];
 }

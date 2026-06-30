@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview';
 import type { PersonaDim, PersonaDimBand } from '@socialsim/shared';
 import { useNpcProfiles, reloadNpcProfiles } from '../state/npc-bus.js';
-import { usePromptPreview, runPromptPreview, runPromptForReal } from '../state/prompt-preview-bus.js';
+import { usePromptPreview, runPromptPreview, runPromptForReal, useStatusPreview, runStatusPreview } from '../state/prompt-preview-bus.js';
 
 /**
  * 提示词预览面板（设计 docs/m5-editor-design.md §5）：选一个角色、用滑块把它的参数拨到一个假想状态，
@@ -166,6 +166,76 @@ export function PromptPreviewPanel(_props: IDockviewPanelProps) {
           )}
         </div>
       </div>
+
+      {/* 反向视图：贴一段“发生的事”，看 Status agent 怎么调参数 */}
+      <StatusReverseView handle={handle} overrides={ov} />
+    </div>
+  );
+}
+
+/** 反向视图组件：输入事件 → Status agent 判断 → 参数变化。 */
+function StatusReverseView({ handle, overrides }: { handle: string; overrides: Record<string, number> }) {
+  const [event, setEvent] = useState('');
+  const ss = useStatusPreview();
+
+  function analyze(): void {
+    if (!handle || !event.trim()) return;
+    void runStatusPreview({ handle, event: event.trim(), overrides });
+  }
+
+  return (
+    <div className="border-t border-(--border) pt-3 mt-1">
+      <h4 className="text-xs font-semibold text-(--dim) flex items-center gap-1.5 mb-2">
+        <i className="ri-arrow-go-back-line" /> 反向预览：一件事会怎么改参数
+      </h4>
+      <div className="flex gap-2 items-end">
+        <textarea
+          value={event}
+          onChange={(e) => setEvent(e.target.value)}
+          placeholder="输入“发生的事”，如：被一群人围着嘲讽“就会恰饭”，原帖还被大佬阴阳转发"
+          rows={2}
+          className="flex-1 bg-(--chip) border border-(--border) rounded px-2 py-1 text-xs text-(--text) outline-none focus:border-(--blue) resize-y"
+        />
+        <button
+          className="px-3 py-1.5 text-xs rounded-lg bg-(--blue) text-white hover:opacity-90 cursor-pointer disabled:opacity-50 shrink-0"
+          disabled={!handle || !event.trim() || ss.loading}
+          onClick={analyze}
+        >
+          {ss.loading ? '分析中…' : '分析'}
+        </button>
+      </div>
+
+      {ss.error && <p className="text-xs text-red-400 mt-2">{ss.error}</p>}
+
+      {ss.applied && ss.applied.length > 0 && (
+        <div className="mt-2 border border-(--border) rounded">
+          <div className="px-2 py-1 bg-(--chip) text-[11px] text-(--dim)">已应用的参数变化</div>
+          <div className="px-2 py-1.5 text-xs space-y-1">
+            {ss.applied.map((a, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <span className="text-(--text) font-medium">{a.param}</span>
+                <span className="text-(--dim)">{a.before.toFixed(1)} → {a.after.toFixed(1)}</span>
+                <span className="text-(--dim) text-[10px]">({a.note})</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {ss.rejected && ss.rejected.length > 0 && (
+        <div className="mt-2 border border-red-800/40 rounded">
+          <div className="px-2 py-1 bg-(--chip) text-[11px] text-red-400">被拒绝的操作</div>
+          <div className="px-2 py-1.5 text-xs space-y-1">
+            {ss.rejected.map((r, i) => (
+              <div key={i} className="text-red-400">{r.param}：{r.reason}</div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {ss.applied && ss.applied.length === 0 && !ss.error && (
+        <p className="text-xs text-(--dim) mt-2">Status agent 判断无需调整参数。</p>
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import type { Entity } from '../ecs/types.js';
 import type { TuningService } from '../tuning/tuning-service.js';
+import type { ParamOp, AppliedOp, RejectedOp, UpBridgeResult } from '@socialsim/shared';
 import { clampToRange } from '../state/param-engine.js';
 
 /**
@@ -14,24 +15,8 @@ import { clampToRange } from '../state/param-engine.js';
  * 越界/未知参数被拒、不改值。翻出的数值变化在参数引擎固定更新顺序的第③步应用（互动回写时机，非每 tick）。
  */
 
-export type ParamOp =
-  | { param: string; kind: 'delta'; level: string; direction: 'up' | 'down' }
-  | { param: string; kind: 'state'; anchor: string };
-
-export interface AppliedOp {
-  param: string;
-  before: number;
-  after: number;
-  note: string;
-}
-export interface RejectedOp {
-  param: string;
-  reason: string;
-}
-export interface UpBridgeResult {
-  applied: AppliedOp[];
-  rejected: RejectedOp[];
-}
+// 类型从 shared 导入，本文件 re-export 供 simulator 内部消费者不改 import 路径。
+export type { ParamOp, AppliedOp, RejectedOp, UpBridgeResult };
 
 /** 应用一批参数操作到实体的参数池。返回逐条已应用/被拒明细（供轨迹与预览）。 */
 export function applyParamOps(entity: Entity, ops: ParamOp[], tuning: TuningService): UpBridgeResult {

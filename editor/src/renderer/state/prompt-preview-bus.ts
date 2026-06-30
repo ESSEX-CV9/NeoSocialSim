@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse } from '@socialsim/shared';
+import type { PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse, StatusPreviewRequest, StatusPreviewResponse, AppliedOp, RejectedOp, ParamOp } from '@socialsim/shared';
 
 /**
  * 提示词预览总线（模块级 pub/sub 单例，同 preview-bus / npc-bus 范式）：把"拼提示词"与"真跑一次"的
@@ -73,5 +73,48 @@ export function usePromptPreview(): PromptPreviewState {
   return useSyncExternalStore(
     (l) => { listeners.add(l); return () => { listeners.delete(l); }; },
     () => state,
+  );
+}
+
+// ─── 反向预览（Status agent）───
+
+export interface StatusPreviewState {
+  ops: ParamOp[] | null;
+  applied: AppliedOp[] | null;
+  rejected: RejectedOp[] | null;
+  error: string | null;
+  loading: boolean;
+}
+
+let statusState: StatusPreviewState = { ops: null, applied: null, rejected: null, error: null, loading: false };
+const statusListeners = new Set<() => void>();
+
+function setStatus(patch: Partial<StatusPreviewState>): void {
+  statusState = { ...statusState, ...patch };
+  for (const l of statusListeners) l();
+}
+
+/** 反向预览：贴一段“发生的事”，跑 Status agent 看参数怎么动。 */
+export async function runStatusPreview(req: StatusPreviewRequest): Promise<void> {
+  setStatus({ loading: true, error: null });
+  try {
+    const res = await fetch(`${backend()}/api/preview-status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+    });
+    if (res.status === 503) { setStatus({ ops: null, applied: null, rejected: null, error: '模拟器未运行。', loading: false }); return; }
+    const data = (await res.json()) as StatusPreviewResponse;
+    if ('error' in data) { setStatus({ ops: null, applied: null, rejected: null, error: data.error, loading: false }); return; }
+    setStatus({ ops: data.ops, applied: data.applied, rejected: data.rejected, error: null, loading: false });
+  } catch (e) {
+    setStatus({ ops: null, applied: null, rejected: null, error: String(e), loading: false });
+  }
+}
+
+export function useStatusPreview(): StatusPreviewState {
+  return useSyncExternalStore(
+    (l) => { statusListeners.add(l); return () => { statusListeners.delete(l); }; },
+    () => statusState,
   );
 }

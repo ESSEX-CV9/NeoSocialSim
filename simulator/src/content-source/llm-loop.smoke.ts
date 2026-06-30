@@ -15,6 +15,8 @@ import { ContentRouter } from './router.js';
 import { runStatusManage } from '../agents/status.js';
 import { applyParamOps } from '../prompt/up-bridge.js';
 import { buildPersonaPrompt } from '../prompt/persona-prompt.js';
+import { StatusWritebackQueue } from '../systems/status-writeback-queue.js';
+import { TraceSink } from '../trace/trace-sink.js';
 
 /**
  * 闭环冒烟（纯本地，scripted FakeProvider，无需 key）：走通 CA 备料 → RP 生成 → Status 回写 → 上行桥落数值
@@ -128,6 +130,21 @@ async function run(): Promise<void> {
   // ---- 接通：provider-factory 由配置造 provider（不发网络）----
   const p = createProvider({ provider: 'claude', apiKey: 'x', highModel: 'm', lowModel: 'm', baseUrl: undefined, proxy: undefined });
   ok(typeof p.chat === 'function', 'provider-factory 由配置造出 provider（接通大模型层）');
+
+  // ---- StatusWritebackQueue 异步闭环：入队后异步处理、参数真的变了 ----
+  const trace = new TraceSink(dataDir);
+  trace.setWorld(WORLD);
+  // 重置参数到已知值
+  e.mood.confidence = 80;
+  e.mood.valence = 60;
+  const queue = new StatusWritebackQueue(provider, 'fake-model', scheduler, tuning, trace);
+  queue.enqueue({ entity: e, eventDesc: '你被一群人围着嘲讽“就会恰饭”', simTime: 1_700_000_000_000 });
+  // 等异步处理完成
+  await new Promise((r) => setTimeout(r, 200));
+  ok(e.mood.confidence! < 80, `队列异步回写后 confidence 变了（${e.mood.confidence}）`);
+  ok(e.mood.valence! < 60, `队列异步回写后 valence 变了（${e.mood.valence}）`);
+  ok(queue.pending === 0, `队列处理完毕（pending=${queue.pending}）`);
+  trace.close();
 }
 
 run()

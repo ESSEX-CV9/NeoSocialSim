@@ -8,6 +8,7 @@ import type { WorldView } from './world-view.js';
 import type { WorldRuntime } from './world-runtime.js';
 import type { FactionRivals } from './faction-rivals.js';
 import type { ContentSource } from '../../content-source/types.js';
+import type { StatusWritebackQueue } from '../status-writeback-queue.js';
 
 /**
  * 状态机一 tick 的运行上下文：把行为系统需要的依赖打成一包，避免每个函数十几个形参。
@@ -26,6 +27,8 @@ export interface EngineCtx {
   /** userId(string) → 被驱动实体；用于把回复后果作用到被回复的驱动 NPC（receiveReply）。 */
   entityMap: Map<string, Entity>;
   rivals: FactionRivals;
+  /** 异步回写队列：pure_llm 账号的互动事件入队，不阻塞 tick。无 LLM 时为 null。 */
+  statusQueue: StatusWritebackQueue | null;
   simNow: number;
   tickNumber: number;
   log: (m: string) => void;
