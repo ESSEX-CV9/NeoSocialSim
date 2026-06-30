@@ -15,15 +15,19 @@ export interface ContentImpls {
 }
 
 export class ContentRouter implements ContentSource {
-  constructor(private impls: ContentImpls) {}
+  /**
+   * @param liveLlm 是否在实时循环里把纯大模型账号路由到 llm 实现。本轮地基**默认 false**——
+   *   llm 实现已建好、已被冒烟验证，但实时循环一律走 pool（主角不真发帖）。把它置 true 即「让主角真发帖」开关。
+   */
+  constructor(private impls: ContentImpls, private liveLlm = false) {}
 
   render(req: ContentRequest, ctx: EngineCtx, rng: () => number): Promise<RenderedContent | null> {
     return this.pick(req).render(req, ctx, rng);
   }
 
   private pick(req: ContentRequest): ContentSource {
-    if (req.entity.profile.drivingMode === 'pure_llm' && this.impls.llm) return this.impls.llm;
-    // half_llm 的内容走 LLM 留后（库存/实时择一），本轮一律 pool。
+    if (this.liveLlm && req.entity.profile.drivingMode === 'pure_llm' && this.impls.llm) return this.impls.llm;
+    // half_llm 的内容走 LLM 留后（库存/实时择一）；liveLlm=false 时纯大模型账号也回落 pool。
     return this.impls.pool;
   }
 }

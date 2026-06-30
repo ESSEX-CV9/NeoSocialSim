@@ -1,0 +1,134 @@
+import path from 'node:path';
+import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import type { NpcProfile } from '@socialsim/shared';
+import { loadConfig } from '../config.js';
+import { TuningService } from '../tuning/tuning-service.js';
+import { EntityRegistry } from '../ecs/entity-registry.js';
+import { LLMScheduler } from '../llm/scheduler.js';
+import { createProvider } from '../llm/provider-factory.js';
+import type { ApiClient } from '../api-client.js';
+import type { EngineCtx } from '../systems/sm/engine-ctx.js';
+import type { ContentRequest, ContentSource, RenderedContent } from './types.js';
+import type { LLMProvider, LLMResponse } from '../llm/types.js';
+import { LlmContentSource } from './llm-content-source.js';
+import { ContentRouter } from './router.js';
+import { runStatusManage } from '../agents/status.js';
+import { applyParamOps } from '../prompt/up-bridge.js';
+import { buildPersonaPrompt } from '../prompt/persona-prompt.js';
+
+/**
+ * 闭环冒烟（纯本地，scripted FakeProvider，无需 key）：走通 CA 备料 → RP 生成 → Status 回写 → 上行桥落数值
+ * → 下行桥提示词随之不同。外加：内容路由按 drivingMode/liveLlm 选实现；provider-factory 由配置造 provider。
+ * 跑：npm run smoke:llm-loop -w @socialsim/simulator
+ */
+
+let passed = 0, failed = 0;
+function ok(cond: boolean, msg: string): void {
+  if (cond) { passed++; console.log(`  PASS ${msg}`); }
+  else { failed++; console.error(`  FAIL ${msg}`); }
+}
+const usage = { inputTokens: 1, outputTokens: 1 };
+
+/** 脚本化假大模型：按调用形态返回 CA(工具→文本) / RP(文本) / Status(emit_param_ops 工具调用)。 */
+class FakeProvider implements LLMProvider {
+  caCalls = 0;
+  rpCalls = 0;
+  statusCalls = 0;
+  chat(params: Parameters<LLMProvider['chat']>[0]): Promise<LLMResponse> {
+    if (params.tools?.some((t) => t.name === 'emit_param_ops')) {
+      this.statusCalls++;
+      return Promise.resolve({
+        content: [{ type: 'tool_use', id: 's1', name: 'emit_param_ops', input: { ops: [
+          { param: 'valence', kind: 'delta', level: '大', direction: 'down' },
+          { param: 'confidence', kind: 'state', anchor: '扫地' },
+        ] } }],
+        stopReason: 'tool_use', usage,
+      });
+    }
+    if (params.system.includes('备料')) {
+      this.caCalls++;
+      if (this.caCalls === 1) {
+        return Promise.resolve({ content: [{ type: 'tool_use', id: 'c1', name: 'browse_timeline', input: { limit: 5 } }], stopReason: 'tool_use', usage });
+      }
+      return Promise.resolve({ content: [{ type: 'text', text: '（备料）大家在聊新版本，氛围一般，没什么撕的。' }], stopReason: 'end_turn', usage });
+    }
+    this.rpCalls++;
+    return Promise.resolve({ content: [{ type: 'text', text: '【RP生成】今天这套图我太满意了，宝子们冲。' }], stopReason: 'end_turn', usage });
+  }
+}
+
+/** 最小假社交站：CA 的 browse_timeline 用得到 getTimeline。 */
+const fakeApi = { getTimeline: () => Promise.resolve({ items: [], nextCursor: null }) } as unknown as ApiClient;
+
+const cfg = loadConfig();
+const dataDir = cfg.dataDir;
+const WORLD = 'llm-loop-smoke';
+const HANDLE = 'aeri_x';
+const worldDir = path.join(dataDir, 'worlds', WORLD);
+const npcDir = path.join(worldDir, 'npcs', HANDLE);
+rmSync(worldDir, { recursive: true, force: true });
+mkdirSync(npcDir, { recursive: true });
+
+async function run(): Promise<void> {
+  writeFileSync(path.join(npcDir, 'character.yaml'), '人格特质:\n  - 顶流 coser，自信、毒舌、营业在线\n说话方式: |\n  自称我，发图谢摄影 {{摄影师}}。\n', 'utf-8');
+  writeFileSync(path.join(npcDir, 'macros.json'), JSON.stringify({ 摄影师: '@KIRA' }), 'utf-8');
+  writeFileSync(path.join(npcDir, 'fewshot.yaml'), '- genre: 日常\n  examples:\n    - 凌晨四点修图，外卖凉了。\n', 'utf-8');
+
+  const tuning = new TuningService(dataDir);
+  tuning.load(WORLD);
+  const scheduler = new LLMScheduler();
+  const provider = new FakeProvider();
+
+  const profile: NpcProfile = {
+    userId: 6001, handle: HANDLE, drivingMode: 'pure_llm', degradePolicy: 'silent',
+    alignment: { lawfulness: -40, morality: -10 }, interests: ['cos'], factions: ['coser'],
+    chronotype: 'night', postingArchetype: 'kol',
+  };
+  const reg = new EntityRegistry();
+  const e = reg.register({ userId: '6001', displayName: 'Aeri', profile }, tuning);
+  e.auth = { token: 'tok:6001', expiresAt: Date.now() + 3600_000 };
+  e.mood.confidence = 80;
+  e.mood.valence = 60;
+
+  const ctx = { tuning, log: () => {} } as unknown as EngineCtx;
+
+  // ---- 产出半圈：CA → RP ----
+  const llm = new LlmContentSource(provider, 'fake-model', scheduler, fakeApi, dataDir, 'admintok');
+  const rc = await llm.render({ entity: e, shape: 'standalone' }, ctx, () => 0.5);
+  ok(rc?.source === 'llm' && rc.text === '【RP生成】今天这套图我太满意了，宝子们冲。', `RP 经 CA→RP 产出文本（source=llm）`);
+  ok(provider.caCalls >= 2, `CA 跑了 agentic 循环（工具→文本，caCalls=${provider.caCalls}）`);
+  ok(provider.rpCalls === 1, `RP 生成调用一次（rpCalls=${provider.rpCalls}）`);
+
+  // ---- 路由：liveLlm 决定纯大模型账号走 llm 还是 pool ----
+  const poolStub: ContentSource = { render: () => Promise.resolve({ text: 'POOL', source: 'pool' } as RenderedContent) };
+  const req: ContentRequest = { entity: e, shape: 'standalone' };
+  const onRouter = new ContentRouter({ pool: poolStub, llm }, true);
+  const offRouter = new ContentRouter({ pool: poolStub, llm }, false);
+  ok((await onRouter.render(req, ctx, () => 0.5))?.source === 'llm', 'liveLlm=true：纯大模型账号路由到 llm');
+  ok((await offRouter.render(req, ctx, () => 0.5))?.text === 'POOL', 'liveLlm=false：纯大模型账号回落 pool（本轮地基默认，主角不真发帖）');
+
+  // ---- 回写半圈：Status → 上行桥 → 数值 → 下行桥提示词随之不同 ----
+  const promptBefore = buildPersonaPrompt(dataDir, WORLD, e, '发一条顶层帖').system;
+  const ops = await runStatusManage(provider, 'fake-model', scheduler, tuning, e, '被一群人围着嘲讽"就会恰饭"，原帖还被大佬阴阳转发');
+  ok(ops.length === 2, `Status agent 经 tool 产出 ${ops.length} 条参数操作`);
+  const beforeConf = e.mood.confidence!;
+  const res = applyParamOps(e, ops, tuning);
+  ok(res.applied.length === 2, '上行桥落了 2 条操作');
+  ok(e.mood.confidence! < beforeConf && Math.abs(e.mood.confidence! - 5) < 0.01, `confidence 被"扫地"档拽到底 ${beforeConf}→${e.mood.confidence}`);
+  ok(e.mood.valence! < 60, `valence 被大幅下降 60→${e.mood.valence}`);
+  const promptAfter = buildPersonaPrompt(dataDir, WORLD, e, '发一条顶层帖').system;
+  ok(promptBefore.includes('状态足') && promptAfter.includes('有点虚'), '下行桥提示词随回写改变（自信档 状态足→有点虚）');
+  ok(promptBefore !== promptAfter, '闭环合上：回写改了数值、下一圈提示词不同');
+
+  // ---- 接通：provider-factory 由配置造 provider（不发网络）----
+  const p = createProvider({ provider: 'claude', apiKey: 'x', highModel: 'm', lowModel: 'm', baseUrl: undefined, proxy: undefined });
+  ok(typeof p.chat === 'function', 'provider-factory 由配置造出 provider（接通大模型层）');
+}
+
+run()
+  .catch((err) => { console.error(err); failed++; })
+  .finally(() => {
+    rmSync(worldDir, { recursive: true, force: true });
+    console.log(`\n${failed === 0 ? 'OK' : 'FAILED'} — ${passed} passed, ${failed} failed`);
+    process.exit(failed === 0 ? 0 : 1);
+  });

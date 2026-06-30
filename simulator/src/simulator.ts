@@ -11,6 +11,13 @@ import { NpcStateStore } from './state/npc-state-store.js';
 import { TuningService } from './tuning/tuning-service.js';
 import { loadPools } from './content-pool/pool-loader.js';
 import { startControlServer } from './control/control-server.js';
+import { loadLLMConfig } from './llm/config.js';
+import { createProvider } from './llm/provider-factory.js';
+import { LLMScheduler } from './llm/scheduler.js';
+import type { LLMProvider } from './llm/types.js';
+import { PoolContentSource } from './content-source/pool-content-source.js';
+import { LlmContentSource } from './content-source/llm-content-source.js';
+import { ContentRouter } from './content-source/router.js';
 import type { LoadedPools } from '@socialsim/shared';
 import type { System, Entity, TickContext, SimulatorConfig, DrivenAccount } from './ecs/types.js';
 import type { SimulatorHeartbeat } from '@socialsim/shared';
@@ -52,12 +59,24 @@ export class Simulator {
   private controlServer: http.Server | null = null;
   private poolWatchers: FSWatcher[] = [];
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 大模型接入层：从 data/llm-config.json 造一次 provider（无配置/无 key 为 null），全局共享一个限流调度器。 */
+  private llmProvider: LLMProvider | null = null;
+  private llmHighModel = '';
+  private readonly llmScheduler = new LLMScheduler();
 
   constructor(private config: SimulatorConfig) {
     this.api = new ApiClient({ baseUrl: config.apiBaseUrl });
     this.traceSink = new TraceSink(config.dataDir, config.traceSinkUrl);
     this.tuning = new TuningService(config.dataDir);
     this.npcState = new NpcStateStore(config.dataDir, this.tuning);
+    const llm = loadLLMConfig();
+    if (llm) {
+      this.llmProvider = createProvider(llm);
+      this.llmHighModel = llm.highModel;
+      logger.info(`LLM 接入层就绪：provider=${llm.provider} model=${llm.highModel}（实时驱动主角默认关闭，见 ContentRouter liveLlm）`);
+    } else {
+      logger.info('LLM 接入层：未配置 data/llm-config.json 或无 key，纯大模型账号本轮回落模板/不发帖');
+    }
   }
 
   start(): void {
@@ -218,10 +237,19 @@ export class Simulator {
     const runtime = new WorldRuntime();
     // 派系对立表：世界级注册表 data/worlds/<id>/rivals.json，缺省用默认。
     const rivals = this.loadRivals(worldId);
+    // 内容来源：措辞实现按驱动模式路由。模板实现常驻；大模型实现（CA→RP）在 provider 就绪时挂上、
+    // 但 liveLlm=false——本轮地基不让纯大模型账号在实时循环真发帖（把 liveLlm 置 true 即开关）。
+    const pool = new PoolContentSource();
+    const router = this.llmProvider
+      ? new ContentRouter({
+          pool,
+          llm: new LlmContentSource(this.llmProvider, this.llmHighModel, this.llmScheduler, this.api, this.config.dataDir, this.config.adminToken),
+        }, false)
+      : new ContentRouter({ pool }, false);
     const systems: System[] = [
       // 状态机系统：每 tick 维护内态 + 跑 Activity FSM 驱动真站（取代旧三系统）。
       // 传内容池提供者（取最新）而非固定快照，支持热重载后立即生效。
-      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals),
+      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router),
     ];
 
     this.session = { worldId, registry, systems };

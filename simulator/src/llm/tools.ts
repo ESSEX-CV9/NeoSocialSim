@@ -90,3 +90,21 @@ export function createToolExecutor(api: ApiClient): ToolExecutor {
 
   return { definitions: defs, execute };
 }
+
+/** CA 备料只读工具集名单（绝不含发帖/点赞/转发/关注等写动作）。 */
+const READ_ONLY_TOOLS = new Set([
+  'browse_timeline', 'get_trending_topics', 'read_npc_profile', 'read_lore', 'list_lore',
+  'search_posts', 'get_user_posts', 'search_media',
+]);
+
+/**
+ * 只读工具执行器（供 CA 备料 agent）：复用上面的执行实现，但只暴露读类工具定义——
+ * CA 只找资料、不动世界（生成与发布解耦，写动作由发布端/RP 之外的流程负责）。
+ */
+export function createReadToolExecutor(api: ApiClient): ToolExecutor {
+  const full = createToolExecutor(api);
+  return {
+    definitions: full.definitions.filter((d) => READ_ONLY_TOOLS.has(d.name)),
+    execute: full.execute,
+  };
+}

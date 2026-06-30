@@ -9,6 +9,7 @@
     "smoke:state": "tsx src/state/npc-state.smoke.ts",
     "smoke:params": "tsx src/state/param-engine.smoke.ts",
     "smoke:bridge": "tsx src/prompt/bridge.smoke.ts",
+    "smoke:llm-loop": "tsx src/content-source/llm-loop.smoke.ts",
     "smoke:engine": "tsx src/systems/sm/engine.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
