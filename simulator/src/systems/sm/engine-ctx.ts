@@ -7,6 +7,7 @@ import type { Entity } from '../../ecs/types.js';
 import type { WorldView } from './world-view.js';
 import type { WorldRuntime } from './world-runtime.js';
 import type { FactionRivals } from './faction-rivals.js';
+import type { ContentSource } from '../../content-source/types.js';
 
 /**
  * 状态机一 tick 的运行上下文：把行为系统需要的依赖打成一包，避免每个函数十几个形参。
@@ -18,6 +19,8 @@ export interface EngineCtx {
   trace: TraceSink;
   store: NpcStateStore;
   pools: () => LoadedPools;
+  /** 措辞接口：状态机产出动作请求 → 内容来源产文字（模板/库存/大模型，按 drivingMode 路由）。 */
+  contentSource: ContentSource;
   view: WorldView;
   runtime: WorldRuntime;
   /** userId(string) → 被驱动实体；用于把回复后果作用到被回复的驱动 NPC（receiveReply）。 */

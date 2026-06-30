@@ -20,6 +20,9 @@ import { WorldView } from './sm/world-view.js';
 import { WorldRuntime } from './sm/world-runtime.js';
 import type { FactionRivals } from './sm/faction-rivals.js';
 import type { EngineCtx } from './sm/engine-ctx.js';
+import type { ContentSource } from '../content-source/types.js';
+import { PoolContentSource } from '../content-source/pool-content-source.js';
+import { ContentRouter } from '../content-source/router.js';
 
 /**
  * 状态机系统：忠实移植 sim-lab `engine.ts` 的 tick——每 tick 维护内态（衰减）+ 跑 Activity FSM，
@@ -32,6 +35,7 @@ export class StateMachineSystem implements System {
   readonly name = 'StateMachineSystem';
   private lastSimTime = 0;
   private view: WorldView;
+  private contentSource: ContentSource;
 
   constructor(
     private api: ApiClient,
@@ -42,8 +46,11 @@ export class StateMachineSystem implements System {
     private entityMap: Map<string, Entity>,
     private runtime: WorldRuntime,
     private rivals: FactionRivals,
+    contentSource?: ContentSource,
   ) {
     this.view = new WorldView(api, store);
+    // 本轮只挂模板实现；大模型实现在「接通大模型」一步经此注入（让主角真发帖的开关）。
+    this.contentSource = contentSource ?? new ContentRouter({ pool: new PoolContentSource() });
   }
 
   async update(entities: Entity[], tick: TickContext): Promise<void> {
@@ -62,6 +69,7 @@ export class StateMachineSystem implements System {
       trace: this.trace,
       store: this.store,
       pools: this.getPools,
+      contentSource: this.contentSource,
       view: this.view,
       runtime: this.runtime,
       entityMap: this.entityMap,

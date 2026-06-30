@@ -3,7 +3,7 @@ import type { ReplyIntent } from '../../state/inner-state.js';
 import type { EngineCtx } from './engine-ctx.js';
 import type { WorldPost } from './world-view.js';
 import { clamp, req } from './util.js';
-import { assembleFrom, bindPoolToTopic, modeForIntent, rivalTopicFor, selectPool } from './content.js';
+import { rivalTopicFor } from './content.js';
 import { decideReplyIntent, relevance, sentimentOfIntent } from './intent.js';
 import { addMemory, repliedToRecently } from './memory.js';
 import { applyInteraction, relationshipPull } from './relationship.js';
@@ -90,6 +90,7 @@ export async function doReply(
 ): Promise<boolean> {
   const pools = ctx.pools();
   const tuning = ctx.tuning;
+  // —— 立场层（确定性）：决定回复意图与话题，产出结构化动作请求 ——
   let intent = forcedIntent ?? decideReplyIntent(entity, post, rng, tuning, ctx.rivals);
   // 敌意回复骂"对手阵营的产品"（不继承本帖话题）；非敌意继承父帖话题接话。
   let topic = post.topic;
@@ -99,29 +100,27 @@ export async function doReply(
     if (rt) topic = rt;
     else intent = 'earnest'; // 找不到对家角度（队友/无对立）→ 不强行骂队友
   }
-  const mode = modeForIntent(intent, tuning);
-  const pool = selectPool(entity, 'reply', mode, rng, pools, tuning);
-  if (!pool) return false;
   const sentiment = sentimentOfIntent(intent);
-  const content = assembleFrom(entity, bindPoolToTopic(pool, topic), rng, pools, tuning);
-  if (!content) return false;
-  const replyScene = topic?.scene ?? post.scene ?? content.scene;
+
+  // —— 措辞层：交内容来源产文字（模板/库存/大模型，按 drivingMode 路由）——
+  const rc = await ctx.contentSource.render({ entity, shape: 'reply', intent, topic: topic ?? null, parentPost: post }, ctx, rng);
+  if (!rc) return false;
 
   const r = await commitPost(
     entity,
     {
-      text: content.text,
+      text: rc.text,
       shape: 'reply',
       replyToId: post.id,
       rootId: post.rootId,
       sentiment,
-      ...(replyScene !== undefined ? { scene: replyScene } : {}),
-      ...(content.mode !== undefined ? { mode: content.mode } : {}),
-      ...(topic ? { topic } : {}),
+      ...(rc.scene !== undefined ? { scene: rc.scene } : {}),
+      ...(rc.mode !== undefined ? { mode: rc.mode } : {}),
+      ...(rc.topic ? { topic: rc.topic } : {}),
       intent,
-      poolId: content.poolId,
-      grammar: content.grammar,
-      source: 'pool',
+      ...(rc.poolId !== undefined ? { poolId: rc.poolId } : {}),
+      ...(rc.grammar !== undefined ? { grammar: rc.grammar } : {}),
+      source: rc.source,
     },
     ctx,
   );
@@ -131,7 +130,7 @@ export async function doReply(
   addMemory(entity, { type: 'replied_to', to: post.authorId, postId: r.id, at: ctx.simNow }, tuning);
   applyInteraction(entity, post.authorId, 'replied', ctx.simNow, tuning, sentiment);
   const author = ctx.entityMap.get(post.authorId);
-  ctx.log(`💬 ${entity.profile.displayName} 回复 ${author?.profile.displayName ?? post.authorId}（${intent}）：「${content.text}」`);
+  ctx.log(`💬 ${entity.profile.displayName} 回复 ${author?.profile.displayName ?? post.authorId}（${intent}）：「${rc.text}」`);
   if (author) receiveReply(author, { id: r.id, rootId: r.rootId, sentiment }, entity, ctx, rng);
   return true;
 }

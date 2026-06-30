@@ -21,7 +21,7 @@ export interface CommitSpec {
   intent?: ReplyIntent;
   poolId?: string;
   grammar?: string;
-  source?: 'pool' | 'llm';
+  source?: 'pool' | 'llm' | 'inventory';
 }
 
 export async function commitPost(entity: Entity, spec: CommitSpec, ctx: EngineCtx): Promise<{ id: string; rootId: string } | null> {

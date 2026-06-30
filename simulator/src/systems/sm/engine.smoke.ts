@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { rmSync, readFileSync } from 'node:fs';
+import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import type { NpcProfile } from '@socialsim/shared';
 import { loadConfig } from '../../config.js';
@@ -17,11 +17,14 @@ import { StateMachineSystem } from '../state-machine-system.js';
 import { composeTopPost } from './posting.js';
 import { browseAndReact } from './reply.js';
 import type { EngineCtx } from './engine-ctx.js';
+import { PoolContentSource } from '../../content-source/pool-content-source.js';
+import { ContentRouter } from '../../content-source/router.js';
 
 /**
- * Phase 2 引擎冒烟（离线，不连社交站）：用 tech-sim 的真实池/档案/对立表 + Mock ApiClient，
- * 验证 FSM→组装→发帖→sim_post_meta 落注解、浏览→回复挂父帖、状态机编排不抛。
- * 内态/注解写隔离的 phase2-smoke 库（不碰 tech-sim）。跑：npm run smoke:engine -w @socialsim/simulator
+ * Phase 2 引擎冒烟（离线，不连社交站）：自带最小 fixture（不依赖任何预置世界）+ Mock ApiClient，
+ * 验证 FSM→内容来源(模板)→发帖→sim_post_meta 落注解、浏览→回复挂父帖、状态机编排不抛。
+ * 全部 fixture（npc-profiles + scene-pools，复用全局 grammars/components）现写现清，跑：
+ *   npm run smoke:engine -w @socialsim/simulator
  */
 
 let passed = 0, failed = 0;
@@ -65,17 +68,37 @@ class FakeApi {
 
 const cfg = loadConfig();
 const dataDir = cfg.dataDir;
-const REF = 'tech-sim';
 const SMOKE = 'phase2-smoke';
 const smokeDir = path.join(dataDir, 'worlds', SMOKE);
 rmSync(smokeDir, { recursive: true, force: true });
 
+// —— 写自带 fixture：2 个同阵营（原神）pure_sim NPC + 场景池（复用全局 grammars/components）——
+mkdirSync(path.join(smokeDir, 'scene-pools'), { recursive: true });
+const profiles: NpcProfile[] = [
+  { userId: 8001, handle: 'genshin_a', drivingMode: 'pure_sim', degradePolicy: 'degrade', alignment: { lawfulness: -40, morality: -20 }, interests: ['原神'], factions: ['原神'], chronotype: 'balanced', postingArchetype: 'kol' },
+  { userId: 8002, handle: 'genshin_b', drivingMode: 'pure_sim', degradePolicy: 'degrade', alignment: { lawfulness: 30, morality: 40 }, interests: ['原神'], factions: ['原神'], chronotype: 'balanced', postingArchetype: 'active' },
+];
+writeFileSync(path.join(smokeDir, 'npc-profiles.json'), JSON.stringify({ profiles }), 'utf-8');
+writeFileSync(path.join(smokeDir, 'scene-pools', 'fixture.json'), JSON.stringify({
+  '原神讨论-短': {
+    dimensions: { 形态: 'standalone', 作品: '原神' }, allowedModes: ['pure_sim'],
+    grammars: [{ ref: '讨论顶层式', weight: 1 }],
+    fragments: { 主体: ['雷神', '芙宁娜', '新角色'], 卖点: ['演出', '建模', '手感'], 黑点: ['卡池', '数值'] },
+  },
+  '通用回复-正常讨论': {
+    dimensions: { 形态: 'reply', 模式: '正常讨论' }, allowedModes: ['pure_sim'],
+    grammars: [{ ref: '正常讨论-短', weight: 1 }], fragments: { 作品主体: ['这个', '它', '这版本'] },
+  },
+  '通用回复-吹捧': {
+    dimensions: { 形态: 'reply', 模式: '吹捧' }, allowedModes: ['pure_sim'],
+    grammars: [{ ref: '吹捧-短', weight: 1 }], fragments: { 作品主体: ['这个', '它'] },
+  },
+}), 'utf-8');
+
 const tuning = new TuningService(dataDir);
-tuning.load(REF);
-const pools = loadPools(dataDir, REF);
-let rivals: FactionRivals = DEFAULT_FACTION_RIVALS;
-try { rivals = JSON.parse(readFileSync(path.join(dataDir, 'worlds', REF, 'rivals.json'), 'utf-8')) as FactionRivals; } catch { /* default */ }
-const profiles = (JSON.parse(readFileSync(path.join(dataDir, 'worlds', REF, 'npc-profiles.json'), 'utf-8')) as { profiles: NpcProfile[] }).profiles;
+tuning.load(SMOKE);
+const pools = loadPools(dataDir, SMOKE);
+const rivals: FactionRivals = DEFAULT_FACTION_RIVALS; // 同阵营场景无需对立表
 
 const trace = new TraceSink(dataDir);
 trace.setWorld(SMOKE);
@@ -96,13 +119,14 @@ store.loadInto(entities, SIM0, 1);
 const api = new FakeApi();
 const runtime = new WorldRuntime();
 const view = new WorldView(api as unknown as ApiClient, store);
+const contentSource = new ContentRouter({ pool: new PoolContentSource() });
 const ctxAt = (simNow: number, tick: number): EngineCtx => ({
-  api: api as unknown as ApiClient, tuning, trace, store, pools: () => pools, view, runtime, entityMap, rivals,
+  api: api as unknown as ApiClient, tuning, trace, store, pools: () => pools, contentSource, view, runtime, entityMap, rivals,
   simNow, tickNumber: tick, log: () => {},
 });
 
 async function run(): Promise<void> {
-  // 1) 直接驱动发帖：每个 pure_sim/half_llm 号组装并发一条顶层帖（pure_llm 顶层池不准用、会跳过）。
+  // 1) 直接驱动发帖：每个 pure_sim 号经内容来源(模板)组装并发一条顶层帖。
   api.now = SIM0;
   await view.refresh(25);
   let composed = 0;
@@ -110,11 +134,10 @@ async function run(): Promise<void> {
     const r = runtime.rngFor(e.profile.handle, 1);
     if (await composeTopPost(e, ctxAt(SIM0, 1), r)) composed++;
   }
-  ok(composed >= 1, `发帖：${composed} 个号发出顶层帖`);
+  ok(composed >= 1, `发帖：${composed} 个号经内容来源接口发出顶层帖`);
   const standalone = api.posts.filter((p) => p.replyToId == null).length;
   ok(standalone >= 1, `真站出现 ${standalone} 条顶层帖`);
 
-  // sim_post_meta：自帖注解（scene/topic/rootId）落库。
   const db = new Database(path.join(smokeDir, 'npc-state.db'), { readonly: true });
   const metaCount = (db.prepare('SELECT COUNT(*) AS c FROM sim_post_meta').get() as { c: number }).c;
   const withScene = (db.prepare("SELECT COUNT(*) AS c FROM sim_post_meta WHERE scene IS NOT NULL").get() as { c: number }).c;
@@ -153,7 +176,6 @@ async function run(): Promise<void> {
   ok(!threw, '状态机编排 30 tick 未抛异常');
   ok(api.posts.length >= before, `编排后帖子数不减（${before}→${api.posts.length}）`);
 
-  // trace 落盘：有内容/互动事件。
   const tdb = new Database(path.join(smokeDir, 'sim-trace.db'), { readonly: true });
   const traceCount = (tdb.prepare('SELECT COUNT(*) AS c FROM trace_event').get() as { c: number }).c;
   tdb.close();
