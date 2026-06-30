@@ -1,8 +1,10 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { pickBand, type PersonaBand, type PersonaOverride, type PersonaOverrides, type PersonaPromptConfig } from '@socialsim/shared';
+import { pickBand, type PersonaBand, type PersonaDim, type PersonaDimGroup, type PersonaOverride, type PersonaOverrides, type PersonaPromptConfig, type PromptSection } from '@socialsim/shared';
 import type { Entity } from '../ecs/types.js';
+import { TRAIT_MAX } from '../ecs/derive-npc.js';
+import type { ParamRegistry } from '../state/param-registry.js';
 import { logger } from '../logger.js';
 
 /**
@@ -17,13 +19,6 @@ import { logger } from '../logger.js';
  * 拼成 RP 的角色提示词 = 基础人设 + 各参数当前命中档的完整模块 + 示例帖 + 本次任务，逐块标来源（供预览复用）。
  * 每次调用重读文件（编辑器存盘即热生效）。
  */
-
-export interface PromptSection {
-  title: string;
-  /** 这段从哪来（character.yaml / 参数 X 命中档 / few-shot / 任务），供预览面板逐块标注。 */
-  source: string;
-  text: string;
-}
 
 export interface RpPrompt {
   /** 拼好的完整系统提示词。 */
@@ -66,6 +61,26 @@ function mergeGroup(
   return { ...(globalG ?? {}), ...(ovG ?? {}) };
 }
 
+interface LoadedPersonaConfig {
+  worldDir: string;
+  npcDir: string;
+  macros: Record<string, string>;
+  global: PersonaPromptConfig;
+  ov: PersonaOverride;
+}
+
+/** 读该角色的下行桥配置（全局默认 + 该角色覆盖 + 宏）。buildPersonaPrompt 与 describePersonaDims 共用、每次重读热生效。 */
+function loadPersonaConfig(dataDir: string, worldId: string, handle: string): LoadedPersonaConfig {
+  const worldDir = path.join(dataDir, 'worlds', worldId);
+  const npcDir = path.join(worldDir, 'npcs', handle);
+  const macros = readJsonFile<Record<string, string>>(path.join(npcDir, 'macros.json'), {});
+  const global = readJsonFile<PersonaPromptConfig>(path.join(dataDir, 'global-config', 'persona-prompt.json'), {
+    alignment: {}, traits: {}, mood: {}, extra: '',
+  });
+  const overrides = readJsonFile<PersonaOverrides>(path.join(worldDir, 'persona-overrides.json'), {});
+  return { worldDir, npcDir, macros, global, ov: overrides[handle] ?? {} };
+}
+
 /** 取某维度的当前数值：alignment 自档案双轴、traits 自派生性格细项、mood 自运行时参数池。 */
 function valueOf(entity: Entity, group: Group, dim: string): number | undefined {
   if (group === 'alignment') return (entity.profile.alignment as unknown as Record<string, number>)[dim];
@@ -95,15 +110,7 @@ export function buildPersonaPrompt(
   fewShotCap = 6,
 ): RpPrompt {
   const handle = entity.profile.handle;
-  const worldDir = path.join(dataDir, 'worlds', worldId);
-  const npcDir = path.join(worldDir, 'npcs', handle);
-
-  const macros = readJsonFile<Record<string, string>>(path.join(npcDir, 'macros.json'), {});
-  const global = readJsonFile<PersonaPromptConfig>(path.join(dataDir, 'global-config', 'persona-prompt.json'), {
-    alignment: {}, traits: {}, mood: {}, extra: '',
-  });
-  const overrides = readJsonFile<PersonaOverrides>(path.join(worldDir, 'persona-overrides.json'), {});
-  const ov: PersonaOverride = overrides[handle] ?? {};
+  const { npcDir, macros, global, ov } = loadPersonaConfig(dataDir, worldId, handle);
 
   const sections: PromptSection[] = [];
 
@@ -156,4 +163,36 @@ export function buildPersonaPrompt(
 
   const system = sections.map((s) => `【${s.title}】\n${s.text}`).join('\n\n');
   return { system, sections };
+}
+
+/** 某维度的滑块范围：alignment 双轴 ±100、traits 0~上限（slangDensity 0~1）、mood 取参数注册表声明的范围。 */
+function rangeOf(group: Group, dim: string, params: ParamRegistry): [number, number] {
+  if (group === 'alignment') return [-100, 100]; // 善恶/秩序双轴定义域（docs/m5-npc-state-machine.md Layer 1）
+  if (group === 'traits') return [0, (TRAIT_MAX as Record<string, number>)[dim] ?? 100];
+  return params.get(dim)?.range ?? [0, 100];
+}
+
+/**
+ * 列出一个角色当前所有可拨的下行桥维度（供预览面板画滑块 + 分档标尺 + 高亮命中档）。
+ * 维度 = 该角色合并后的下行桥配置里出现的那些（现仅 alignment/traits/mood 三组，未泛化到自定义参数，属第三片）。
+ * value 取角色当前态、可被预览的假想值覆盖（调用方先把覆盖值写进 entity 再调本函数）。
+ */
+export function describePersonaDims(dataDir: string, worldId: string, entity: Entity, params: ParamRegistry): PersonaDim[] {
+  const { global, ov } = loadPersonaConfig(dataDir, worldId, entity.profile.handle);
+  const dims: PersonaDim[] = [];
+  for (const group of ['alignment', 'traits', 'mood'] as Group[]) {
+    const merged = mergeGroup(global[group], ov[group]);
+    for (const name of Object.keys(merged)) {
+      const value = valueOf(entity, group, name);
+      if (typeof value !== 'number') continue;
+      const hitBand = pickBand(value, merged[name]);
+      const bands = (merged[name] ?? []).map((b) => ({
+        ...(b.min !== undefined ? { min: b.min } : {}),
+        ...(b.max !== undefined ? { max: b.max } : {}),
+        hit: b === hitBand,
+      }));
+      dims.push({ group: group as PersonaDimGroup, name, value, range: rangeOf(group, name, params), bands });
+    }
+  }
+  return dims;
 }

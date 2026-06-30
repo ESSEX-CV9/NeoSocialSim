@@ -6,6 +6,7 @@ import { InspectorPanel } from './InspectorPanel.js';
 import { ContentPoolPanel } from './ContentPoolPanel.js';
 import { PreviewerPanel } from './PreviewerPanel.js';
 import { NpcDesignerPanel } from './NpcDesignerPanel.js';
+import { PromptPreviewPanel } from './PromptPreviewPanel.js';
 import { LlmConfigPanel } from './LlmConfigPanel.js';
 import { LorePanel } from './LorePanel.js';
 import { PlaceholderPanel } from './PlaceholderPanel.js';
@@ -28,6 +29,7 @@ export const PANELS: PanelDef[] = [
   { id: 'npc', title: 'NPC 设计器', component: NpcDesignerPanel },
   { id: 'pools', title: '内容池', component: ContentPoolPanel },
   { id: 'preview', title: '预览器', component: PreviewerPanel },
+  { id: 'prompt-preview', title: '提示词预览', component: PromptPreviewPanel },
   { id: 'lore', title: '设定文档', component: LorePanel },
   { id: 'graph', title: '社交图谱', component: PlaceholderPanel },
   { id: 'topics', title: '话题', component: PlaceholderPanel },

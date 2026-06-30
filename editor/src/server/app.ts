@@ -778,6 +778,34 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     },
   );
 
+  // 提示词预览：代理到模拟器本地控制接口（用其下行桥真引擎拼提示词）。模拟器未运行则 503。
+  const proxySim = async (subPath: string, body: unknown, reply: FastifyReply): Promise<unknown> => {
+    try {
+      const res = await fetch(`${SIM_CONTROL}${subPath}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body ?? {}),
+      });
+      reply.status(res.status);
+      return await res.json();
+    } catch {
+      reply.status(503);
+      return { error: 'simulator not running' };
+    }
+  };
+
+  app.post<{ Body: unknown }>(
+    '/api/prompt-preview',
+    { schema: { tags: ['prompt'], summary: '提示词预览（代理模拟器下行桥真引擎）', operationId: 'previewPrompt' } },
+    (req, reply) => proxySim('/preview-prompt', req.body, reply),
+  );
+
+  app.post<{ Body: unknown }>(
+    '/api/prompt-preview/run',
+    { schema: { tags: ['prompt'], summary: '提示词真跑一次（代理模拟器 RP 生成）', operationId: 'runPromptPreview' } },
+    (req, reply) => proxySim('/preview-prompt/run', req.body, reply),
+  );
+
   // --- LLM 配置：代理社交站 admin llm-config（规范配置入口，与 server AgentRunner 同一份 data/llm-config.json）。 ---
 
   app.get(

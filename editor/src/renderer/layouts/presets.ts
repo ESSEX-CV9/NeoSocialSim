@@ -18,6 +18,8 @@ export const PRESETS: Preset[] = [
   { id: 'observe', name: '观察', panes: ['console', 'timeline', 'inspector'], build: buildObserve },
   { id: 'npc', name: 'NPC 建设', panes: ['npc', 'inspector'] },
   { id: 'pools', name: '内容池', panes: ['pools', 'pools', 'preview'], build: buildPools },
+  // 提示词：左 NPC 设计器（改人设/下行桥档）| 右 提示词预览（拨参数看拼出的提示词、真跑一次）。
+  { id: 'prompt', name: '提示词', panes: ['npc', 'prompt-preview'] },
   { id: 'llm', name: 'LLM', panes: ['llm'] },
   { id: 'lore', name: '设定', panes: ['lore', 'inspector'] },
 ];

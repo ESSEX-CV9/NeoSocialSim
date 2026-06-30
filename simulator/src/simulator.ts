@@ -18,7 +18,9 @@ import type { LLMProvider } from './llm/types.js';
 import { PoolContentSource } from './content-source/pool-content-source.js';
 import { LlmContentSource } from './content-source/llm-content-source.js';
 import { ContentRouter } from './content-source/router.js';
-import type { LoadedPools } from '@socialsim/shared';
+import { buildPersonaPrompt, describePersonaDims } from './prompt/persona-prompt.js';
+import { runRpGeneration } from './agents/rp.js';
+import type { LoadedPools, PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse } from '@socialsim/shared';
 import type { System, Entity, TickContext, SimulatorConfig, DrivenAccount } from './ecs/types.js';
 import type { SimulatorHeartbeat } from '@socialsim/shared';
 import { logger } from './logger.js';
@@ -73,7 +75,7 @@ export class Simulator {
     if (llm) {
       this.llmProvider = createProvider(llm);
       this.llmHighModel = llm.highModel;
-      logger.info(`LLM 接入层就绪：provider=${llm.provider} model=${llm.highModel}（实时驱动主角默认关闭，见 ContentRouter liveLlm）`);
+      logger.info(`LLM 接入层就绪：provider=${llm.provider} model=${llm.highModel}（纯大模型账号经内容路由走大模型生成）`);
     } else {
       logger.info('LLM 接入层：未配置 data/llm-config.json 或无 key，纯大模型账号本轮回落模板/不发帖');
     }
@@ -89,6 +91,8 @@ export class Simulator {
       getPools: () => this.loadedPools,
       exprVarDefault: () => this.tuning.get<number>('pools.exprVarDefault') ?? 0.5,
       optionalProb: () => this.tuning.get<number>('pools.optionalProb') ?? 0.5,
+      previewPrompt: (req) => this.previewPrompt(req),
+      runPrompt: (req) => this.runPrompt(req),
     });
     this.scheduleNext();
   }
@@ -237,15 +241,15 @@ export class Simulator {
     const runtime = new WorldRuntime();
     // 派系对立表：世界级注册表 data/worlds/<id>/rivals.json，缺省用默认。
     const rivals = this.loadRivals(worldId);
-    // 内容来源：措辞实现按驱动模式路由。模板实现常驻；大模型实现（CA→RP）在 provider 就绪时挂上、
-    // 但 liveLlm=false——本轮地基不让纯大模型账号在实时循环真发帖（把 liveLlm 置 true 即开关）。
+    // 内容来源：措辞实现按驱动模式路由。模板实现常驻；大模型实现（CA→RP）在 provider 就绪时挂上，
+    // 纯大模型账号即经路由走大模型实时生成（设计：账号类型即驱动模式，无额外开关）。
     const pool = new PoolContentSource();
     const router = this.llmProvider
       ? new ContentRouter({
           pool,
           llm: new LlmContentSource(this.llmProvider, this.llmHighModel, this.llmScheduler, this.api, this.config.dataDir, this.config.adminToken),
-        }, false)
-      : new ContentRouter({ pool }, false);
+        })
+      : new ContentRouter({ pool });
     const systems: System[] = [
       // 状态机系统：每 tick 维护内态 + 跑 Activity FSM 驱动真站（取代旧三系统）。
       // 传内容池提供者（取最新）而非固定快照，支持热重载后立即生效。
@@ -267,6 +271,60 @@ export class Simulator {
       logger.warn(`读取 rivals.json 失败（用默认对立表）${file}:`, err);
     }
     return DEFAULT_FACTION_RIVALS;
+  }
+
+  /**
+   * 为预览搭一个临时假想状态：取当前世界被驱动的该账号实体，深拷一份（不动真实体），
+   * 把作者拨的滑块覆盖值写进对应位置（alignment 双轴 / 派生性格 / 运行时心情参数）。
+   * 找不到该账号返回 null。
+   */
+  private previewEntity(handle: string, overrides?: Record<string, number>): Entity | null {
+    const e = this.session?.registry.getAll().find((x) => x.profile.handle === handle);
+    if (!e) return null;
+    const clone: Entity = {
+      ...e,
+      profile: { ...e.profile, alignment: { ...e.profile.alignment }, persona: { ...e.profile.persona } },
+      mood: { ...e.mood },
+    };
+    for (const [k, v] of Object.entries(overrides ?? {})) {
+      if (typeof v !== 'number') continue;
+      if (k in clone.profile.alignment) (clone.profile.alignment as unknown as Record<string, number>)[k] = v;
+      else if (k in clone.profile.persona) (clone.profile.persona as unknown as Record<string, number>)[k] = v;
+      else clone.mood[k] = v;
+    }
+    return clone;
+  }
+
+  /** 默认预览任务（与 LlmContentSource 实时发顶层帖一致）。 */
+  private previewTask(req: PromptPreviewRequest): string {
+    return req.task?.trim() || '发一条顶层帖，符合你的人设与当前状态。';
+  }
+
+  /** 控制接口：拼提示词预览（下行桥真引擎 + 可拨维度），供编辑器预览面板。 */
+  private previewPrompt(req: PromptPreviewRequest): PromptPreviewResponse | { error: string } {
+    const worldId = this.session?.worldId;
+    if (!worldId) return { error: '模拟器未绑定世界' };
+    const e = this.previewEntity(req.handle, req.overrides);
+    if (!e) return { error: `当前世界没有被驱动的账号 @${req.handle}` };
+    const prompt = buildPersonaPrompt(this.config.dataDir, worldId, e, this.previewTask(req));
+    const dims = describePersonaDims(this.config.dataDir, worldId, e, this.tuning.params());
+    return { system: prompt.system, sections: prompt.sections, dims };
+  }
+
+  /** 控制接口：就当前提示词真跑一次 RP（不跑 CA，使产出对应所见提示词）。 */
+  private async runPrompt(req: PromptPreviewRequest): Promise<PromptRunResponse> {
+    const worldId = this.session?.worldId;
+    if (!worldId) return { text: null, message: '模拟器未绑定世界' };
+    if (!this.llmProvider) return { text: null, message: '未配置大模型（data/llm-config.json）' };
+    const e = this.previewEntity(req.handle, req.overrides);
+    if (!e) return { text: null, message: `当前世界没有被驱动的账号 @${req.handle}` };
+    const prompt = buildPersonaPrompt(this.config.dataDir, worldId, e, this.previewTask(req));
+    try {
+      const text = await runRpGeneration(this.llmProvider, this.llmHighModel, this.llmScheduler, prompt.system, '');
+      return text ? { text } : { text: null, message: '大模型未产出内容' };
+    } catch (err) {
+      return { text: null, message: `大模型调用失败：${String(err)}` };
+    }
   }
 
   /** flush 旧世界运行时状态：强制把该世界全部 NPC 内态持久化到其 npc-state.db（切世界/停止时调用）。 */

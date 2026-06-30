@@ -14,7 +14,8 @@ const TRAIT_ORDER: (keyof PersonaTraits)[] = [
   'egoSize', 'insecurity', 'socialNeed', 'attentionSpan',
 ];
 
-const TRAIT_MAX: Record<keyof PersonaTraits, number> = {
+/** 性格细项上限（下限均 0）；下行桥预览滑块范围复用，属模型结构定义而非可调值。 */
+export const TRAIT_MAX: Record<keyof PersonaTraits, number> = {
   combativeness: 100, partisanship: 100, chaosSeeking: 100, slangDensity: 1,
   egoSize: 100, insecurity: 100, socialNeed: 100, attentionSpan: 100,
 };

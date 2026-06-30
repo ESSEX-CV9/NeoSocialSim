@@ -18,7 +18,7 @@ import { buildPersonaPrompt } from '../prompt/persona-prompt.js';
 
 /**
  * 闭环冒烟（纯本地，scripted FakeProvider，无需 key）：走通 CA 备料 → RP 生成 → Status 回写 → 上行桥落数值
- * → 下行桥提示词随之不同。外加：内容路由按 drivingMode/liveLlm 选实现；provider-factory 由配置造 provider。
+ * → 下行桥提示词随之不同。外加：内容路由按 drivingMode 选实现；provider-factory 由配置造 provider。
  * 跑：npm run smoke:llm-loop -w @socialsim/simulator
  */
 
@@ -99,13 +99,18 @@ async function run(): Promise<void> {
   ok(provider.caCalls >= 2, `CA 跑了 agentic 循环（工具→文本，caCalls=${provider.caCalls}）`);
   ok(provider.rpCalls === 1, `RP 生成调用一次（rpCalls=${provider.rpCalls}）`);
 
-  // ---- 路由：liveLlm 决定纯大模型账号走 llm 还是 pool ----
+  // ---- 路由：按 drivingMode 选实现（账号类型即驱动模式，无额外开关）----
   const poolStub: ContentSource = { render: () => Promise.resolve({ text: 'POOL', source: 'pool' } as RenderedContent) };
   const req: ContentRequest = { entity: e, shape: 'standalone' };
-  const onRouter = new ContentRouter({ pool: poolStub, llm }, true);
-  const offRouter = new ContentRouter({ pool: poolStub, llm }, false);
-  ok((await onRouter.render(req, ctx, () => 0.5))?.source === 'llm', 'liveLlm=true：纯大模型账号路由到 llm');
-  ok((await offRouter.render(req, ctx, () => 0.5))?.text === 'POOL', 'liveLlm=false：纯大模型账号回落 pool（本轮地基默认，主角不真发帖）');
+  // 纯大模型账号 + 系统接了大模型 → 走 llm。
+  const withLlm = new ContentRouter({ pool: poolStub, llm });
+  ok((await withLlm.render(req, ctx, () => 0.5))?.source === 'llm', '纯大模型账号 + 有 llm 实现 → 路由到 llm');
+  // 同账号但系统没接大模型（无 llm 实现）→ 回落 pool（没配 key 即此路，不花 token）。
+  const noLlm = new ContentRouter({ pool: poolStub });
+  ok((await noLlm.render(req, ctx, () => 0.5))?.text === 'POOL', '纯大模型账号 + 无 llm 实现 → 回落 pool');
+  // 非纯大模型账号（如纯模拟器）即便有 llm 实现也走 pool。
+  const simEntity = { ...e, profile: { ...e.profile, drivingMode: 'pure_sim' } } as typeof e;
+  ok((await withLlm.render({ entity: simEntity, shape: 'standalone' }, ctx, () => 0.5))?.text === 'POOL', '非纯大模型账号 → 走 pool');
 
   // ---- 回写半圈：Status → 上行桥 → 数值 → 下行桥提示词随之不同 ----
   const promptBefore = buildPersonaPrompt(dataDir, WORLD, e, '发一条顶层帖').system;

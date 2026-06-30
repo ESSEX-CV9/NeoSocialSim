@@ -4,6 +4,9 @@ import {
   type PoolPreviewRequest,
   type PoolPreviewResponse,
   type PoolPreviewSample,
+  type PromptPreviewRequest,
+  type PromptPreviewResponse,
+  type PromptRunResponse,
 } from '@socialsim/shared';
 import { assembleDetailed, seededRng } from '../content-pool/assembler.js';
 import { logger } from '../logger.js';
@@ -20,6 +23,10 @@ export interface ControlDeps {
   getPools(): LoadedPools | null;
   exprVarDefault(): number;
   optionalProb(): number;
+  /** 提示词预览（编辑器预览面板）：搭临时假想状态 → 下行桥拼提示词 + 列可拨维度。缺世界/角色返回 { error }。 */
+  previewPrompt?(req: PromptPreviewRequest): PromptPreviewResponse | { error: string };
+  /** 真跑一次：就当前提示词让 RP 生成一条内容（不跑 CA，使产出对应所见提示词）。 */
+  runPrompt?(req: PromptPreviewRequest): Promise<PromptRunResponse>;
 }
 
 export function startControlServer(port: number, deps: ControlDeps): http.Server {
@@ -38,6 +45,19 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, deps:
   const url = req.url ?? '/';
   if (req.method === 'GET' && url.startsWith('/health')) {
     sendJson(res, 200, { ok: true, boundWorldId: deps.boundWorldId() });
+    return;
+  }
+  // 提示词预览：须在 /preview（内容池）之前判，否则 startsWith('/preview') 会先吞掉 /preview-prompt*。
+  if (req.method === 'POST' && url.startsWith('/preview-prompt/run')) {
+    const body = (await readJson(req)) as PromptPreviewRequest;
+    const r = deps.runPrompt ? await deps.runPrompt(body) : { text: null, message: '不支持' };
+    sendJson(res, 200, r);
+    return;
+  }
+  if (req.method === 'POST' && url.startsWith('/preview-prompt')) {
+    const body = (await readJson(req)) as PromptPreviewRequest;
+    const r = deps.previewPrompt ? deps.previewPrompt(body) : { error: '不支持' };
+    sendJson(res, 'error' in r ? 400 : 200, r);
     return;
   }
   if (req.method === 'POST' && url.startsWith('/preview')) {
