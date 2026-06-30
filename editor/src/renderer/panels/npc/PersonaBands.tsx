@@ -55,50 +55,72 @@ function BandGroupEditor({
               <i className="ri-delete-bin-line" />
             </button>
           </div>
-          {(value[dim] ?? []).map((band, i) => (
-            <div key={i} className="flex items-center gap-1 mb-1">
-              <input
-                className={`${input} w-14`}
-                placeholder="≥"
-                value={num(band.min)}
-                onChange={(e) => {
-                  const bands = [...(value[dim] ?? [])];
-                  const min = parseNum(e.target.value);
-                  bands[i] = min === undefined ? stripMin(bands[i]!) : { ...bands[i]!, min };
-                  setDim(dim, bands);
-                }}
-              />
-              <input
-                className={`${input} w-14`}
-                placeholder="≤"
-                value={num(band.max)}
-                onChange={(e) => {
-                  const bands = [...(value[dim] ?? [])];
-                  const max = parseNum(e.target.value);
-                  bands[i] = max === undefined ? stripMax(bands[i]!) : { ...bands[i]!, max };
-                  setDim(dim, bands);
-                }}
-              />
-              <input
-                className={`${input} flex-1`}
-                placeholder="命中这档时告诉 LLM 的人话"
-                value={band.text}
-                onChange={(e) => {
-                  const bands = [...(value[dim] ?? [])];
-                  bands[i] = { ...bands[i]!, text: e.target.value };
-                  setDim(dim, bands);
-                }}
-              />
-              <button
-                className={btn}
-                onClick={() => setDim(dim, (value[dim] ?? []).filter((_, j) => j !== i))}
-                title="删这档"
-              >
-                <i className="ri-close-line" />
-              </button>
-            </div>
-          ))}
-          <button className={btn} onClick={() => setDim(dim, [...(value[dim] ?? []), { text: '' }])}>
+          {(value[dim] ?? []).map((band, i) => {
+            const patch = (p: Record<string, unknown>): void => {
+              const bands = [...(value[dim] ?? [])];
+              const merged = { ...bands[i]! } as Record<string, unknown>;
+              for (const [k, v] of Object.entries(p)) {
+                if (v === undefined) delete merged[k];
+                else merged[k] = v;
+              }
+              bands[i] = merged as unknown as PersonaBand;
+              setDim(dim, bands);
+            };
+            return (
+              <div key={i} className="border border-(--border) rounded-md p-2 mb-1 space-y-1">
+                <div className="flex items-center gap-1">
+                  <span className="text-[11px] text-(--dim)">命中区间</span>
+                  <input
+                    className={`${input} w-14`}
+                    placeholder="≥"
+                    value={num(band.min)}
+                    onChange={(e) => {
+                      const min = parseNum(e.target.value);
+                      const bands = [...(value[dim] ?? [])];
+                      bands[i] = min === undefined ? stripMin(bands[i]!) : { ...bands[i]!, min };
+                      setDim(dim, bands);
+                    }}
+                  />
+                  <input
+                    className={`${input} w-14`}
+                    placeholder="≤"
+                    value={num(band.max)}
+                    onChange={(e) => {
+                      const max = parseNum(e.target.value);
+                      const bands = [...(value[dim] ?? [])];
+                      bands[i] = max === undefined ? stripMax(bands[i]!) : { ...bands[i]!, max };
+                      setDim(dim, bands);
+                    }}
+                  />
+                  <button className={`${btn} ml-auto`} onClick={() => setDim(dim, (value[dim] ?? []).filter((_, j) => j !== i))} title="删这档">
+                    <i className="ri-close-line" />
+                  </button>
+                </div>
+                <textarea
+                  className={`${input} w-full min-h-16 text-xs`}
+                  placeholder="行为指导：这一档怎么说话/在乎什么/如何反应/避开什么（写满，别一句话）"
+                  value={band.behavior}
+                  onChange={(e) => patch({ behavior: e.target.value })}
+                />
+                <input
+                  className={`${input} w-full text-xs`}
+                  placeholder="语气 / 话题 / 禁忌（可选）"
+                  value={band.toneTopicTaboo ?? ''}
+                  onChange={(e) => patch({ toneTopicTaboo: e.target.value || undefined })}
+                />
+                <textarea
+                  className={`${input} w-full min-h-12 text-xs`}
+                  placeholder="例帖（可选，一行一条）"
+                  value={(band.examples ?? []).join('\n')}
+                  onChange={(e) => {
+                    const arr = e.target.value.split('\n').map((s) => s.trim()).filter(Boolean);
+                    patch({ examples: arr.length ? arr : undefined });
+                  }}
+                />
+              </div>
+            );
+          })}
+          <button className={btn} onClick={() => setDim(dim, [...(value[dim] ?? []), { behavior: '' }])}>
             <i className="ri-add-line" /> 加一档
           </button>
         </div>
@@ -114,7 +136,7 @@ function BandGroupEditor({
           className={btn}
           onClick={() => {
             const d = newDim.trim();
-            if (d && !(d in value)) setDim(d, [{ text: '' }]);
+            if (d && !(d in value)) setDim(d, [{ behavior: '' }]);
             setNewDim('');
           }}
         >
@@ -127,11 +149,11 @@ function BandGroupEditor({
 
 function stripMin(b: PersonaBand): PersonaBand {
   const { min: _min, ...rest } = b;
-  return rest;
+  return rest as PersonaBand;
 }
 function stripMax(b: PersonaBand): PersonaBand {
   const { max: _max, ...rest } = b;
-  return rest;
+  return rest as PersonaBand;
 }
 
 export function PersonaBands({ handle }: { handle: string }) {
@@ -220,14 +242,4 @@ export function PersonaBands({ handle }: { handle: string }) {
       ))}
     </div>
   );
-}
-
-/** 给定数值命中第一条满足 min/max 的档，返回 text（供数值页在滑杆旁实时显示「这数会被翻成啥」）。 */
-export function pickBandText(value: number, bands: PersonaBand[] | undefined): string {
-  for (const b of bands ?? []) {
-    if (b.min !== undefined && value < b.min) continue;
-    if (b.max !== undefined && value > b.max) continue;
-    return b.text;
-  }
-  return '';
 }

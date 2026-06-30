@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   DRIVING_MODES,
+  pickBand,
   type Chronotype,
   type DegradePolicy,
   type DrivingMode,
@@ -11,7 +12,7 @@ import {
 import { reloadNpcProfiles } from '../../state/npc-bus.js';
 import { usePoolsView, reloadPools } from '../../state/pools-bus.js';
 import { api, btn, btnPrimary, Field, input } from './ui.js';
-import { PersonaBands, pickBandText } from './PersonaBands.js';
+import { PersonaBands } from './PersonaBands.js';
 
 /**
  * 数值页：引擎用的旋钮。善恶/秩序双轴只呈现两个维度本身 + 实时显示「这数会被翻成哪句人话」，
@@ -151,8 +152,8 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
     }
   }
 
-  const lawText = pickBandText(form.lawfulness, persona?.alignment?.lawfulness);
-  const moralText = pickBandText(form.morality, persona?.alignment?.morality);
+  const lawText = pickBand(form.lawfulness, persona?.alignment?.lawfulness)?.behavior ?? '';
+  const moralText = pickBand(form.morality, persona?.alignment?.morality)?.behavior ?? '';
 
   return (
     <div className="space-y-3 p-3 max-w-2xl">
