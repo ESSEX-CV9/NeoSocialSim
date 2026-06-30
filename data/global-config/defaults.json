@@ -54,23 +54,8 @@
     "deadPostAfterMin": 45,
     "relationshipPull": { "strangerBase": 1.0, "salienceWeight": 0.6, "affinityAbsWeight": 0.5, "max": 1.8 }
   },
+  "_moodNote": "情绪各维的 范围/基线/自衰减 已迁至通用参数注册表 global-config/params.json（唯一出处）。此处只留情绪专属机制：energy/boredom 专属动态、insecurity 对 valence 事件的放大、事件增减表 events。",
   "mood": {
-    "decayPerSimMinute": { "energy": 0.4, "valence": 0.12, "volatility": 1.0, "boredom": 0.3, "confidence": 0.06 },
-    "confidenceEasePerMin": 0.025,
-    "baseline": {
-      "energy":     { "base": 30, "socialNeed": 0.7 },
-      "valence":    { "base": 0 },
-      "volatility": { "base": 20, "combativeness": 0.6 },
-      "boredom":    { "base": 30, "chaosSeeking": 0.3 },
-      "confidence": { "base": 0, "egoSize": 1.0 }
-    },
-    "clamp": {
-      "energy":     [0, 100],
-      "valence":    [-100, 100],
-      "volatility": [0, 100],
-      "boredom":    [0, 100],
-      "confidence": [0, 100]
-    },
     "insecurityValenceMult": 0.01,
     "energy": {
       "costPerMin": { "Browsing": 2.5, "InThread": 2.0, "Beefing": 3.0, "Hyped": 2.0 },

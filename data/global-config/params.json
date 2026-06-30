@@ -1,0 +1,50 @@
+{
+  "_note": "通用参数注册表（每个被驱动 NPC 一份的标量参数）。设计见 docs/m5-llm-statemachine-bridge.md §4。引擎按此表维护参数：range=取值范围、kind=累积型(cumulative)/派生型(derived)、baseline=基线派生规则(base+Σ系数×persona细项，与 alignment.derive 同式)、decay=自衰减方式、formula=作者累积/派生公式(受限算式，速率按每模拟分钟)、llmAdjustable=上行桥可否调、幅度梯子/状态档=上行桥把粗粒度操作翻成数值的刻度(作者/LLM 面向，故用中文档名)。种子=原写死的情绪五维；自定义参数往 params 里加一项即生效。世界级覆盖放 worlds/<id>/params.json，按本文件 deep-merge。",
+  "params": {
+    "energy": {
+      "range": [0, 100],
+      "kind": "cumulative",
+      "baseline": { "base": 30, "socialNeed": 0.7 },
+      "decay": { "mode": "builtin", "dynamic": "energy" },
+      "llmAdjustable": false,
+      "幅度梯子": { "小": 5, "中": 15, "大": 30 },
+      "状态档": { "爆棚": 95, "偏高": 70, "中性": 50, "偏低": 25, "扫地": 5 }
+    },
+    "valence": {
+      "range": [-100, 100],
+      "kind": "cumulative",
+      "baseline": { "base": 0 },
+      "decay": { "mode": "linear", "ratePerSimMin": 0.12 },
+      "llmAdjustable": true,
+      "幅度梯子": { "小": 6, "中": 18, "大": 36 },
+      "状态档": { "爆棚": 80, "偏高": 40, "中性": 0, "偏低": -40, "扫地": -80 }
+    },
+    "volatility": {
+      "range": [0, 100],
+      "kind": "cumulative",
+      "baseline": { "base": 20, "combativeness": 0.6 },
+      "decay": { "mode": "linear", "ratePerSimMin": 1.0 },
+      "llmAdjustable": true,
+      "幅度梯子": { "小": 6, "中": 18, "大": 36 },
+      "状态档": { "爆棚": 90, "偏高": 60, "中性": 30, "偏低": 12, "扫地": 0 }
+    },
+    "boredom": {
+      "range": [0, 100],
+      "kind": "cumulative",
+      "baseline": { "base": 30, "chaosSeeking": 0.3 },
+      "decay": { "mode": "builtin", "dynamic": "boredom" },
+      "llmAdjustable": false,
+      "幅度梯子": { "小": 6, "中": 18, "大": 36 },
+      "状态档": { "爆棚": 95, "偏高": 65, "中性": 30, "偏低": 12, "扫地": 0 }
+    },
+    "confidence": {
+      "range": [0, 100],
+      "kind": "cumulative",
+      "baseline": { "base": 0, "egoSize": 1.0 },
+      "decay": { "mode": "ease", "ratePerSimMin": 0.025 },
+      "llmAdjustable": true,
+      "幅度梯子": { "小": 5, "中": 15, "大": 30 },
+      "状态档": { "爆棚": 95, "偏高": 70, "中性": 50, "偏低": 30, "扫地": 5 }
+    }
+  }
+}

@@ -4,7 +4,7 @@ import type { Entity } from '../../ecs/types.js';
 import type { PostTopic, ReplyIntent } from '../../state/inner-state.js';
 import { assembleDetailed, poolShape, weightedPick } from '../../content-pool/assembler.js';
 import { req } from './util.js';
-import { moodBaseline } from './mood.js';
+import { moodBaseline } from '../../state/param-engine.js';
 import { isRivalScene, type FactionRivals } from './faction-rivals.js';
 
 /**

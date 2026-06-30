@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { logger } from '../logger.js';
+import { ParamRegistry } from '../state/param-registry.js';
 
 /**
  * Tuning 配置服务（最小子集，M5-X.0 的 1.0 步）。
@@ -16,6 +17,7 @@ export class TuningService {
   private merged: Record<string, unknown> = {};
   private loadedWorldId: string | null = null;
   private hasOverride = false;
+  private paramReg = new ParamRegistry(undefined);
 
   constructor(private dataDir: string) {}
 
@@ -31,6 +33,26 @@ export class TuningService {
     this.merged = deepMerge(defaults ?? {}, override ?? {});
     this.loadedWorldId = worldId;
     logger.info(`Tuning loaded for world ${worldId} (世界 override: ${this.hasOverride ? '有' : '无'})`);
+    this.loadParams(worldId);
+  }
+
+  /**
+   * 加载通用参数注册表：全局 `global-config/params.json` + 世界级 `worlds/<id>/params.json` deep-merge。
+   * 与 tuning 主树分开存（params 是参数元信息表，形态不同），但同走 dataDir 直读 + deep-merge 范式。
+   */
+  private loadParams(worldId: string): void {
+    const globalParams = this.readJson(path.join(this.dataDir, 'global-config', 'params.json')) ?? {};
+    const worldParams = this.readJson(path.join(this.dataDir, 'worlds', worldId, 'params.json')) ?? {};
+    const merged = deepMerge(globalParams, worldParams);
+    const params = (merged.params && typeof merged.params === 'object')
+      ? (merged.params as Record<string, unknown>)
+      : undefined;
+    this.paramReg = new ParamRegistry(params);
+  }
+
+  /** 通用参数注册表（情绪五维 + 作者自定义）。供参数引擎与双向桥消费。 */
+  params(): ParamRegistry {
+    return this.paramReg;
   }
 
   /**

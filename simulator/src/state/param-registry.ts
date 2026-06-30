@@ -1,0 +1,101 @@
+import { logger } from '../logger.js';
+
+/**
+ * 参数注册表：把 data/global-config/params.json（+ 世界级覆盖）解析成带元信息的参数清单。
+ * 设计见 docs/m5-llm-statemachine-bridge.md §4。参数引擎（param-engine.ts）与下/上行桥按此驱动。
+ *
+ * 这是「每个被驱动 NPC 一份的标量参数」的元信息源（情绪五维 + 作者自定义）。
+ * 关系好感是「每对关系一份」、结构不同，不在此表（仍由 relationship 组件承载）。
+ */
+
+/** 自衰减/动态方式：线性回归基线 / 缓动回归基线 / 内置专属动态（按名分派）/ 不自动变。 */
+export type DecaySpec =
+  | { mode: 'linear'; ratePerSimMin: number }
+  | { mode: 'ease'; ratePerSimMin: number }
+  | { mode: 'builtin'; dynamic: string }
+  | { mode: 'none' };
+
+export interface ParamMeta {
+  name: string;
+  /** 取值范围 [lo, hi]，所有写入后夹取到此区间。 */
+  range: [number, number];
+  /** 累积型=有自存值、随时间/事件变；派生型=每 tick 由公式现算、不持久。 */
+  kind: 'cumulative' | 'derived';
+  /** 基线：evalDerive 对象式规则（base+Σ系数×persona细项）或常数。供 init 与 linear/ease 回归目标。 */
+  baseline?: Record<string, number> | number;
+  /** 自衰减/动态方式（仅累积型）。 */
+  decay: DecaySpec;
+  /** 作者公式（受限算式，见 tuning/expr.ts）：累积型=每模拟分钟变化速率；派生型=取值。 */
+  formula?: string;
+  /** 上行桥可否调（仅累积型 true 才接受 Status agent 操作）。 */
+  llmAdjustable: boolean;
+  /** 幅度梯子：上行桥把「小/中/大幅」增量翻成数值（作者/LLM 面向，故中文档名）。 */
+  amplitudeLadder?: Record<string, number>;
+  /** 状态档：上行桥把「爆棚/扫地」等极端档直接拽到某值。 */
+  stateAnchors?: Record<string, number>;
+}
+
+function asNumberPair(v: unknown, fallback: [number, number]): [number, number] {
+  if (Array.isArray(v) && v.length === 2 && typeof v[0] === 'number' && typeof v[1] === 'number') {
+    return [v[0], v[1]];
+  }
+  return fallback;
+}
+
+function parseDecay(v: unknown): DecaySpec {
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    if (o.mode === 'linear' && typeof o.ratePerSimMin === 'number') return { mode: 'linear', ratePerSimMin: o.ratePerSimMin };
+    if (o.mode === 'ease' && typeof o.ratePerSimMin === 'number') return { mode: 'ease', ratePerSimMin: o.ratePerSimMin };
+    if (o.mode === 'builtin' && typeof o.dynamic === 'string') return { mode: 'builtin', dynamic: o.dynamic };
+  }
+  return { mode: 'none' };
+}
+
+function parseMeta(name: string, raw: Record<string, unknown>): ParamMeta | null {
+  const kind = raw.kind === 'derived' ? 'derived' : 'cumulative';
+  const meta: ParamMeta = {
+    name,
+    range: asNumberPair(raw.range, [0, 100]),
+    kind,
+    decay: parseDecay(raw.decay),
+    llmAdjustable: raw.llmAdjustable === true,
+  };
+  if (typeof raw.baseline === 'number' || (raw.baseline && typeof raw.baseline === 'object')) {
+    meta.baseline = raw.baseline as Record<string, number> | number;
+  }
+  if (typeof raw.formula === 'string' && raw.formula.trim()) meta.formula = raw.formula.trim();
+  if (raw['幅度梯子'] && typeof raw['幅度梯子'] === 'object') meta.amplitudeLadder = raw['幅度梯子'] as Record<string, number>;
+  if (raw['状态档'] && typeof raw['状态档'] === 'object') meta.stateAnchors = raw['状态档'] as Record<string, number>;
+  // 派生型不持久、不接受 agent 操作、其值必须来自公式。
+  if (meta.kind === 'derived') {
+    meta.llmAdjustable = false;
+    meta.decay = { mode: 'none' };
+    if (!meta.formula) {
+      logger.warn(`ParamRegistry: 派生型参数 '${name}' 缺 formula，将恒为 baseline/0`);
+    }
+  }
+  return meta;
+}
+
+export class ParamRegistry {
+  private metas: ParamMeta[] = [];
+  private byName = new Map<string, ParamMeta>();
+
+  /** 从 deep-merge 后的 `params` 对象（名 → 元信息）构建。缺失/空 → 空注册表（引擎无参数可维护）。 */
+  constructor(rawParams: Record<string, unknown> | undefined) {
+    if (!rawParams || typeof rawParams !== 'object') return;
+    for (const [name, raw] of Object.entries(rawParams)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const meta = parseMeta(name, raw as Record<string, unknown>);
+      if (meta) { this.metas.push(meta); this.byName.set(name, meta); }
+    }
+  }
+
+  list(): ParamMeta[] { return this.metas; }
+  get(name: string): ParamMeta | undefined { return this.byName.get(name); }
+  has(name: string): boolean { return this.byName.has(name); }
+  names(): string[] { return this.metas.map((m) => m.name); }
+  cumulative(): ParamMeta[] { return this.metas.filter((m) => m.kind === 'cumulative'); }
+  derived(): ParamMeta[] { return this.metas.filter((m) => m.kind === 'derived'); }
+}

@@ -1,0 +1,149 @@
+import type { PersonaTraits } from '@socialsim/shared';
+import type { TuningService } from '../tuning/tuning-service.js';
+import type { Entity } from '../ecs/types.js';
+import type { Mood } from './inner-state.js';
+import type { ParamMeta } from './param-registry.js';
+import { evalExpr } from '../tuning/expr.js';
+import { clamp, req } from '../systems/sm/util.js';
+
+/**
+ * 参数引擎（设计 docs/m5-llm-statemachine-bridge.md §4）：维护「一池数值」。
+ *
+ * 每 tick 固定更新顺序（§4.6）：
+ *   ① 内置自衰减与动态（线性/缓动回归基线、energy/boredom 专属动态）
+ *   ② 作者累积公式（受限算式给出每模拟分钟速率，× 流逝分钟数）
+ *   ③ 上行桥的 Status agent 参数操作（不在每 tick maintain 里跑——互动回写时单独应用，见步骤 B）
+ *   ④ 累积参数定值后，重算全部派生型
+ * 循环安全：所有公式读「上一 tick 快照」、单遍求值、不迭代到收敛。
+ * 结算后所有参数夹回声明范围。
+ *
+ * 情绪五维是注册表里的内置种子参数；作者自定义参数（如「恰饭压力」）跑在同一台引擎上、同样待遇。
+ * energy/boredom 的专属动态搬到本模块（原在 mood.ts），以免 mood.ts ↔ param-engine 循环依赖。
+ */
+
+interface EnergyDyn {
+  costPerMin: Record<string, number>;
+  composeCost: number;
+  replyCost: number;
+  restRegenPerMin: number;
+  tiredThreshold: number;
+  wakeThreshold: number;
+}
+
+/** 把值夹到参数声明范围。 */
+export function clampToRange(meta: ParamMeta, v: number): number {
+  return clamp(v, meta.range[0], meta.range[1]);
+}
+
+/** 单个参数的基线：evalDerive 对象式规则（base+Σ系数×persona）或常数，夹到范围。 */
+export function paramBaseline(meta: ParamMeta, personaCtx: Record<string, number>, tuning: TuningService): number {
+  let raw: number;
+  if (typeof meta.baseline === 'number') raw = meta.baseline;
+  else if (meta.baseline) raw = tuning.evalDerive(meta.baseline, personaCtx);
+  else raw = 0;
+  return clampToRange(meta, raw);
+}
+
+/**
+ * 全部累积型参数的基线表（供 init、energy 回血上限、content.ts 等读「相对基线」用）。
+ * 返回的对象以注册表驱动构建（运行时含情绪五维种子），故安全 cast 为 Mood。
+ */
+export function moodBaseline(persona: PersonaTraits, tuning: TuningService): Mood {
+  const ctx = persona as unknown as Record<string, number>;
+  const out: Record<string, number> = {};
+  for (const meta of tuning.params().cumulative()) out[meta.name] = paramBaseline(meta, ctx, tuning);
+  return out as Mood;
+}
+
+/** 新 NPC 的初始参数池：累积型=基线；派生型=按公式从基线现算。 */
+export function initParams(persona: PersonaTraits, tuning: TuningService): Mood {
+  const personaCtx = persona as unknown as Record<string, number>;
+  const out: Record<string, number> = {};
+  for (const meta of tuning.params().cumulative()) out[meta.name] = paramBaseline(meta, personaCtx, tuning);
+  for (const meta of tuning.params().derived()) {
+    out[meta.name] = meta.formula
+      ? clampToRange(meta, evalExpr(meta.formula, { ...out, ...personaCtx }))
+      : clampToRange(meta, 0);
+  }
+  return out as Mood;
+}
+
+/** 精力动态：活动状态按 costPerMin 扣、休息态回血到基线。 */
+export function applyEnergyDynamics(entity: Entity, simMinutes: number, tuning: TuningService): void {
+  const dyn = req<EnergyDyn>(tuning, 'mood.energy');
+  const cost = dyn.costPerMin[entity.activity.state];
+  if (cost !== undefined) {
+    entity.mood.energy = Math.max(0, (entity.mood.energy ?? 0) - cost * simMinutes);
+  } else {
+    const cap = moodBaseline(entity.profile.persona, tuning).energy ?? 100;
+    entity.mood.energy = Math.min(cap, (entity.mood.energy ?? 0) + dyn.restRegenPerMin * simMinutes);
+  }
+}
+
+/** 无聊动态：在线时随时间涨（耐心高涨得慢）。Offline 不涨。 */
+export function applyBoredomDynamics(entity: Entity, simMinutes: number, tuning: TuningService): void {
+  if (entity.activity.state === 'Offline') return;
+  const dyn = req<{ gainPerMin: number; attentionSpanDamp: number }>(tuning, 'mood.boredom');
+  const damp = Math.max(0, 1 - entity.profile.persona.attentionSpan * dyn.attentionSpanDamp);
+  entity.mood.boredom = Math.min(100, (entity.mood.boredom ?? 0) + dyn.gainPerMin * damp * simMinutes);
+}
+
+/** 线性向 target 回归 step 的量（不越过 target）。 */
+function regressLinear(cur: number, target: number, step: number): number {
+  if (cur > target) return Math.max(target, cur - step);
+  if (cur < target) return Math.min(target, cur + step);
+  return cur;
+}
+
+/**
+ * 跑一段 simMinutes 的参数演化（步骤 ①②④ + 夹取）。每 tick 的 maintain 与启动 gap 折算共用此函数。
+ * 上行桥的 agent 操作（步骤 ③）不在此——它在互动回写时机单独应用（见步骤 B 的 up-bridge）。
+ */
+export function tickParams(entity: Entity, simMinutes: number, tuning: TuningService): void {
+  const reg = tuning.params();
+  const personaCtx = entity.profile.persona as unknown as Record<string, number>;
+
+  // 缺省补齐：blob 里没有的参数（如世界新增的自定义参数）按基线补入。
+  for (const meta of reg.cumulative()) {
+    if (typeof entity.mood[meta.name] !== 'number') entity.mood[meta.name] = paramBaseline(meta, personaCtx, tuning);
+  }
+
+  const snapshot: Mood = { ...entity.mood };
+
+  // ① 内置自衰减与动态
+  for (const meta of reg.cumulative()) {
+    const d = meta.decay;
+    if (d.mode === 'linear') {
+      const target = paramBaseline(meta, personaCtx, tuning);
+      entity.mood[meta.name] = regressLinear(entity.mood[meta.name]!, target, d.ratePerSimMin * simMinutes);
+    } else if (d.mode === 'ease') {
+      const target = paramBaseline(meta, personaCtx, tuning);
+      const cur = entity.mood[meta.name]!;
+      entity.mood[meta.name] = cur + (target - cur) * Math.min(1, d.ratePerSimMin * simMinutes);
+    } else if (d.mode === 'builtin') {
+      if (d.dynamic === 'energy') applyEnergyDynamics(entity, simMinutes, tuning);
+      else if (d.dynamic === 'boredom') applyBoredomDynamics(entity, simMinutes, tuning);
+    }
+  }
+
+  // ② 作者累积公式（速率/每模拟分钟，读上一 tick 快照）
+  for (const meta of reg.cumulative()) {
+    if (!meta.formula) continue;
+    const rate = evalExpr(meta.formula, { ...snapshot, ...personaCtx });
+    entity.mood[meta.name] = (entity.mood[meta.name] ?? 0) + rate * simMinutes;
+  }
+
+  // ④ 重算派生型（累积型已定值；派生型之间读上一 tick 快照，单遍）
+  if (reg.derived().length) {
+    const derivedCtx: Record<string, number> = { ...entity.mood, ...personaCtx };
+    for (const meta of reg.derived()) derivedCtx[meta.name] = snapshot[meta.name] ?? 0; // 派生互引读快照
+    for (const meta of reg.derived()) {
+      entity.mood[meta.name] = meta.formula ? evalExpr(meta.formula, derivedCtx) : 0;
+    }
+  }
+
+  // 夹取所有参数到声明范围
+  for (const meta of reg.list()) {
+    if (typeof entity.mood[meta.name] === 'number') entity.mood[meta.name] = clampToRange(meta, entity.mood[meta.name]!);
+  }
+}

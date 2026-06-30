@@ -7,9 +7,29 @@
  * 静态人设层（persona）已在 `entity.profile.persona`（由 alignment 派生）；profile 是作者基线。
  */
 
-/** Mood 五维。 */
+/**
+ * 参数池（一池数值，见 docs/m5-llm-statemachine-bridge.md §4）：以「参数名 → 当前值」记录。
+ * 元信息（范围/类型/基线/衰减/公式/上行桥刻度）在通用参数注册表 data/global-config/params.json，
+ * 由 ParamRegistry/param-engine 驱动；本类型只是值表。情绪五维是其内置种子成员，作者可往里加自定义参数
+ * （如「恰饭压力」），无需改本类型——故是开放的字符串键表，而非写死五维。
+ *
+ * 字段名仍叫 `mood` 是为最小化散点改动（历史读法 entity.mood.valence 不变）；语义已是通用参数池。
+ */
 export type MoodDim = 'energy' | 'valence' | 'volatility' | 'boredom' | 'confidence';
-export type Mood = Record<MoodDim, number>;
+/**
+ * 通用参数值表（参数名 → 当前值）。情绪五维是内置种子成员（命名字段，便于类型安全的常用读取）；
+ * 字符串索引让作者自定义参数（如「恰饭压力」）无需改本类型即可加入。引擎按注册表通用驱动、不写死五维，
+ * 命名字段只是对最常用参数的类型便利。自定义参数经 `mood['名字']` 读取（类型 number | undefined，引擎已守空）。
+ */
+export interface Mood {
+  energy: number;
+  valence: number;
+  volatility: number;
+  boredom: number;
+  confidence: number;
+  [param: string]: number;
+}
+/** 情绪五维种子名（参数注册表的内置参数；自定义参数额外加在 params.json）。 */
 export const MOOD_DIMS: readonly MoodDim[] = ['energy', 'valence', 'volatility', 'boredom', 'confidence'];
 
 /** 互动语气（驱动 mood 事件与关系增减）。 */

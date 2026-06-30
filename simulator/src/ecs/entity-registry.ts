@@ -2,7 +2,7 @@ import type { Entity, DrivenAccount } from './types.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { PostingArchetype } from '../state/inner-state.js';
 import { emptyRuntimeFlags, initActivity } from '../state/inner-state.js';
-import { initMood } from '../systems/sm/mood.js';
+import { initParams } from '../state/param-engine.js';
 import { derivePersona, deriveBehavior, deriveActiveHours } from './derive-npc.js';
 
 const ARCHETYPES: readonly PostingArchetype[] = ['kol', 'active', 'regular', 'lurker'];
@@ -43,7 +43,7 @@ export class EntityRegistry {
       behavior: deriveBehavior(persona, p, tuning),
       emotion: { mood: 'neutral', intensity: 0.5 },
       topicInterest: { topicWeights: new Map() },
-      mood: initMood(persona, tuning),
+      mood: initParams(persona, tuning),
       relationships: new Map(),
       memory: [],
       sceneSeen: new Map(),
