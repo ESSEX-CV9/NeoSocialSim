@@ -16,10 +16,9 @@ export interface Preset {
 export const PRESETS: Preset[] = [
   // 观察：控制台顶部通栏；下方时间轴(宽) | 检视器(窄)并排。
   { id: 'observe', name: '观察', panes: ['console', 'timeline', 'inspector'], build: buildObserve },
-  { id: 'npc', name: 'NPC 建设', panes: ['npc', 'inspector'] },
+  // NPC 设计：左列上 NPC 设计器 / 下 提示词预览；右列 下行桥编辑（写材料时拨滑块立刻看提示词变化）。
+  { id: 'npc', name: 'NPC 设计', panes: ['npc', 'prompt-preview', 'bridge'], build: buildNpcDesign },
   { id: 'pools', name: '内容池', panes: ['pools', 'pools', 'preview'], build: buildPools },
-  // 提示词：左 NPC 设计器（改人设/下行桥档）| 右 提示词预览（拨参数看拼出的提示词、真跑一次）。
-  { id: 'prompt', name: '提示词', panes: ['npc', 'prompt-preview'] },
   { id: 'llm', name: 'LLM', panes: ['llm'] },
   { id: 'lore', name: '设定', panes: ['lore', 'inspector'] },
 ];
@@ -67,6 +66,27 @@ function buildPools(api: DockviewApi): void {
   const right = api.addPanel({ ...base('pane-2', 'pools', { tab: 'component' }), position: { referencePanel: 'pane-1', direction: 'right' } });
   // 预览器贴在右侧面板下方。
   api.addPanel({ ...base('pane-3', 'preview', {}), position: { referencePanel: right.id, direction: 'below' } });
+}
+
+/** NPC 设计布局：左列 NPC 设计器(上)/提示词预览(下)；右列 下行桥编辑（略宽）。 */
+function buildNpcDesign(api: DockviewApi): void {
+  api.clear();
+  const base = (id: string, type: string) => ({
+    id,
+    component: 'pane-host',
+    title: panelById[type]?.title ?? type,
+    params: { panelType: type },
+  });
+  const npc = api.addPanel(base('pane-1', 'npc'));
+  // 先在右侧劈出下行桥（占满整列高），再把提示词预览劈到左列下方。
+  const bridge = api.addPanel({ ...base('pane-2', 'bridge'), position: { referencePanel: npc.id, direction: 'right' } });
+  api.addPanel({ ...base('pane-3', 'prompt-preview'), position: { referencePanel: npc.id, direction: 'below' } });
+  try {
+    const totalW = api.width > 0 ? api.width : window.innerWidth;
+    bridge.api.setSize({ width: Math.round(totalW * 0.55) });
+  } catch {
+    /* 容器尺寸未就绪时忽略 */
+  }
 }
 
 /** 观察布局：控制台顶部通栏；下方 时间轴(宽) | 检视器(窄) 并排。 */

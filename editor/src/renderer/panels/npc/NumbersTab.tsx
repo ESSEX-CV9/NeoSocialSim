@@ -12,11 +12,10 @@ import {
 import { reloadNpcProfiles } from '../../state/npc-bus.js';
 import { usePoolsView, reloadPools } from '../../state/pools-bus.js';
 import { api, btn, btnPrimary, Field, input } from './ui.js';
-import { PersonaBands } from './PersonaBands.js';
 
 /**
  * 数值页：引擎用的旋钮。善恶/秩序双轴只呈现两个维度本身 + 实时显示「这数会被翻成哪句人话」，
- * 不再用「科普党」之类抽象代词。下接「心情翻译」编辑器（数值→人话分档桥）。
+ * 不再用「科普党」之类抽象代词。分档材料的编辑在「下行桥编辑」面板（BridgePanel）。
  */
 
 type OverrideKey = 'postsPerActiveDay' | 'postRealizeProb' | 'reactLike' | 'reactRepost' | 'reactReply' | 'stanceTolerance';
@@ -82,7 +81,6 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
   const { view } = usePoolsView();
   const [form, setForm] = useState<FormState>(() => fromProfile(profile));
   const [showAdv, setShowAdv] = useState(false);
-  const [showBands, setShowBands] = useState(false);
   const [persona, setPersona] = useState<PersonaPromptConfig | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -279,15 +277,8 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
         {msg && <span className="text-(--dim) text-xs">{msg}</span>}
       </div>
 
-      <div className="border-t border-(--border) pt-2">
-        <button className="text-(--dim) text-xs cursor-pointer" onClick={() => setShowBands((v) => !v)}>
-          <i className={showBands ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} /> 心情翻译（数值 → 喂 LLM 的人话分档桥）
-        </button>
-        {showBands && (
-          <div className="mt-2">
-            <PersonaBands handle={profile.handle} />
-          </div>
-        )}
+      <div className="border-t border-(--border) pt-2 text-(--dim) text-xs">
+        数值 → 提示词材料的分档翻译在「下行桥编辑」面板里写（NPC 设计布局的右侧格）。
       </div>
     </div>
   );
