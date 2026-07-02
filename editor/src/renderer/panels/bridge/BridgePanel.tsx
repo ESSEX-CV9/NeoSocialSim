@@ -483,9 +483,14 @@ function Ruler({
     document.addEventListener('mouseup', up);
   }
 
+  const selBand = bands[selIdx];
+
   return (
     <div>
-      <div ref={ref} className="relative h-13 select-none">
+      {/* 尺体 56px：8px 上留白 + 40px 档块（对齐 docs/下行桥编辑-mockup.html 的 .ruler/.rband） */}
+      <div ref={ref} className="relative select-none" style={{ height: 56 }}>
+        {/* 凹陷轨道：未被档覆盖的区间可读（空档=不产材料） */}
+        <div className="absolute rounded-lg" style={{ left: 0, right: 0, top: 8, height: 40, background: 'var(--panel2)' }} />
         {bands.map((b, i) => {
           const bLo = b.min ?? lo;
           const bHi = b.max ?? hi;
@@ -493,26 +498,37 @@ function Ruler({
           return (
             <div
               key={i}
-              className="absolute top-1.5 h-10 border rounded-lg cursor-pointer overflow-hidden px-2 flex flex-col justify-center"
+              className="absolute cursor-pointer overflow-hidden flex flex-col justify-center"
               style={{
                 left: `${pct(bLo)}%`,
                 width: `${Math.max(0, pct(bHi) - pct(bLo))}%`,
-                borderColor: on ? 'var(--blue)' : 'var(--border)',
+                top: 8,
+                height: 40,
+                padding: '0 8px',
+                borderRadius: 8,
+                border: `1px solid ${on ? 'var(--blue)' : 'var(--border)'}`,
                 background: on ? '#15202b' : 'var(--chip)',
                 boxShadow: i === hitIdx ? 'inset 0 0 0 2px var(--green)' : undefined,
               }}
               onClick={() => onSelect(i)}
             >
               <div className="text-xs font-semibold truncate">{b.name?.trim() || '（未命名档）'}</div>
-              <div className="text-[10px] text-(--dim) tabular-nums">{fmt(bLo)} ~ {fmt(bHi)}</div>
-              {on && !readOnly && (
-                <>
-                  <div className="absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize" style={{ background: 'var(--blue)', opacity: 0.5 }}
-                    onMouseDown={(e) => dragEdge(i, 'min', e)} title="拖动调整下界" />
-                  <div className="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize" style={{ background: 'var(--blue)', opacity: 0.5 }}
-                    onMouseDown={(e) => dragEdge(i, 'max', e)} title="拖动调整上界" />
-                </>
-              )}
+              <div className="text-[10px] text-(--dim) tabular-nums truncate">{fmt(bLo)} ~ {fmt(bHi)}</div>
+            </div>
+          );
+        })}
+        {/* 选中档的边界把手：边界上一根 3px 细杆（悬浮变蓝），浮在档块之上、不侵入内容（mockup .handle） */}
+        {selBand && !readOnly && (['min', 'max'] as const).map((edge) => {
+          const v = edge === 'min' ? (selBand.min ?? lo) : (selBand.max ?? hi);
+          return (
+            <div
+              key={edge}
+              className="absolute z-10 group flex justify-center cursor-ew-resize"
+              style={{ left: `calc(${pct(v)}% - 5.5px)`, top: 2, height: 52, width: 11 }}
+              onMouseDown={(e) => dragEdge(selIdx, edge, e)}
+              title="拖动调整边界"
+            >
+              <span className="w-0.75 rounded bg-(--dim) group-hover:bg-(--blue)" />
             </div>
           );
         })}
