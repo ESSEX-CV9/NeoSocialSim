@@ -19,7 +19,10 @@ import {
   writePersonaPrompt,
   readPersonaOverrides,
   writePersonaOverride,
+  readRelations,
+  writeRelation,
 } from './persona-files.js';
+import { readParams, writeWorldParam, deleteWorldParam, type RawParamEntry } from './param-files.js';
 import { readNpcDoc, writeNpcDoc, readNpcMacros, writeNpcMacros, isNpcDoc } from './npc-rp-files.js';
 
 /** 编辑器后端：renderer 的唯一数据源，聚合/代理社交站 admin API，承载布局存档等编辑器配置。
@@ -863,6 +866,64 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
       const id = await requireWorld(reply);
       if (!id) return reply;
       return writePersonaOverride(DATA_DIR, id, req.params.handle, req.body ?? {});
+    },
+  );
+
+  // --- 关系档（对指定某人，三层顺位最高层）：npcs/<handle>/relations/<对方handle>.json ---
+
+  app.get<{ Params: { handle: string } }>(
+    '/api/relations/:handle',
+    { schema: { tags: ['persona'], summary: '读某 NPC 的全部指定对象关系档', operationId: 'getRelations' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readRelations(DATA_DIR, id, req.params.handle);
+    },
+  );
+
+  app.put<{ Params: { handle: string; target: string }; Body: Record<string, unknown> }>(
+    '/api/relations/:handle/:target',
+    { schema: { tags: ['persona'], summary: '写某 NPC 对某对象的关系档（空=删除）', operationId: 'putRelation' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return writeRelation(DATA_DIR, id, req.params.handle, req.params.target, (req.body ?? {}) as never);
+    },
+  );
+
+  // --- 参数注册表：全局（仓库管理，只读）+ 世界级（自定义/覆盖，可写）。写入过服务端三道闸校验。 ---
+
+  app.get(
+    '/api/params',
+    { schema: { tags: ['params'], summary: '读参数注册表（全局 + 活动世界两层）', operationId: 'getParams' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readParams(DATA_DIR, id);
+    },
+  );
+
+  app.put<{ Params: { key: string }; Body: RawParamEntry }>(
+    '/api/params/:key',
+    { schema: { tags: ['params'], summary: '写世界级参数条目（自定义/覆盖内置；过校验）', operationId: 'putParam' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      try {
+        return await writeWorldParam(DATA_DIR, id, req.params.key, req.body ?? {});
+      } catch (err) {
+        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+  );
+
+  app.delete<{ Params: { key: string } }>(
+    '/api/params/:key',
+    { schema: { tags: ['params'], summary: '删世界级参数条目（自定义消失/覆盖回落全局）', operationId: 'deleteParam' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return deleteWorldParam(DATA_DIR, id, req.params.key);
     },
   );
 

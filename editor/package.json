@@ -8,6 +8,7 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "gen:openapi": "tsx scripts/gen-openapi.ts",
+    "smoke:files": "tsx src/server/param-files.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

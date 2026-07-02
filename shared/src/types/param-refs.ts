@@ -43,3 +43,18 @@ export const ALIGNMENT_NAMES: NameRef[] = [
 export const REL_NAMES: NameRef[] = [
   { key: 'affinity', zh: '对某人好感' },
 ];
+
+/** 受限算式的白名单函数（求值器与引用抽取共用同一张表）。 */
+export const EXPR_FUNCTIONS = ['min', 'max', 'abs', 'clamp', 'floor', 'ceil', 'round'] as const;
+
+/**
+ * 抽取一条公式里的引用（编辑器实时校验与后端「未知引用拒存」共用）：
+ * braced = 花括号引用 {x} 的内容；bare = 花括号外的裸标识符（函数名除外，书写规范应为花括号引用）。
+ */
+export function extractRefs(expr: string): { braced: string[]; bare: string[] } {
+  const fns = new Set<string>(EXPR_FUNCTIONS);
+  const braced = [...new Set([...expr.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]!.trim()).filter(Boolean))];
+  const stripped = expr.replace(/\{[^}]*\}/g, ' ');
+  const bare = [...new Set((stripped.match(/[A-Za-z_一-龥][A-Za-z0-9_一-龥]*/g) ?? []).filter((t) => !fns.has(t)))];
+  return { braced, bare };
+}

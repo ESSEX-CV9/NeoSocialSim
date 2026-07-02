@@ -13,6 +13,8 @@
  * 标识符在 ctx 中缺失 → 取 0（公式容错，不抛）。除零 → 0（不产生 Infinity/NaN 污染参数池）。
  */
 
+import { EXPR_FUNCTIONS } from '@socialsim/shared';
+
 type Ctx = Record<string, number>;
 
 interface Tok {
@@ -21,7 +23,7 @@ interface Tok {
 }
 
 const OPS = new Set(['+', '-', '*', '/', '%', '<', '>', '<=', '>=', '==', '!=', '?', ':']);
-const FUNCS = new Set(['min', 'max', 'abs', 'clamp', 'floor', 'ceil', 'round']);
+const FUNCS = new Set<string>(EXPR_FUNCTIONS);
 
 function tokenize(src: string): Tok[] {
   const toks: Tok[] = [];
@@ -234,13 +236,5 @@ export function evalExprStrict(expr: string, ctx: Ctx): number {
   return v;
 }
 
-/**
- * 抽取一条公式里的引用（供编辑器/后端做「未知引用拒存」校验）：
- * braced = 花括号引用 {x} 的内容；bare = 花括号外的裸标识符（函数名除外，书写规范应为花括号）。
- */
-export function extractRefs(expr: string): { braced: string[]; bare: string[] } {
-  const braced = [...new Set([...expr.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]!.trim()).filter(Boolean))];
-  const stripped = expr.replace(/\{[^}]*\}/g, ' ');
-  const bare = [...new Set((stripped.match(/[A-Za-z_一-龥][A-Za-z0-9_一-龥]*/g) ?? []).filter((t) => !FUNCS.has(t)))];
-  return { braced, bare };
-}
+// 引用抽取 extractRefs 上移 @socialsim/shared（param-refs.ts）——编辑器后端校验与此处共用一份，此处 re-export。
+export { extractRefs } from '@socialsim/shared';
