@@ -462,6 +462,13 @@ function Ruler({
     ev.preventDefault();
     ev.stopPropagation();
     const rect = ref.current!.getBoundingClientRect();
+    const eps = hi - lo <= 1 ? 0.02 : 1;
+    // 起拖时锁定"贴在同一分界上的邻档"：相连的两档分界一起移动（拖开各自独立后不再回粘）。
+    const start = bands[i]!;
+    const startEdge = edge === 'min' ? (start.min ?? lo) : (start.max ?? hi);
+    const buddy = bands.findIndex((x, j) =>
+      j !== i && (edge === 'min' ? (x.max ?? hi) === startEdge : (x.min ?? lo) === startEdge),
+    );
     const move = (e: MouseEvent): void => {
       let v = lo + ((e.clientX - rect.left) / rect.width) * (hi - lo);
       v = Math.max(lo, Math.min(hi, v));
@@ -469,10 +476,20 @@ function Ruler({
       const b = bands[i]!;
       const bLo = b.min ?? lo;
       const bHi = b.max ?? hi;
-      const eps = hi - lo <= 1 ? 0.02 : 1;
+      const nb = buddy >= 0 ? bands[buddy]! : null;
       const next = [...bands];
-      if (edge === 'min') next[i] = { ...b, min: Math.min(v, bHi - eps) };
-      else next[i] = { ...b, max: Math.max(v, bLo + eps) };
+      if (edge === 'min') {
+        // 钳位：本档不压扁；有邻档时邻档也不压扁。
+        const floor = nb ? (nb.min ?? lo) + eps : lo;
+        v = Math.max(floor, Math.min(v, bHi - eps));
+        next[i] = { ...b, min: v };
+        if (nb) next[buddy] = { ...nb, max: v };
+      } else {
+        const ceil = nb ? (nb.max ?? hi) - eps : hi;
+        v = Math.min(ceil, Math.max(v, bLo + eps));
+        next[i] = { ...b, max: v };
+        if (nb) next[buddy] = { ...nb, min: v };
+      }
       onChange(next);
     };
     const up = (): void => {
@@ -618,7 +635,7 @@ function NewParamModal({ onCreated, onClose }: { onCreated: (key: string) => voi
   const lab = 'w-20 shrink-0 text-[11px] text-(--dim)';
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center" onClick={onClose}>
-      <div className="w-[420px] bg-(--panel) border border-(--border) rounded-xl p-4 flex flex-col gap-2.5" onClick={(e) => e.stopPropagation()}>
+      <div className="w-105 bg-(--panel) border border-(--border) rounded-xl p-4 flex flex-col gap-2.5" onClick={(e) => e.stopPropagation()}>
         <div className="font-semibold text-sm">定义新参数</div>
         <div className={row}>
           <span className={lab}>名字</span>
