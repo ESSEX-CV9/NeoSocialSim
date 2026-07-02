@@ -258,7 +258,7 @@ export function describePersonaDims(dataDir: string, worldId: string, entity: En
         ...(b.max !== undefined ? { max: b.max } : {}),
         hit: b === hitBand,
       }));
-      dims.push({ group: group as PersonaDimGroup, name, value, range: rangeOf(group, name, params), bands });
+      dims.push({ group: group as PersonaDimGroup, name, zh: dimDisplayName(group, name, params), value, range: rangeOf(group, name, params), bands });
     }
   }
   return dims;

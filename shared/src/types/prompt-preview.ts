@@ -31,7 +31,10 @@ export interface PersonaDimBand {
 /** 一个可拨的下行桥维度：当前值 + 滑块范围 + 分档（用于标尺与命中高亮）。 */
 export interface PersonaDim {
   group: PersonaDimGroup;
+  /** 稳定键（引擎键）。 */
   name: string;
+  /** 中文显示名（面板显示用；缺省回落 name）。 */
+  zh?: string;
   /** 当前（假想）值。 */
   value: number;
   /** 滑块范围 [lo, hi]。 */

@@ -112,7 +112,7 @@ export function PromptPreviewPanel(_props: IDockviewPanelProps) {
           {dims.map((d) => (
             <div key={`${d.group}.${d.name}`} className="bg-(--chip) border border-(--border) rounded p-2">
               <div className="flex items-center justify-between text-[11px] mb-1">
-                <span className="text-(--dim)">{GROUP_LABEL[d.group]}·{d.name}</span>
+                <span className="text-(--dim)" title={`${GROUP_LABEL[d.group]} · ${d.name}`}>{d.zh ?? d.name}</span>
                 <span className="text-(--text)">{(ov[d.name] ?? d.value).toFixed(d.range[1] - d.range[0] <= 1 ? 2 : 0)}</span>
               </div>
               <input
