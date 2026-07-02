@@ -3,7 +3,7 @@ import { logger } from '../logger.js';
 
 /**
  * 参数注册表：把 data/global-config/params.json（+ 世界级覆盖）解析成带元信息的参数清单。
- * 设计见 docs/m5-llm-statemachine-bridge.md §4。参数引擎（param-engine.ts）与下/上行桥按此驱动。
+ * 设计见 docs/llm-layer/m5-llm-statemachine-bridge.md §4。参数引擎（param-engine.ts）与下/上行桥按此驱动。
  *
  * 这是「每个被驱动 NPC 一份的标量参数」的元信息源（情绪五维 + 作者自定义）。
  * 关系好感是「每对关系一份」、结构不同，不在此表（仍由 relationship 组件承载）。

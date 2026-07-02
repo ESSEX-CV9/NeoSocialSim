@@ -1,6 +1,6 @@
 /**
  * 人设话术配置（作者资产）：把 NPC 的数值（alignment / traits / mood / 自定义参数）翻成"怎么演"的自然语言
- * 喂给 LLM（下行桥，设计 docs/m5-llm-statemachine-bridge.md §3.1）。引擎只按数值命中档，说出来的每句话都是
+ * 喂给 LLM（下行桥，设计 docs/llm-layer/m5-llm-statemachine-bridge.md §3.1）。引擎只按数值命中档，说出来的每句话都是
  * 作者写的；裸数字只给引擎、不给 LLM。这是编辑器↔模拟器的跨进程契约——编辑器面板编辑文件、模拟器读文件
  * 组装提示词，故类型放 shared。全局默认存 data/global-config/persona-prompt.json（入 git）+ 每 NPC 覆盖按
  * handle 存世界级 persona-overrides.json。

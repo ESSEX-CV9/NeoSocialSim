@@ -1,5 +1,5 @@
 /**
- * 受限算式语言（设计 docs/m5-llm-statemachine-bridge.md §4.5）。
+ * 受限算式语言（设计 docs/llm-layer/m5-llm-statemachine-bridge.md §4.5）。
  *
  * 作者写的参数公式（累积型的变化速率、派生型的取值）用这套算式表达。它**受限、可审计**：
  * 只解析数字、标识符（从 ctx 取参数/persona 值）、四则运算、括号、一元负号，以及白名单函数

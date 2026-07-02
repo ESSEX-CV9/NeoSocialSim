@@ -7,7 +7,7 @@ import { evalExpr } from '../tuning/expr.js';
 import { clamp, req } from '../systems/sm/util.js';
 
 /**
- * 参数引擎（设计 docs/m5-llm-statemachine-bridge.md §4）：维护「一池数值」。
+ * 参数引擎（设计 docs/llm-layer/m5-llm-statemachine-bridge.md §4）：维护「一池数值」。
  *
  * 每 tick 固定更新顺序（§4.6）：
  *   ① 内置自衰减与动态（线性/缓动回归基线、energy/boredom 专属动态）

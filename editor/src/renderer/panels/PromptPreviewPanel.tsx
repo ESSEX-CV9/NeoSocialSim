@@ -5,7 +5,7 @@ import { useNpcProfiles, reloadNpcProfiles } from '../state/npc-bus.js';
 import { usePromptPreview, runPromptPreview, runPromptForReal, useStatusPreview, runStatusPreview } from '../state/prompt-preview-bus.js';
 
 /**
- * 提示词预览面板（设计 docs/m5-editor-design.md §5）：选一个角色、用滑块把它的参数拨到一个假想状态，
+ * 提示词预览面板（设计 docs/llm-layer/m5-editor-design.md §5）：选一个角色、用滑块把它的参数拨到一个假想状态，
  * 看模拟器下行桥真引擎拼出的完整提示词（逐块标来源），并能「真跑一次」让大模型就这段提示词写一条出来。
  *
  * 状态由滑块完全决定（每个维度都作为覆盖发给引擎），所以预览不受模拟器里该角色实时态漂移影响。

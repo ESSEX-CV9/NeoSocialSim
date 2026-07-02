@@ -5,7 +5,7 @@ import type { WorldPost } from '../systems/sm/world-view.js';
 import type { EngineCtx } from '../systems/sm/engine-ctx.js';
 
 /**
- * 内容来源接口（设计 docs/m5-llm-statemachine-bridge.md §6.4）：把「措辞」从确定性逻辑抽出来。
+ * 内容来源接口（设计 docs/llm-layer/m5-llm-statemachine-bridge.md §6.4）：把「措辞」从确定性逻辑抽出来。
  *
  * 状态机在「该发了」时由调度 + 立场两层算出一张**结构化动作请求**（谁、什么形态、什么立场/话题），
  * 交给内容来源「产文字」。状态机的调度与发帖逻辑只依赖本接口，不关心文字到底来自模板、库存还是大模型。

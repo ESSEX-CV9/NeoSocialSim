@@ -4,7 +4,7 @@ import type { ParamOp, AppliedOp, RejectedOp, UpBridgeResult } from '@socialsim/
 import { clampToRange } from '../state/param-engine.js';
 
 /**
- * 上行桥（设计 docs/m5-llm-statemachine-bridge.md §3.2）：把 Status agent 的粗粒度操作翻成具体数值变化。
+ * 上行桥（设计 docs/llm-layer/m5-llm-statemachine-bridge.md §3.2）：把 Status agent 的粗粒度操作翻成具体数值变化。
  *
  * agent 不直接填数字，只发两种操作：
  *  - 增量（delta）：在当前值上按「小/中/大幅」加减，尊重已积累历史，日常默认。

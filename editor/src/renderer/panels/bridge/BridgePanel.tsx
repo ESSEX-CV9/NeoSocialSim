@@ -16,7 +16,7 @@ import { DefCard } from './DefCard.js';
 import { buildKnownRefs, traitRange, type RefEntry } from './expr-utils.js';
 
 /**
- * 下行桥编辑面板（设计 docs/m5-editor-design.md §3.2；形态经 docs/下行桥编辑-mockup.html 迭代定型）：
+ * 下行桥编辑面板（设计 docs/llm-layer/m5-editor-design.md §3.2；形态经 docs/下行桥编辑-mockup.html 迭代定型）：
  * 左=参数列表（中文名分组；角色作用域下关系区按"人"列条目——人是一级入口）；
  * 右=运作设置卡（注册表参数）+ 横标尺分档（选中档可拖边界）+ 档编辑区（档名/行为指导/结构化例帖/三字段/扩展段）。
  * 作用域：全局默认（写世界的"一般人"）/ 角色覆盖（维度级跟随/覆盖 + 对指定某人的专属关系档）。

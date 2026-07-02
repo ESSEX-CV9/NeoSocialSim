@@ -10,7 +10,7 @@ import { req } from '../systems/sm/util.js';
 import { logger } from '../logger.js';
 
 /**
- * 下行桥·模拟器侧消费（设计 docs/m5-llm-statemachine-bridge.md §3.1）：把角色当前数值翻成喂 RP 的提示词。
+ * 下行桥·模拟器侧消费（设计 docs/llm-layer/m5-llm-statemachine-bridge.md §3.1）：把角色当前数值翻成喂 RP 的提示词。
  *
  * 直读世界文件夹配置（模拟器自己读文件、不绕社交站）：
  *   全局默认分档 data/global-config/persona-prompt.json

@@ -1,12 +1,12 @@
 /**
- * 提示词预览契约（编辑器后端 ↔ 模拟器本地控制接口，见 docs/m5-editor-design.md §5）。
+ * 提示词预览契约（编辑器后端 ↔ 模拟器本地控制接口，见 docs/llm-layer/m5-editor-design.md §5）。
  *
  * 预览面板让作者在跑模拟前看到「角色的一堆参数怎么拼成喂给大模型的那段提示词」：拨参数滑块构造一个
  * 假想状态 → 模拟器用**真引擎**（下行桥组装器 buildPersonaPrompt）拼出提示词、逐块标来源 → 面板展示，
  * 并可「真跑一次」让 RP 就这段提示词生成内容。预览须用模拟器真引擎、不在编辑器自算副本，故类型放 shared。
  *
  * 本片（第一片）的下行桥分档维度只覆盖现有三组（alignment/traits/mood），尚未泛化到统一参数注册表的
- * 自定义参数——那属第三片（见 docs/m5-llm-layer-roadmap.md、docs/m5-editor-design.md §8）。
+ * 自定义参数——那属第三片（见 docs/llm-layer/m5-llm-layer-roadmap.md、docs/llm-layer/m5-editor-design.md §8）。
  */
 
 /** 拼好提示词的逐块明细（供预览面板逐块显示并标注来源）。模拟器组装器与预览响应共用。 */

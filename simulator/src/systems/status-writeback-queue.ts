@@ -10,7 +10,7 @@ import { req } from './sm/util.js';
 import { logger } from '../logger.js';
 
 /**
- * Status 回写异步队列（设计 docs/m5-llm-statemachine-bridge.md §4.6 步骤③）。
+ * Status 回写异步队列（设计 docs/llm-layer/m5-llm-statemachine-bridge.md §4.6 步骤③）。
  *
  * 为什么不在 stepFsm 里 await：正常规模下一个世界可能有多个 pure_llm 账号同时在线，
  * Status 回写是 LLM 调用（几秒级），串行 await 会把 tick 拉到几十秒。

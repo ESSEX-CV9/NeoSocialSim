@@ -1,5 +1,5 @@
 /**
- * Status 回写预览契约（编辑器后端 ↔ 模拟器本地控制接口，见 docs/m5-editor-design.md §5 反向视图）。
+ * Status 回写预览契约（编辑器后端 ↔ 模拟器本地控制接口，见 docs/llm-layer/m5-editor-design.md §5 反向视图）。
  *
  * 反向预览让作者检验「一件事对角色意味着什么」：输入一段"发生的事"，模拟器跑一次 Status agent，
  * 返回它发了哪些参数操作、各参数 before→after。这是预览面板的另一半——正向看提示词、反向看参数变化。

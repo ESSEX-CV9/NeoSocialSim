@@ -10,7 +10,7 @@ import type { StatusEvent } from '@socialsim/shared';
  */
 
 /**
- * 参数池（一池数值，见 docs/m5-llm-statemachine-bridge.md §4）：以「参数名 → 当前值」记录。
+ * 参数池（一池数值，见 docs/llm-layer/m5-llm-statemachine-bridge.md §4）：以「参数名 → 当前值」记录。
  * 元信息（范围/类型/基线/衰减/公式/上行桥刻度）在通用参数注册表 data/global-config/params.json，
  * 由 ParamRegistry/param-engine 驱动；本类型只是值表。情绪五维是其内置种子成员，作者可往里加自定义参数
  * （如「恰饭压力」），无需改本类型——故是开放的字符串键表，而非写死五维。
