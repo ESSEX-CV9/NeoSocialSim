@@ -20,7 +20,7 @@ import { LlmContentSource } from './content-source/llm-content-source.js';
 import { ContentRouter } from './content-source/router.js';
 import { StatusWritebackQueue } from './systems/status-writeback-queue.js';
 import { buildPersonaPrompt, describePersonaDims, readCharacterProfile } from './prompt/persona-prompt.js';
-import { assembleLiveContext, type PromptLiveContext } from './prompt/live-context.js';
+import { assembleLiveContext, renderLifeLines, type PromptLiveContext } from './prompt/live-context.js';
 import { runRpGeneration } from './agents/rp.js';
 import type { LoadedPools, PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse, StatusPreviewRequest, StatusPreviewResponse } from '@socialsim/shared';
 import { runStatusManage } from './agents/status.js';
@@ -264,7 +264,7 @@ export class Simulator {
       : new ContentRouter({ pool });
     // Status 回写异步队列：有 LLM 时创建，无则 null（pure_llm 账号的回写不触发）。
     const statusQueue = this.llm
-      ? new StatusWritebackQueue(this.llm, this.llmScheduler, this.tuning, this.traceSink, this.config.dataDir)
+      ? new StatusWritebackQueue(this.llm, this.llmScheduler, this.tuning, this.traceSink, this.config.dataDir, this.npcState)
       : null;
 
     const systems: System[] = [
@@ -318,13 +318,15 @@ export class Simulator {
   }
 
   /** 预览路径的近期窗口装配：自我时间线走真站 API；预览暂无回复任务，串上文依赖给空实现。 */
-  private previewLive(e: Entity): Promise<PromptLiveContext> {
-    return assembleLiveContext(
+  private async previewLive(e: Entity): Promise<PromptLiveContext> {
+    const live = await assembleLiveContext(
       { api: this.api, postById: async () => undefined, threadReplies: async () => [] },
       e,
       this.tuning,
       this.simNow(),
     );
+    live.lifeLines = this.npcState.listLifeLines(e.profile.userId);
+    return live;
   }
 
   /** 控制接口：拼提示词预览（下行桥真引擎 + 近期窗口必给块 + 可拨维度），供编辑器预览面板。 */
@@ -370,9 +372,11 @@ export class Simulator {
     if (!e) return { error: `当前世界没有被驱动的账号 @${preq.handle}` };
     try {
       const personaText = readCharacterProfile(this.config.dataDir, worldId, preq.handle);
+      const lifeLines = this.npcState.listLifeLines(e.profile.userId);
       const ops = await runStatusManage(st.provider, st.model, this.llmScheduler, this.tuning, e, {
         eventDesc: preq.event,
         ...(personaText ? { personaText } : {}),
+        ...(lifeLines.length ? { lifeLinesDesc: renderLifeLines(lifeLines) } : {}),
       });
       const result = applyParamOps(e, ops, this.tuning);
       return { ops, applied: result.applied, rejected: result.rejected };

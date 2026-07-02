@@ -78,7 +78,7 @@ export class LlmContentSource implements ContentSource {
           }
         : undefined;
 
-      // 1) 近期窗口装配（必给：自我时间线 + 串上文；近身事件已在 entity.recentEvents）
+      // 1) 近期窗口装配（必给：自我时间线 + 串上文 + 进行中生活线；近身事件已在 entity.recentEvents）
       const live = await assembleLiveContext(
         {
           api: this.api,
@@ -90,6 +90,7 @@ export class LlmContentSource implements ContentSource {
         ctx.simNow,
         parent,
       );
+      live.lifeLines = ctx.store.listLifeLines(entity.profile.userId);
 
       const task = buildTask(request, target);
 

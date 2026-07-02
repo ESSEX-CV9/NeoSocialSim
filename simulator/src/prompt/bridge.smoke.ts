@@ -116,6 +116,24 @@ try {
   ok(!prompt.sections.some((s) => s.title === '当下'), '不传 live 不出近期窗口块');
   e.recentEvents.length = 0;
 
+  // ---- 生活线块与私密相关性门控（设计 m5-context-assembly §7.2/§7.3）----
+  const lifeLive: PromptLiveContext = {
+    nowSim: NOW, selfPosts: [],
+    lifeLines: [
+      { id: 'nag', title: '赶工雷电将军的薙刀道具', status: '上腻子打磨中，进度慢半天，打算做完发九图。', startedAt: NOW - 40 * 3_600_000, updatedAt: NOW - 3_600_000, visibility: 'public' },
+      { id: 'fam', title: '家里在催相亲', status: '妈妈这周又打了两个电话，烦但没跟任何网友提过。', startedAt: NOW - 100 * 3_600_000, updatedAt: NOW - 3_600_000, visibility: 'private' },
+    ],
+  };
+  const lifeText = (p: RpPrompt): string => p.sections.find((s) => s.title === '你最近的日子')?.text ?? '';
+  const pf1 = buildPersonaPrompt(dataDir, WORLD, e, '发一条顶层帖', tuning, undefined, { live: lifeLive });
+  ok(lifeText(pf1).includes('薙刀') && !lifeText(pf1).includes('相亲'), '公开条目进生活线块、私密默认不进');
+  ok(!pf1.system.includes('秘密') && !pf1.system.includes('私密'), '生活线块不出现"秘密/私密"字样（隔离靠不进上下文，不靠叮嘱）');
+  const pf2 = buildPersonaPrompt(dataDir, WORLD, e, '回复这条：「相亲那事你考虑得怎么样了」', tuning, undefined, { live: lifeLive });
+  ok(lifeText(pf2).includes('相亲'), '任务触到私密条目（词面重叠）→ 门控放行');
+  const lifeLive3: PromptLiveContext = { ...lifeLive, lifeLines: lifeLive.lifeLines!.map((l) => (l.id === 'fam' ? { ...l, affectsMood: true } : l)) };
+  const pf3 = buildPersonaPrompt(dataDir, WORLD, e, '发一条顶层帖', tuning, undefined, { live: lifeLive3 });
+  ok(lifeText(pf3).includes('相亲'), '推演标"正影响情绪"→ 门控放行');
+
   // ---- 关系下行桥（三层落点顺位：指定对象 → 任何人 → 全局）----
   const target = { userId: '8001', handle: 'kira_photo', displayName: 'KIRA' };
   // 无对象：不出现关系块。

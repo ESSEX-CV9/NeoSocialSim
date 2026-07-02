@@ -7,7 +7,7 @@ import type { TuningService } from '../tuning/tuning-service.js';
 import { TRAIT_MAX } from '../ecs/derive-npc.js';
 import type { ParamRegistry } from '../state/param-registry.js';
 import { req } from '../systems/sm/util.js';
-import { fmtSimTime, renderRecentEvents, renderSelfTimeline, renderThread, type PromptLiveContext } from './live-context.js';
+import { fmtSimTime, gateLifeLines, renderLifeLines, renderRecentEvents, renderSelfTimeline, renderThread, type PromptLiveContext } from './live-context.js';
 import { logger } from '../logger.js';
 
 /**
@@ -261,6 +261,18 @@ export function buildPersonaPrompt(
   // 2c) 近期窗口必给块（设计 docs/llm-layer/m5-context-assembly.md §3.1）：她此刻脑子里本来就装着的东西。
   if (live) {
     const windowMs = req<number>(tuning, 'context.recentWindow.simHours') * 3_600_000;
+    // 生活线（§7.2）：公开条目全量；私密条目按相关性门控（触发文本=本次任务）。帖子从线上长出来。
+    if (live.lifeLines?.length) {
+      const gated = gateLifeLines(live.lifeLines, task);
+      const privateCount = gated.filter((l) => l.visibility === 'private').length;
+      if (gated.length) {
+        sections.push({
+          title: '你最近的日子',
+          source: `生活线（进行中 ${gated.length} 条${privateCount ? `，含门控放行 ${privateCount} 条` : ''}）`,
+          text: renderLifeLines(gated),
+        });
+      }
+    }
     if (live.selfPosts.length) {
       sections.push({
         title: '你最近发过的',

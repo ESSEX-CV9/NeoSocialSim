@@ -5,7 +5,7 @@ import type { TuningService } from '../tuning/tuning-service.js';
 import { AgentRuntime } from '../llm/agent-runtime.js';
 import { createReadToolExecutor } from '../llm/tools.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
-import { renderRecentEvents, renderSelfTimeline, type PromptLiveContext } from '../prompt/live-context.js';
+import { renderLifeLines, renderRecentEvents, renderSelfTimeline, type PromptLiveContext } from '../prompt/live-context.js';
 import { req } from '../systems/sm/util.js';
 import { logger } from '../logger.js';
 
@@ -23,7 +23,8 @@ const CA_SYSTEM = `你是内容生产前的"档案员"。写手马上要以某�
 用工具按需查：browse_timeline 看大家最近在聊什么、search_posts 按关键词搜旧帖、get_user_posts 看某人的帖、
 read_lore/list_lore 查世界设定、read_npc_profile 看某人是谁。
 不要自己写帖子、不要做任何发帖/点赞动作。最后把找到的**增量信息**整理成一份材料交给写手；
-写手已有的信息不要复述；确实没有值得补的就明说"没有需要补充的"。`;
+写手已有的信息不要复述；确实没有值得补的就明说"没有需要补充的"。
+ta 标注"未公开"的私事只供你判断检索方向，**不得**写进给写手的材料。`;
 
 export interface CaResult {
   material: string;
@@ -50,6 +51,13 @@ export function buildCaUserMessage(tuning: TuningService, briefing: CaBriefing):
   const parts: string[] = [];
   parts.push(`【你在为谁备料】@${entity.profile.handle}(${entity.profile.displayName})`);
   parts.push(`【ta 是谁】\n${personaText ?? '（无人设文件）'}`);
+  const activeLines = (live.lifeLines ?? []).filter((l) => !l.archived);
+  if (activeLines.length) {
+    const rendered = activeLines
+      .map((l) => `${l.visibility === 'private' ? '（未公开）' : ''}${renderLifeLines([l])}`)
+      .join('\n');
+    parts.push(`【ta 最近的日子（进行中）】\n${rendered}`);
+  }
   const selfText = renderSelfTimeline(live.selfPosts);
   if (selfText) parts.push(`【ta 最近发过的】\n${selfText}`);
   const eventsText = renderRecentEvents(entity.recentEvents, live.nowSim, windowMs);

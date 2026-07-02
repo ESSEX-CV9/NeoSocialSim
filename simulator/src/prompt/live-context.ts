@@ -1,4 +1,4 @@
-import type { StatusEvent } from '@socialsim/shared';
+import type { LifeLineEntry, StatusEvent } from '@socialsim/shared';
 import type { ApiClient } from '../api-client.js';
 import type { Entity } from '../ecs/types.js';
 import type { TuningService } from '../tuning/tuning-service.js';
@@ -42,6 +42,8 @@ export interface PromptLiveContext {
   threadPath?: ThreadEntry[];
   /** 她自己在该串里说过、但不在路径上的发言（旧→新）。 */
   selfInThread?: ThreadEntry[];
+  /** 进行中的生活线（含私密——RP 块内部按门控过滤；CA 拿全量）。调用方从 store 取后填入。 */
+  lifeLines?: LifeLineEntry[];
 }
 
 /** 装配器对世界读数的依赖（实时路径给 WorldView 的方法；预览路径给 API 兜底实现）。 */
@@ -150,6 +152,36 @@ export function renderRecentEvents(events: StatusEvent[], nowSim: number, window
   return events
     .filter((ev) => nowSim - ev.simTime <= windowMs)
     .map((ev) => `-（${fmtSimTime(ev.simTime)}）${ev.description}`)
+    .join('\n');
+}
+
+/**
+ * 私密生活线的相关性门控（设计 m5-context-assembly §7.3）：私密条目默认不进 RP 上下文，仅当
+ * ① 推演标了 affectsMood（当前正影响她的情绪表达），或 ② 本次触发内容触到该条目（触发文本
+ * 与条目标题有词面重叠）时带入。带入时与公开条目同样渲染——写成"这是你日子的一部分"、不标秘密。
+ */
+export function gateLifeLines(lines: LifeLineEntry[], triggerText: string): LifeLineEntry[] {
+  return lines.filter((l) => {
+    if (l.archived) return false;
+    if (l.visibility !== 'private') return true;
+    if (l.affectsMood) return true;
+    return titleTokens(l.title).some((tok) => triggerText.includes(tok));
+  });
+}
+
+/** 标题拆词：各连续词段的全部二字滑窗（中文无空格分词，按二字窗做词面匹配；偶发多放行一条私密线无害）。 */
+function titleTokens(title: string): string[] {
+  const tokens: string[] = [];
+  for (const seg of title.split(/[\s，。、！？「」『』（）()：:；;·…—-]+/)) {
+    for (let i = 0; i + 2 <= seg.length; i++) tokens.push(seg.slice(i, i + 2));
+  }
+  return tokens;
+}
+
+/** 生活线块正文（每条：标题 + 起讫时间 + 写满的现状叙述）。RP/CA/Status 共用同一形态。 */
+export function renderLifeLines(lines: LifeLineEntry[]): string {
+  return lines
+    .map((l) => `- ${l.title}（自 ${fmtSimTime(l.startedAt)}，更新于 ${fmtSimTime(l.updatedAt)}）：${l.status}`)
     .join('\n');
 }
 

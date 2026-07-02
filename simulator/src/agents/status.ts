@@ -80,6 +80,8 @@ export interface StatusInput {
   personaText?: string;
   /** 事件相关人的好感现值描述（逐人一行）。 */
   relationsDesc?: string;
+  /** 进行中生活线摘要（赶工期被催稿和闲期被催稿，心理冲击不同）。 */
+  lifeLinesDesc?: string;
 }
 
 /**
@@ -103,6 +105,7 @@ export function buildStatusUserMessage(
   });
   const parts: string[] = [];
   if (input.personaText) parts.push(`【这个角色是谁】\n${input.personaText}`);
+  if (input.lifeLinesDesc) parts.push(`【ta 最近的日子】\n${input.lifeLinesDesc}`);
   parts.push(`【发生在 @${entity.profile.handle} 身上的事】\n${input.eventDesc}`);
   if (input.relationsDesc) parts.push(`【ta 与事件相关人的关系现状】\n${input.relationsDesc}`);
   parts.push(`【可调参数（含当前值）】\n${paramLines.join('\n')}`);

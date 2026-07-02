@@ -4,9 +4,11 @@ import type { LlmResolver } from '../llm/registry.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { TraceSink } from '../trace/trace-sink.js';
+import type { NpcStateStore } from '../state/npc-state-store.js';
 import { runStatusManage } from '../agents/status.js';
 import { applyParamOps } from '../prompt/up-bridge.js';
 import { readCharacterProfile } from '../prompt/persona-prompt.js';
+import { renderLifeLines } from '../prompt/live-context.js';
 import { req } from './sm/util.js';
 import { logger } from '../logger.js';
 
@@ -45,6 +47,8 @@ export class StatusWritebackQueue {
     private tuning: TuningService,
     private trace: TraceSink,
     private dataDir: string,
+    /** 供取进行中生活线摘要（判断事件冲击的语境）。 */
+    private store: NpcStateStore,
   ) {}
 
   /** 入队一个回写任务。队列满时丢弃最旧的。 */
@@ -99,6 +103,7 @@ export class StatusWritebackQueue {
       const worldId = this.tuning.worldId;
       const personaText = worldId ? readCharacterProfile(this.dataDir, worldId, handle) : null;
       const relations = relationsDesc(entity, events);
+      const lifeLines = this.store.listLifeLines(entity.profile.userId);
       const ops: ParamOp[] = await runStatusManage(
         resolved.provider,
         resolved.model,
@@ -109,6 +114,7 @@ export class StatusWritebackQueue {
           eventDesc,
           ...(personaText ? { personaText } : {}),
           ...(relations ? { relationsDesc: relations } : {}),
+          ...(lifeLines.length ? { lifeLinesDesc: renderLifeLines(lifeLines) } : {}),
         },
       );
 

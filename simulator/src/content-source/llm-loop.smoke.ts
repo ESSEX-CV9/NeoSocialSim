@@ -101,7 +101,8 @@ async function run(): Promise<void> {
   e.mood.valence = 60;
 
   const SIMNOW = 1_700_000_000_000;
-  const ctx = { tuning, simNow: SIMNOW, log: () => {} } as unknown as EngineCtx;
+  const storeStub = { listLifeLines: () => [] };
+  const ctx = { tuning, simNow: SIMNOW, store: storeStub, log: () => {} } as unknown as EngineCtx;
 
   // ---- 产出半圈：CA → RP ----
   const llm = new LlmContentSource(resolver, scheduler, fakeApi, dataDir, 'admintok');
@@ -143,14 +144,16 @@ async function run(): Promise<void> {
     eventDesc: 'x',
     personaText: '【人设占位】',
     relationsDesc: '- @bob：你对 ta 的好感 -70（-100 宿敌 … +100 挚友）',
+    lifeLinesDesc: '- 赶工薙刀（自 6-28，更新于 7-1）：上腻子打磨中',
   });
+  ok(smsg.includes('赶工薙刀'), 'Status 输入含进行中生活线摘要');
   ok(smsg.includes('当前 80.0') && smsg.includes('当前 60.0'), 'Status 输入含可调参数当前值（confidence=80/valence=60）');
   ok(smsg.includes('【人设占位】') && smsg.includes('好感 -70'), 'Status 输入含人设与关系现值');
 
   // ---- 近身事件流水（recordNpcEvent 双落点 + 环形上限）----
   e.recentEvents.length = 0;
   e.flags.pendingStatusEvents = [];
-  const dummyQueueForRecord = new StatusWritebackQueue(resolver, scheduler, tuning, new TraceSink(dataDir), dataDir);
+  const dummyQueueForRecord = new StatusWritebackQueue(resolver, scheduler, tuning, new TraceSink(dataDir), dataDir, storeStub as never);
   recordNpcEvent(e, { kind: 'like_received', simTime: SIMNOW, description: '@bob 赞了你', fromUserId: '9001', fromHandle: 'bob' }, dummyQueueForRecord, tuning, false);
   ok(e.recentEvents.length === 1 && e.flags.pendingStatusEvents.length === 0, '点赞只进近身流水、不进回写列表（forStatus=false）');
   recordNpcEvent(e, { kind: 'reply_received', simTime: SIMNOW, description: '@bob 回复了你', fromUserId: '9001', fromHandle: 'bob' }, dummyQueueForRecord, tuning);
@@ -203,7 +206,7 @@ async function run(): Promise<void> {
   // 重置参数到已知值
   e.mood.confidence = 80;
   e.mood.valence = 60;
-  const queue = new StatusWritebackQueue(resolver, scheduler, tuning, trace, dataDir);
+  const queue = new StatusWritebackQueue(resolver, scheduler, tuning, trace, dataDir, storeStub as never);
   queue.enqueue({ entity: e, events: [{ kind: 'reply_received', simTime: SIMNOW, description: '你被一群人围着嘲讽“就会恰饭”', fromUserId: '9001', fromHandle: 'bob' }], simTime: SIMNOW });
   // 等异步处理完成
   await new Promise((r) => setTimeout(r, 200));
