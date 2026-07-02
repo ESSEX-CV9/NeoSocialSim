@@ -1,0 +1,95 @@
+/**
+ * 生活线 / 发帖意向 / 旁白剧情类型（设计 docs/llm-layer/m5-context-assembly.md §4/§7/§8）。
+ *
+ * 生活线 = 角色自己视角的"我最近的日子"，由若干条"进行中的事"构成，生活线推演 agent 按模拟时间推进；
+ * 发帖意向 = 她自己排的发帖计划（引擎只当闹钟）；旁白 = 世界级导演材料，只喂推演、不进 CA/RP/Status。
+ * 运行态存模拟器独占的 npc-state.db；作者基线在 npcs/<handle>/lifeline.yaml 与世界 narrative.yaml（文件为准）。
+ * 模拟器与编辑器后端（只读展示 + 控制口手改契约）共用这些类型，故放 shared。
+ */
+
+/** 生活线条目关联的素材引用（搜媒体候选 URL 或已入库 mediaId）。 */
+export interface LifeMediaRef {
+  url?: string;
+  mediaId?: string;
+  /** 这素材是什么（如「薙刀成品照」）。 */
+  note?: string;
+}
+
+/** 一条"进行中的事"。status 必须是写满写具体的一段叙述，不得一句话概括。 */
+export interface LifeLineEntry {
+  /** 条目稳定 id（推演工具与手改按它指认）。 */
+  id: string;
+  /** 一句话指认这件事。 */
+  title: string;
+  /** 当前状态叙述：进展到哪、她的感受、接下来预期（写满）。 */
+  status: string;
+  /** 开始 / 最近更新的模拟时间（ms）。带时间戳才能表达"这事持续多久了"。 */
+  startedAt: number;
+  updatedAt: number;
+  /** 公开=进 RP 必给；私密=默认不进，仅相关性门控放行。 */
+  visibility: 'public' | 'private';
+  /** 推演标记：此私密条目当前正影响她的情绪表达（门控放行的第二条路）。 */
+  affectsMood?: boolean;
+  /** 关联素材（一致性锚：同一条线的帖复用同组素材）。 */
+  media?: LifeMediaRef[];
+  /** 完结归档：归档条目不进任何必给块，只留一行索引供 CA 检索。 */
+  archived?: boolean;
+  archivedAt?: number;
+  /** 归档一行索引（如「6 月为漫展赶工薙刀，通宵三天完成，发图反响好」）。 */
+  archiveSummary?: string;
+}
+
+/** 一条发帖意向（她自己的计划）。引擎到点唤起 RP 回合；意向只是意向，回合里她可临时改主意。 */
+export interface LifeIntent {
+  id: string;
+  /** 大致想发的模拟时刻（ms）。 */
+  dueAt: number;
+  /** 想聊什么（如「晚上发九图交货帖」）。 */
+  note: string;
+  /** 绑哪条生活线（可空）。 */
+  lineId?: string;
+  /** pending=待发；done=已发；skipped=她临时不发/过期放弃。 */
+  status: 'pending' | 'done' | 'skipped';
+  createdAt: number;
+}
+
+/** 一条旁白事件（作者手写的世界级"正在发生什么"）。只进生活线推演的上下文。 */
+export interface NarrativeEvent {
+  id: string;
+  title: string;
+  /** 写满的叙述（这件事是什么、进展如何、公众怎么议论）。 */
+  text: string;
+  /** 发生时段（模拟时间 ms）。startsAt 未到 = 作者预埋的将来，对一切 NPC 不可见。 */
+  startsAt: number;
+  endsAt?: number;
+  /** 波及哪些角色（handle）。缺省 = 全员可闻的公共事件。 */
+  involves?: string[];
+}
+
+/** 生活线作者基线（npcs/<handle>/lifeline.yaml 解析后的形态）。 */
+export interface LifelineBaseline {
+  /** 剧情引导：作者给这个角色的走向约束（如「月底有 CP 展，这个月主线是备展」）。 */
+  guidance?: string;
+  /** 初始生活线条目（开世界灌库；无则由推演反推起始生活线）。 */
+  lines: LifeLineEntry[];
+}
+
+// ─── 控制口契约（编辑器手改运行态 / 手动触发推演）───
+
+/** 手改一条生活线运行态（upsert 语义；archived=true 即归档）。 */
+export interface LifelineEditRequest {
+  handle: string;
+  entry: LifeLineEntry;
+}
+
+/** 手动触发一次生活线推演（验收/调试用）。 */
+export interface LifelineRunRequest {
+  handle: string;
+}
+
+export interface LifelineRunResponse {
+  ok: boolean;
+  /** 推演摘要（工具调用数与结果概述）。 */
+  summary?: string;
+  error?: string;
+}

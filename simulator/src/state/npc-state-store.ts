@@ -1,10 +1,10 @@
 import path from 'node:path';
 import { mkdirSync } from 'node:fs';
 import Database from 'better-sqlite3';
-import type { StatusEvent } from '@socialsim/shared';
+import type { LifeIntent, LifeLineEntry, LifeMediaRef, StatusEvent } from '@socialsim/shared';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { Entity } from '../ecs/types.js';
-import type { Activity, Attention, Edge, MemoryEntry, Mood, PostTopic, SceneSeen } from './inner-state.js';
+import type { Activity, Attention, Edge, MemoryEntry, Mood, PostTopic, SceneSeen, ScheduleOverride } from './inner-state.js';
 import { applyGapMitigation } from '../systems/sm/maintain.js';
 import { logger } from '../logger.js';
 
@@ -45,6 +45,10 @@ interface InnerBlob {
   recentEvents?: StatusEvent[];
   lastPostAt: number;
   lastBeefEndAt: number;
+  /** 上次生活线推演的 sim time（旧行缺省 0）。 */
+  lastLifeRunAt?: number;
+  /** 作息临时覆盖（旧行缺省 null）。 */
+  scheduleOverride?: ScheduleOverride | null;
 }
 
 interface StateRow {
@@ -55,6 +59,58 @@ interface StateRow {
   activity_entered_at: number;
   synthetic_followers: number;
   blob: string;
+}
+
+interface LifeLineRow {
+  user_id: string;
+  id: string;
+  title: string;
+  status: string;
+  started_at: number;
+  updated_at: number;
+  visibility: string;
+  affects_mood: number;
+  media_json: string | null;
+  archived: number;
+  archived_at: number | null;
+  archive_summary: string | null;
+}
+
+function rowToLifeLine(r: LifeLineRow): LifeLineEntry {
+  return {
+    id: r.id,
+    title: r.title,
+    status: r.status,
+    startedAt: r.started_at,
+    updatedAt: r.updated_at,
+    visibility: r.visibility === 'private' ? 'private' : 'public',
+    ...(r.affects_mood ? { affectsMood: true } : {}),
+    ...(r.media_json ? { media: JSON.parse(r.media_json) as LifeMediaRef[] } : {}),
+    ...(r.archived ? { archived: true } : {}),
+    ...(r.archived_at !== null ? { archivedAt: r.archived_at } : {}),
+    ...(r.archive_summary !== null ? { archiveSummary: r.archive_summary } : {}),
+  };
+}
+
+interface LifeIntentRow {
+  user_id: string;
+  id: string;
+  due_at: number;
+  note: string;
+  line_id: string | null;
+  status: string;
+  created_at: number;
+}
+
+function rowToIntent(r: LifeIntentRow): LifeIntent {
+  return {
+    id: r.id,
+    dueAt: r.due_at,
+    note: r.note,
+    ...(r.line_id !== null ? { lineId: r.line_id } : {}),
+    status: r.status === 'done' ? 'done' : r.status === 'skipped' ? 'skipped' : 'pending',
+    createdAt: r.created_at,
+  };
 }
 
 export class NpcStateStore {
@@ -101,9 +157,34 @@ export class NpcStateStore {
           injected_views INTEGER NOT NULL DEFAULT 0,
           injected_reposts INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS life_line (
+          user_id TEXT NOT NULL,
+          id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          status TEXT NOT NULL,
+          started_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          visibility TEXT NOT NULL,
+          affects_mood INTEGER NOT NULL DEFAULT 0,
+          media_json TEXT,
+          archived INTEGER NOT NULL DEFAULT 0,
+          archived_at INTEGER,
+          archive_summary TEXT,
+          PRIMARY KEY (user_id, id)
+        );
+        CREATE TABLE IF NOT EXISTS life_intent (
+          user_id TEXT NOT NULL,
+          id TEXT NOT NULL,
+          due_at INTEGER NOT NULL,
+          note TEXT NOT NULL,
+          line_id TEXT,
+          status TEXT NOT NULL DEFAULT 'pending',
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (user_id, id)
+        );
       `);
-      if ((db.pragma('user_version', { simple: true }) as number) < 2) {
-        db.pragma('user_version = 2'); // v1=仅 npc_state；v2=+sim_post_meta
+      if ((db.pragma('user_version', { simple: true }) as number) < 3) {
+        db.pragma('user_version = 3'); // v1=仅 npc_state；v2=+sim_post_meta；v3=+life_line/life_intent
       }
       this.upsertStmt = db.prepare(`
         INSERT INTO npc_state
@@ -183,6 +264,117 @@ export class NpcStateStore {
     }
   }
 
+  // ─── 生活线 / 发帖意向（L2 叙事层，设计 docs/llm-layer/m5-context-assembly.md §4/§7）───
+
+  /** 列某角色的生活线（缺省只列进行中；includeArchived=true 连归档一起，按开始时间升序）。 */
+  listLifeLines(userId: string, opts?: { includeArchived?: boolean }): LifeLineEntry[] {
+    if (!this.db) return [];
+    try {
+      const where = opts?.includeArchived ? '' : 'AND archived = 0';
+      const rows = this.db
+        .prepare(`SELECT * FROM life_line WHERE user_id = ? ${where} ORDER BY started_at ASC`)
+        .all(userId) as LifeLineRow[];
+      return rows.map(rowToLifeLine);
+    } catch (err) {
+      logger.error(`life_line list failed for ${userId}:`, err);
+      return [];
+    }
+  }
+
+  /** 写入/更新一条生活线（upsert 语义；归档也经此——entry.archived=true）。 */
+  upsertLifeLine(userId: string, entry: LifeLineEntry): void {
+    if (!this.db) return;
+    try {
+      this.db
+        .prepare(`
+          INSERT INTO life_line (user_id, id, title, status, started_at, updated_at, visibility, affects_mood, media_json, archived, archived_at, archive_summary)
+          VALUES (@user_id, @id, @title, @status, @started_at, @updated_at, @visibility, @affects_mood, @media_json, @archived, @archived_at, @archive_summary)
+          ON CONFLICT(user_id, id) DO UPDATE SET
+            title = excluded.title, status = excluded.status, started_at = excluded.started_at,
+            updated_at = excluded.updated_at, visibility = excluded.visibility, affects_mood = excluded.affects_mood,
+            media_json = excluded.media_json, archived = excluded.archived, archived_at = excluded.archived_at,
+            archive_summary = excluded.archive_summary
+        `)
+        .run({
+          user_id: userId,
+          id: entry.id,
+          title: entry.title,
+          status: entry.status,
+          started_at: entry.startedAt,
+          updated_at: entry.updatedAt,
+          visibility: entry.visibility,
+          affects_mood: entry.affectsMood ? 1 : 0,
+          media_json: entry.media?.length ? JSON.stringify(entry.media) : null,
+          archived: entry.archived ? 1 : 0,
+          archived_at: entry.archivedAt ?? null,
+          archive_summary: entry.archiveSummary ?? null,
+        });
+    } catch (err) {
+      logger.error(`life_line upsert failed for ${userId}/${entry.id}:`, err);
+    }
+  }
+
+  /** 该角色有没有任何生活线数据（灌库判空：无行才灌作者基线，文件为准仅作初始）。 */
+  hasLifeLines(userId: string): boolean {
+    if (!this.db) return false;
+    try {
+      return this.db.prepare('SELECT 1 FROM life_line WHERE user_id = ? LIMIT 1').get(userId) !== undefined;
+    } catch {
+      return false;
+    }
+  }
+
+  /** 列某角色的发帖意向（缺省只列待发，按到点时间升序）。 */
+  listIntents(userId: string, opts?: { status?: LifeIntent['status'] | 'all' }): LifeIntent[] {
+    if (!this.db) return [];
+    try {
+      const status = opts?.status ?? 'pending';
+      const where = status === 'all' ? '' : `AND status = '${status}'`;
+      const rows = this.db
+        .prepare(`SELECT * FROM life_intent WHERE user_id = ? ${where} ORDER BY due_at ASC`)
+        .all(userId) as LifeIntentRow[];
+      return rows.map(rowToIntent);
+    } catch (err) {
+      logger.error(`life_intent list failed for ${userId}:`, err);
+      return [];
+    }
+  }
+
+  /** 写入/更新一条发帖意向。 */
+  upsertIntent(userId: string, intent: LifeIntent): void {
+    if (!this.db) return;
+    try {
+      this.db
+        .prepare(`
+          INSERT INTO life_intent (user_id, id, due_at, note, line_id, status, created_at)
+          VALUES (@user_id, @id, @due_at, @note, @line_id, @status, @created_at)
+          ON CONFLICT(user_id, id) DO UPDATE SET
+            due_at = excluded.due_at, note = excluded.note, line_id = excluded.line_id, status = excluded.status
+        `)
+        .run({
+          user_id: userId,
+          id: intent.id,
+          due_at: intent.dueAt,
+          note: intent.note,
+          line_id: intent.lineId ?? null,
+          status: intent.status,
+          created_at: intent.createdAt,
+        });
+    } catch (err) {
+      logger.error(`life_intent upsert failed for ${userId}/${intent.id}:`, err);
+    }
+  }
+
+  /** 改一条意向的状态（发了/放弃）。 */
+  setIntentStatus(userId: string, id: string, status: LifeIntent['status']): void {
+    if (!this.db) return;
+    try {
+      this.db.prepare('UPDATE life_intent SET status = ? WHERE user_id = ? AND id = ?').run(status, userId, id);
+    } catch (err) {
+      logger.error(`life_intent status failed for ${userId}/${id}:`, err);
+    }
+  }
+
   /**
    * 用持久态恢复实体内态并做 Gap Mitigation。
    * 有行：反序列化 blob → 覆盖实体内态 → 按 (realNow - saved_at_real_ms) × scale 折算停机衰减。
@@ -211,6 +403,8 @@ export class NpcStateStore {
         e.attention = blob.attention;
         e.activity = blob.activity;
         e.recentEvents = blob.recentEvents ?? [];
+        e.scheduleOverride = blob.scheduleOverride ?? null;
+        e.flags.lastLifeRunAt = blob.lastLifeRunAt ?? 0;
         e.flags.lastPostAt = blob.lastPostAt;
         e.flags.lastBeefEndAt = blob.lastBeefEndAt;
         e.flags.syntheticFollowers = row.synthetic_followers;
@@ -252,6 +446,8 @@ export class NpcStateStore {
       recentEvents: e.recentEvents,
       lastPostAt: e.flags.lastPostAt,
       lastBeefEndAt: e.flags.lastBeefEndAt,
+      lastLifeRunAt: e.flags.lastLifeRunAt,
+      scheduleOverride: e.scheduleOverride,
     };
     return {
       user_id: e.profile.userId,

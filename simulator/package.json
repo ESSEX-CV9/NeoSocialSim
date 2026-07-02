@@ -12,6 +12,7 @@
     "smoke:preview": "tsx src/prompt/prompt-preview.smoke.ts",
     "smoke:llm-loop": "tsx src/content-source/llm-loop.smoke.ts",
     "smoke:engine": "tsx src/systems/sm/engine.smoke.ts",
+    "smoke:lifeline": "tsx src/state/lifeline.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

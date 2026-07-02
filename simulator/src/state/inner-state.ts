@@ -93,6 +93,14 @@ export interface SceneSeen {
   lastSeenAt: number;
 }
 
+/** 作息临时覆盖（生活线推演产出：赶工通宵/生病早睡）。到期回落派生曲线；持久化随内态 blob。 */
+export interface ScheduleOverride {
+  /** 24 个 0..1 的活跃强度（整条替换）。 */
+  activeHours: number[];
+  /** 到期模拟时刻（ms）。 */
+  until: number;
+}
+
 /**
  * 帖子话题：发帖时定好这帖聊的具体东西（哪个主体/卖点/黑点），以「组件名 → 选定值」记录。
  * 回复继承父帖的 bindings，使对话围绕同一对象——确定性阶段「读懂父帖」的实现方式。
@@ -103,12 +111,14 @@ export interface PostTopic {
 }
 
 /**
- * 运行时标量与瞬态标记。lastPostAt/lastBeefEndAt/syntheticFollowers 持久化；
+ * 运行时标量与瞬态标记。lastPostAt/lastBeefEndAt/syntheticFollowers/lastLifeRunAt 持久化；
  * seen/agentBusy/lastStatusWritebackAt/pendingStatusEvents 为瞬态（不持久、重建无害）。
  */
 export interface RuntimeFlags {
   /** 上次发顶层帖的 sim time（发帖冷却用）。 */
   lastPostAt: number;
+  /** 上次生活线推演的 sim time（三节奏判定：每日/陈旧/gap；持久化）。 */
+  lastLifeRunAt: number;
   /** 上次结束对线的 sim time（撕逼冷却）。 */
   lastBeefEndAt: number;
   /** 合成涨粉叠加值（显示=真实关注数 + 此值；m5-design 计数注水/大V 体系）。 */
@@ -126,7 +136,7 @@ export interface RuntimeFlags {
 }
 
 export function emptyRuntimeFlags(): RuntimeFlags {
-  return { lastPostAt: 0, lastBeefEndAt: 0, syntheticFollowers: 0, seen: new Set(), liked: new Set(), agentBusy: false, lastStatusWritebackAt: 0, pendingStatusEvents: [] };
+  return { lastPostAt: 0, lastLifeRunAt: 0, lastBeefEndAt: 0, syntheticFollowers: 0, seen: new Set(), liked: new Set(), agentBusy: false, lastStatusWritebackAt: 0, pendingStatusEvents: [] };
 }
 
 export function initActivity(simTime: number): Activity {

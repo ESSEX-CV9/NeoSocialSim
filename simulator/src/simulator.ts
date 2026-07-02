@@ -8,6 +8,7 @@ import { WorldRuntime } from './systems/sm/world-runtime.js';
 import { DEFAULT_FACTION_RIVALS, type FactionRivals } from './systems/sm/faction-rivals.js';
 import { TraceSink } from './trace/trace-sink.js';
 import { NpcStateStore } from './state/npc-state-store.js';
+import { readLifelineBaseline } from './state/lifeline-baseline.js';
 import { TuningService } from './tuning/tuning-service.js';
 import { loadPools } from './content-pool/pool-loader.js';
 import { startControlServer } from './control/control-server.js';
@@ -238,6 +239,14 @@ export class Simulator {
 
     // 用 npc-state.db 的持久态恢复内态并做启动 Gap Mitigation（无行则保留新 NPC 默认）。
     this.npcState.loadInto(registry.getAll(), this.simNow(), this.clock?.scale ?? 1);
+
+    // 生活线作者基线灌库（文件为准只作初始：该角色库里无任何生活线行才灌；运行态以库为准）。
+    for (const e of registry.getAll()) {
+      if (this.npcState.hasLifeLines(e.profile.userId)) continue;
+      const base = readLifelineBaseline(this.config.dataDir, worldId, e.profile.handle, this.simNow());
+      for (const line of base.lines) this.npcState.upsertLifeLine(e.profile.userId, line);
+      if (base.lines.length) logger.info(`生活线基线灌库 @${e.profile.handle}：${base.lines.length} 条`);
+    }
 
     const entityMap = new Map<string, Entity>(registry.getAll().map(e => [e.id, e]));
     // 引擎级运行时态（场景热度 + RNG），随世界切换/重启即弃。

@@ -9,7 +9,7 @@
  */
 
 import type { DrivingMode, NpcProfile, PersonaTraits, StatusEvent } from '@socialsim/shared';
-import type { Mood, Edge, MemoryEntry, SceneSeen, Activity, Attention, RuntimeFlags, PostingArchetype } from '../state/inner-state.js';
+import type { Mood, Edge, MemoryEntry, SceneSeen, Activity, Attention, RuntimeFlags, PostingArchetype, ScheduleOverride } from '../state/inner-state.js';
 
 export interface ProfileComponent {
   userId: string;
@@ -88,6 +88,8 @@ export interface Entity {
   attention: Attention | null;
   /** 近身事件流水（发生在自己身上的事，带原文，新在后）：喂 RP「近身事件」块，随内态持久化。 */
   recentEvents: StatusEvent[];
+  /** 作息临时覆盖（生活线推演产出，到期回落派生曲线；随内态持久化）。 */
+  scheduleOverride: ScheduleOverride | null;
   /** 运行时标量与瞬态标记（lastPostAt/合成涨粉持久化；seen/agentBusy 瞬态）。 */
   flags: RuntimeFlags;
 }

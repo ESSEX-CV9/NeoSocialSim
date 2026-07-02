@@ -20,9 +20,11 @@ export function usesLlmContent(entity: Entity): boolean {
   return entity.profile.drivingMode === 'half_llm';
 }
 
-/** 当前作息强度 0..1（取已派生的 24 小时活跃曲线）。 */
+/** 当前作息强度 0..1。生活线推演可挂临时覆盖（赶工期通宵——真人作息本就不固定），到期自动回落派生曲线。 */
 export function activityLevel(entity: Entity, simTime: number): number {
   const hour = hourOfDay(simTime);
+  const ov = entity.scheduleOverride;
+  if (ov && simTime < ov.until) return ov.activeHours[hour] ?? 0;
   return entity.schedule.activeHours[hour] ?? 0;
 }
 
