@@ -1,0 +1,90 @@
+/**
+ * 世界旁白剧情文件读写（data/worlds/<id>/narrative.yaml，作者手写的世界级"正在发生什么"，
+ * 含已发生与预埋的将来）。编辑器时间轴剧情模式在轴上新增/编辑旁白块经此落盘；模拟器每次
+ * 生活线推演时现读该文件（存盘即热生效）。写入为规范化序列化（时间统一 'YYYY-MM-DD HH:mm'）。
+ */
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import yaml from 'js-yaml';
+import type { NarrativeEvent } from '@socialsim/shared';
+
+function filePath(dataDir: string, worldId: string): string {
+  return join(dataDir, 'worlds', worldId, 'narrative.yaml');
+}
+
+function parseTime(v: unknown): number | null {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (v instanceof Date) return v.getTime(); // js-yaml 会把日期字面量解析成 Date
+  if (typeof v === 'string') {
+    const t = Date.parse(v);
+    if (!Number.isNaN(t)) return t;
+  }
+  return null;
+}
+
+function fmtTime(ms: number): string {
+  const d = new Date(ms);
+  const p = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** 读旁白（解析为运行时形态，时间为模拟毫秒）。无文件返回空列表。 */
+export async function readNarrative(dataDir: string, worldId: string): Promise<{ events: NarrativeEvent[] }> {
+  let raw: string;
+  try {
+    raw = (await readFile(filePath(dataDir, worldId), 'utf-8')).replace(/^﻿/, '');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return { events: [] };
+    throw err;
+  }
+  const doc = yaml.load(raw) as { events?: Array<Record<string, unknown>> } | null;
+  const events: NarrativeEvent[] = [];
+  for (const ev of doc?.events ?? []) {
+    const startsAt = parseTime(ev.startsAt);
+    const title = typeof ev.title === 'string' ? ev.title.trim() : '';
+    const text = typeof ev.text === 'string' ? ev.text.trim() : '';
+    if (startsAt === null || !title || !text) continue; // 与模拟器加载同口径：坏条目跳过
+    const endsAt = parseTime(ev.endsAt);
+    events.push({
+      id: typeof ev.id === 'string' && ev.id.trim() ? ev.id.trim() : title,
+      title,
+      text,
+      startsAt,
+      ...(endsAt !== null ? { endsAt } : {}),
+      ...(Array.isArray(ev.involves) ? { involves: (ev.involves as unknown[]).filter((x): x is string => typeof x === 'string') } : {}),
+    });
+  }
+  return { events };
+}
+
+/** 校验并写旁白（整文件替换；时间序列化为可读字符串）。返回写后的读回结果。 */
+export async function writeNarrative(
+  dataDir: string,
+  worldId: string,
+  events: NarrativeEvent[],
+): Promise<{ events: NarrativeEvent[] }> {
+  const seen = new Set<string>();
+  for (const ev of events) {
+    if (!ev.id?.trim() || !ev.title?.trim() || !ev.text?.trim()) throw new Error('每条旁白事件的 id/title/text 必填');
+    if (!Number.isFinite(ev.startsAt)) throw new Error(`旁白事件「${ev.id}」缺开始时间`);
+    if (ev.endsAt !== undefined && ev.endsAt < ev.startsAt) throw new Error(`旁白事件「${ev.id}」的结束时间早于开始时间`);
+    if (seen.has(ev.id)) throw new Error(`旁白事件 id 重复：${ev.id}`);
+    seen.add(ev.id);
+  }
+  const doc = {
+    events: [...events]
+      .sort((a, b) => a.startsAt - b.startsAt)
+      .map((ev) => ({
+        id: ev.id,
+        title: ev.title,
+        text: ev.text,
+        startsAt: fmtTime(ev.startsAt),
+        ...(ev.endsAt !== undefined ? { endsAt: fmtTime(ev.endsAt) } : {}),
+        ...(ev.involves?.length ? { involves: ev.involves } : {}),
+      })),
+  };
+  const file = filePath(dataDir, worldId);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, yaml.dump(doc, { lineWidth: -1 }), 'utf-8');
+  return readNarrative(dataDir, worldId);
+}

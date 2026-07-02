@@ -106,6 +106,53 @@ export class TraceReader {
       }
     }
   }
+
+  /**
+   * 读 GM/Agent 决策日志（gm_agent_log 表：生活线推演/RP 回合/Status 回写的完整审计，
+   * detail 为可回放 JSON）。倒序（新在前），支持按 kind 过滤与 beforeId 翻页。
+   */
+  agentLogs(worldId: string, q: { kind?: string | undefined; limit?: number | undefined; beforeId?: number | undefined }): AgentLogEntryRow[] {
+    const dbPath = path.join(this.dataDir, 'worlds', worldId, 'sim-trace.db');
+    if (!existsSync(dbPath)) return [];
+    let db: Database.Database | null = null;
+    try {
+      db = new Database(dbPath, { readonly: true, fileMustExist: true });
+      const where: string[] = ['1=1'];
+      const params: Record<string, unknown> = { limit: Math.min(Math.max(1, q.limit ?? 100), 1000) };
+      if (q.kind) { where.push('kind = @kind'); params.kind = q.kind; }
+      if (q.beforeId !== undefined) { where.push('id < @beforeId'); params.beforeId = q.beforeId; }
+      const rows = db
+        .prepare(`SELECT id, at, sim_time, kind, task_label, summary, detail FROM gm_agent_log WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT @limit`)
+        .all(params) as Array<{ id: number; at: number; sim_time: number; kind: string; task_label: string | null; summary: string | null; detail: string | null }>;
+      return rows.map((r) => ({
+        id: r.id,
+        at: r.at,
+        simTime: r.sim_time,
+        kind: r.kind,
+        ...(r.task_label !== null ? { taskLabel: r.task_label } : {}),
+        ...(r.summary !== null ? { summary: r.summary } : {}),
+        ...(r.detail !== null ? { detail: r.detail } : {}),
+      }));
+    } catch (err) {
+      console.error(`[trace-reader] 读 gm_agent_log 失败 ${dbPath}:`, err instanceof Error ? err.message : err);
+      return [];
+    } finally {
+      if (db) {
+        try { db.close(); } catch { /* ignore */ }
+      }
+    }
+  }
+}
+
+/** 一条 GM/Agent 决策日志（gm_agent_log 行）。 */
+export interface AgentLogEntryRow {
+  id: number;
+  at: number;
+  simTime: number;
+  kind: string;
+  taskLabel?: string;
+  summary?: string;
+  detail?: string;
 }
 
 function mapRow(r: TraceRow): StoredSimTraceEvent {

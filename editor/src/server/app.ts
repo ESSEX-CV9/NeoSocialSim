@@ -3,10 +3,12 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import fastifySwagger from '@fastify/swagger';
 import fastifySwaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
-import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride } from '@socialsim/shared';
+import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride, NarrativeEvent } from '@socialsim/shared';
 import { aggregateTimeline } from './timeline-aggregator.js';
 import { TraceReader } from './trace-reader.js';
 import { TraceSseHub } from './trace-sse.js';
+import { NpcStateReader } from './npc-state-reader.js';
+import { readNarrative, writeNarrative } from './narrative-files.js';
 import {
   readPools,
   saveEntry,
@@ -594,6 +596,92 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
       });
       return { events };
     },
+  );
+
+  /** GM/Agent 决策日志（gm_agent_log）：生活线推演 / RP 回合 / Status 回写的完整审计，detail 可回放。 */
+  app.get<{ Querystring: { kind?: string; limit?: string; beforeId?: string } }>(
+    '/api/agent-logs',
+    { schema: { tags: ['trace'], summary: '读 GM/Agent 决策日志（观测面板回放用，新在前）', operationId: 'getAgentLogs' } },
+    async (req, reply) => {
+      const id = await activeWorldId();
+      if (!id) {
+        reply.status(502);
+        return { error: 'no active world' };
+      }
+      const num = (v: string | undefined): number | undefined => {
+        if (v === undefined) return undefined;
+        const n = Number(v);
+        return Number.isFinite(n) ? n : undefined;
+      };
+      return {
+        logs: traceReader.agentLogs(id, {
+          kind: req.query.kind || undefined,
+          limit: num(req.query.limit),
+          beforeId: num(req.query.beforeId),
+        }),
+      };
+    },
+  );
+
+  // --- 叙事层：生活线运行态（只读 npc-state.db）+ 世界旁白文件 ---
+
+  const npcStateReader = new NpcStateReader(DATA_DIR);
+
+  app.get<{ Querystring: { includeArchived?: string } }>(
+    '/api/lifelines',
+    { schema: { tags: ['narrative'], summary: '读全部角色的生活线运行态（userId 由前端经 npc-profiles 映射 handle）', operationId: 'getLifelines' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return { lines: npcStateReader.lifelines(id, req.query.includeArchived === '1') };
+    },
+  );
+
+  app.get<{ Querystring: { status?: string } }>(
+    '/api/life-intents',
+    { schema: { tags: ['narrative'], summary: '读全部角色的发帖意向（缺省只列待发；时间轴意向块用）', operationId: 'getLifeIntents' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return { intents: npcStateReader.intents(id, req.query.status === 'all' ? 'all' : 'pending') };
+    },
+  );
+
+  app.get(
+    '/api/narrative',
+    { schema: { tags: ['narrative'], summary: '读世界旁白剧情（narrative.yaml，时间为模拟毫秒）', operationId: 'getNarrative' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readNarrative(DATA_DIR, id);
+    },
+  );
+
+  app.put<{ Body: { events?: NarrativeEvent[] } }>(
+    '/api/narrative',
+    { schema: { tags: ['narrative'], summary: '写世界旁白剧情（整文件替换，规范化落盘）', operationId: 'putNarrative' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      try {
+        return await writeNarrative(DATA_DIR, id, req.body?.events ?? []);
+      } catch (err) {
+        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+  );
+
+  // 生活线运行态手改与手动推演：经模拟器控制口（单写者原则），模拟器不在跑返回 503。
+  app.post<{ Body: unknown }>(
+    '/api/lifeline/run',
+    { schema: { tags: ['narrative'], summary: '手动触发一次生活线推演（经模拟器控制口）', operationId: 'runLifeline' } },
+    (req, reply) => proxySim('/lifeline/run', req.body, reply),
+  );
+
+  app.put<{ Body: unknown }>(
+    '/api/lifeline/runtime',
+    { schema: { tags: ['narrative'], summary: '手改一条生活线运行态（经模拟器控制口写 npc-state.db）', operationId: 'editLifelineRuntime' } },
+    (req, reply) => proxySim('/lifeline/edit', req.body, reply),
   );
 
   /** 轨迹实时推流（SSE）。 */

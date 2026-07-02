@@ -1,5 +1,8 @@
 import http from 'node:http';
 import {
+  type LifelineEditRequest,
+  type LifelineRunRequest,
+  type LifelineRunResponse,
   type LoadedPools,
   type PoolPreviewRequest,
   type PoolPreviewResponse,
@@ -31,6 +34,10 @@ export interface ControlDeps {
   runPrompt?(req: PromptPreviewRequest): Promise<PromptRunResponse>;
   /** 反向预览：贴一段“发生的事”，跑 Status agent 看参数怎么动。 */
   previewStatus?(req: StatusPreviewRequest): Promise<StatusPreviewResponse>;
+  /** 手动触发一次生活线推演（验收/调试）。 */
+  runLifeline?(req: LifelineRunRequest): Promise<LifelineRunResponse>;
+  /** 手改一条生活线运行态（单写者原则：编辑器不直接写 npc-state.db，经模拟器落）。 */
+  editLifeline?(req: LifelineEditRequest): Promise<{ ok: boolean; error?: string }>;
 }
 
 export function startControlServer(port: number, deps: ControlDeps): http.Server {
@@ -74,6 +81,18 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, deps:
   if (req.method === 'POST' && url.startsWith('/preview')) {
     const body = (await readJson(req)) as PoolPreviewRequest;
     sendJson(res, 200, preview(body, deps));
+    return;
+  }
+  if (req.method === 'POST' && url.startsWith('/lifeline/run')) {
+    const body = (await readJson(req)) as LifelineRunRequest;
+    const r = deps.runLifeline ? await deps.runLifeline(body) : { ok: false, error: '不支持' };
+    sendJson(res, r.ok ? 200 : 400, r);
+    return;
+  }
+  if (req.method === 'POST' && url.startsWith('/lifeline/edit')) {
+    const body = (await readJson(req)) as LifelineEditRequest;
+    const r = deps.editLifeline ? await deps.editLifeline(body) : { ok: false, error: '不支持' };
+    sendJson(res, r.ok ? 200 : 400, r);
     return;
   }
   sendJson(res, 404, { error: 'not found' });

@@ -24,7 +24,7 @@ import { RpRoundRunner } from './systems/rp-round.js';
 import { buildPersonaPrompt, describePersonaDims, readCharacterProfile } from './prompt/persona-prompt.js';
 import { assembleLiveContext, renderLifeLines, type PromptLiveContext } from './prompt/live-context.js';
 import { runRpGeneration } from './agents/rp.js';
-import type { LoadedPools, PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse, StatusPreviewRequest, StatusPreviewResponse } from '@socialsim/shared';
+import type { LifeLineEntry, LoadedPools, PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse, StatusPreviewRequest, StatusPreviewResponse } from '@socialsim/shared';
 import { runStatusManage } from './agents/status.js';
 import { applyParamOps } from './prompt/up-bridge.js';
 import { req } from './systems/sm/util.js';
@@ -101,6 +101,8 @@ export class Simulator {
       previewPrompt: (req) => this.previewPrompt(req),
       runPrompt: (req) => this.runPrompt(req),
       previewStatus: (req) => this.previewStatusHandler(req),
+      runLifeline: (req) => this.runLifelineHandler(req),
+      editLifeline: (req) => this.editLifelineHandler(req),
     });
     this.scheduleNext();
   }
@@ -328,6 +330,29 @@ export class Simulator {
   /** 默认预览任务（与 LlmContentSource 实时发顶层帖一致）。 */
   private previewTask(req: PromptPreviewRequest): string {
     return req.task?.trim() || '发一条顶层帖，符合你的人设与当前状态。';
+  }
+
+  /** 控制接口：手动触发一次生活线推演（验收/调试）。 */
+  private async runLifelineHandler(req: { handle: string }): Promise<{ ok: boolean; summary?: string; error?: string }> {
+    const e = this.session?.registry.getAll().find((x) => x.profile.handle === req.handle);
+    if (!e) return { ok: false, error: `当前世界没有被驱动的账号 @${req.handle}` };
+    if (!this.lifeRunner) return { ok: false, error: '未配置大模型（data/llm-config.json）' };
+    try {
+      const r = await this.lifeRunner.runNow(e, this.simNow(), 'manual');
+      if (!r) return { ok: false, error: 'life 环节无可用模型' };
+      return { ok: true, summary: r.applied.join('；') || r.summary };
+    } catch (err) {
+      return { ok: false, error: String(err) };
+    }
+  }
+
+  /** 控制接口：手改一条生活线运行态（编辑器经此写，单写者原则）。 */
+  private async editLifelineHandler(req: { handle: string; entry: LifeLineEntry }): Promise<{ ok: boolean; error?: string }> {
+    const e = this.session?.registry.getAll().find((x) => x.profile.handle === req.handle);
+    if (!e) return { ok: false, error: `当前世界没有被驱动的账号 @${req.handle}` };
+    if (!req.entry?.id || !req.entry.title || !req.entry.status) return { ok: false, error: 'entry 的 id/title/status 必填' };
+    this.npcState.upsertLifeLine(e.profile.userId, req.entry);
+    return { ok: true };
   }
 
   /** 预览路径的近期窗口装配：自我时间线走真站 API；预览暂无回复任务，串上文依赖给空实现。 */

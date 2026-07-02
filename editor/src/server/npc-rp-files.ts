@@ -9,8 +9,9 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-/** 可编辑的 RP 文档白名单：doc key → 文件名（挡任意文件名注入）。结构化 YAML（字段分明、LLM 好读）。 */
-const DOCS = { character: 'character.yaml', fewshot: 'fewshot.yaml' } as const;
+/** 可编辑的 NPC 文档白名单：doc key → 文件名（挡任意文件名注入）。结构化 YAML（字段分明、LLM 好读）。
+ *  lifeline = 生活线作者基线（初始生活线 + 剧情引导；运行态在 npc-state.db、不在此文件）。 */
+const DOCS = { character: 'character.yaml', fewshot: 'fewshot.yaml', lifeline: 'lifeline.yaml' } as const;
 export type NpcDocKey = keyof typeof DOCS;
 
 export function isNpcDoc(doc: string): doc is NpcDocKey {

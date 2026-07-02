@@ -1,10 +1,13 @@
 import path from 'node:path';
-import { rmSync, existsSync } from 'node:fs';
+import { rmSync, existsSync, mkdirSync } from 'node:fs';
 import { readParams, writeWorldParam, deleteWorldParam } from './param-files.js';
 import { readRelations, writeRelation } from './persona-files.js';
+import { readNarrative, writeNarrative } from './narrative-files.js';
+import { readNpcDoc, writeNpcDoc, isNpcDoc } from './npc-rp-files.js';
 
 /**
- * 编辑器后端文件层冒烟（纯本地）：参数注册表读写 + 服务端三道闸校验 + 关系档读写。
+ * 编辑器后端文件层冒烟（纯本地）：参数注册表读写 + 服务端三道闸校验 + 关系档读写
+ * + 旁白文件读写（校验/规范化落盘/往返）+ 生活线基线文档（lifeline.yaml 原文读写）。
  * 跑：npm run smoke:files -w @socialsim/editor
  */
 
@@ -57,6 +60,29 @@ async function run(): Promise<void> {
   ok(existsSync(path.join(worldDir, 'npcs', 'aeri', 'relations', 'kira_photo.json')), '关系档落在 npcs/<handle>/relations/<对方>.json');
   const r2 = await writeRelation(dataDir, WORLD, 'aeri', 'kira_photo', { affinity: [] });
   ok(!('kira_photo' in r2) && !existsSync(path.join(worldDir, 'npcs', 'aeri', 'relations', 'kira_photo.json')), '空关系档 = 删文件');
+
+  // ---- 旁白文件（narrative.yaml）----
+  mkdirSync(worldDir, { recursive: true });
+  const n0 = await readNarrative(dataDir, WORLD);
+  ok(n0.events.length === 0, '无旁白文件 → 空列表');
+  const T = Date.parse('2026-07-10 20:00');
+  const n1 = await writeNarrative(dataDir, WORLD, [
+    { id: 'expo', title: 'CP 展临近', text: '本市最大的同人展月底开幕。', startsAt: T, involves: ['aeri'] },
+    { id: 'early', title: '更早的事', text: '上月旧闻。', startsAt: T - 30 * 24 * 3_600_000, endsAt: T - 20 * 24 * 3_600_000 },
+  ]);
+  ok(n1.events.length === 2 && n1.events[0]?.id === 'early', '写旁白规范化落盘（按时间升序）并读回');
+  ok(n1.events[1]?.startsAt === T && n1.events[1]?.involves?.[0] === 'aeri', '时间往返无损（写字符串读回毫秒）、involves 保留');
+  await throws(() => writeNarrative(dataDir, WORLD, [{ id: 'x', title: '', text: 'y', startsAt: T }]), '必填', '拒绝缺 title 的旁白事件');
+  await throws(() => writeNarrative(dataDir, WORLD, [
+    { id: 'dup', title: 'a', text: 'a', startsAt: T },
+    { id: 'dup', title: 'b', text: 'b', startsAt: T },
+  ]), '重复', '拒绝重复 id');
+
+  // ---- 生活线基线文档（lifeline.yaml 原文，走 NPC 文档白名单）----
+  ok(isNpcDoc('lifeline'), 'lifeline 在 NPC 文档白名单');
+  const lf = 'guidance: 月底备展\nlines:\n  - id: naginata\n    title: 赶工薙刀\n    status: 打磨中\n';
+  await writeNpcDoc(dataDir, WORLD, 'aeri', 'lifeline', lf);
+  ok((await readNpcDoc(dataDir, WORLD, 'aeri', 'lifeline')) === lf, 'lifeline.yaml 原文读写往返');
 }
 
 run()
