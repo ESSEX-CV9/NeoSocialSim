@@ -121,7 +121,7 @@ export interface RuntimeFlags {
   agentBusy: boolean;
   /** 上次 Status 回写完成的 sim time（频率控制用，瞬态）。 */
   lastStatusWritebackAt: number;
-  /** 积累的待回写互动事件（瞬态，不持久化；浏览时打包给 Status agent）。 */
+  /** 积累的待回写事件（自己发的帖/回复 + 收到的互动；瞬态不持久化，每 tick 统一触发点打包给 Status agent）。 */
   pendingStatusEvents: StatusEvent[];
 }
 

@@ -245,9 +245,11 @@
     "_note": "LLM 三路：prompt=A 路盲补水(refill)、contentGen=half_llm 现场单生成、agent=pure_llm agentic 循环。默认 enabled=false；编辑器/smoke 开启后接 LLMScheduler。模型档本波全用 lowModel。Phase 5 接入。"
   },
   "status": {
-    "_note": "Status 回写频率控制（第二片）：控制 pure_llm 账号浏览时触发 Status agent 的频率，避免 LLM 调用过密。",
+    "_note": "Status 回写统一打包：pure_llm 账号的事件（自己发的帖/回复、收到的互动）攒进待回写列表，每 tick 检查——距上次回写 ≥ minIntervalSimMin 且（攒够 minPendingEvents 或最老事件 ≥ maxEventAgeSimMin）才打包调一次 Status agent。maxPendingEvents=列表上限（满丢最旧）。",
     "minIntervalSimMin": 60,
     "minPendingEvents": 2,
+    "maxEventAgeSimMin": 180,
+    "maxPendingEvents": 10,
     "maxQueueSize": 20,
     "concurrency": 2
   }

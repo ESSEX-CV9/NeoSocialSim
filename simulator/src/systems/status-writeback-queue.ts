@@ -1,4 +1,4 @@
-import type { ParamOp, AppliedOp } from '@socialsim/shared';
+import type { ParamOp, AppliedOp, StatusEvent } from '@socialsim/shared';
 import type { Entity } from '../ecs/types.js';
 import type { LlmResolver } from '../llm/registry.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
@@ -16,10 +16,11 @@ import { logger } from '../logger.js';
  * Status 回写是 LLM 调用（几秒级），串行 await 会把 tick 拉到几十秒。
  *
  * 设计：
- * - tick 循环中触发条件满足时入队（不阻塞）
+ * - 事件统一攒批：自己发的帖/回复、收到的互动都经 accumulateStatusEvent 进实体的待回写列表，
+ *   由 maybeFlushStatusEvents（每 tick 统一触发点）按条件打包入队（不阻塞）
  * - 独立消费循环按 concurrency 上限并发处理：runStatusManage → applyParamOps → 记轨迹
  * - 队列满时丢弃最旧任务（社交网络不补发昨天的判断）
- * - 所有可调值从 TuningService 读（status.maxQueueSize / status.concurrency）
+ * - 所有可调值从 TuningService 读（status.* 命名空间）
  */
 
 export interface WritebackTask {
@@ -121,4 +122,52 @@ export class StatusWritebackQueue {
       logger.error(`Status 回写失败 @${handle}:`, err);
     }
   }
+}
+
+/**
+ * 攒一条待回写事件。只对 pure_llm 且系统接了大模型（queue 非 null）的账号生效——
+ * 无 LLM 时不攒，避免列表无人消费越积越多。列表满（status.maxPendingEvents）丢最旧。
+ */
+export function accumulateStatusEvent(
+  entity: Entity,
+  ev: StatusEvent,
+  queue: StatusWritebackQueue | null,
+  tuning: TuningService,
+): void {
+  if (entity.profile.drivingMode !== 'pure_llm' || !queue) return;
+  const cap = req<number>(tuning, 'status.maxPendingEvents');
+  const pending = entity.flags.pendingStatusEvents;
+  while (pending.length >= cap) pending.shift();
+  pending.push(ev);
+}
+
+/**
+ * 统一打包触发（每 tick 对在线的 pure_llm 账号调用）：
+ * 距上次回写 ≥ status.minIntervalSimMin（模拟时间，频率门）且（攒够 status.minPendingEvents
+ * 或 最老事件已等 ≥ status.maxEventAgeSimMin——孤零零一条事件最终也会被判断）时，
+ * 把待回写事件按时间序打包成一段「最近发生在你身上的事」入队。
+ */
+export function maybeFlushStatusEvents(
+  entity: Entity,
+  queue: StatusWritebackQueue,
+  tuning: TuningService,
+  simNow: number,
+): void {
+  const pending = entity.flags.pendingStatusEvents;
+  if (pending.length === 0) return;
+
+  const minInterval = req<number>(tuning, 'status.minIntervalSimMin') * 60_000;
+  if (simNow - entity.flags.lastStatusWritebackAt < minInterval) return;
+
+  const minEvents = req<number>(tuning, 'status.minPendingEvents');
+  const maxAge = req<number>(tuning, 'status.maxEventAgeSimMin') * 60_000;
+  const oldestAge = simNow - Math.min(...pending.map((ev) => ev.simTime));
+  if (pending.length < minEvents && oldestAge < maxAge) return;
+
+  const lines = [...pending]
+    .sort((a, b) => a.simTime - b.simTime)
+    .map((ev, i) => `${i + 1}. ${ev.description}`);
+  queue.enqueue({ entity, eventDesc: `最近发生在你身上的事：\n${lines.join('\n')}`, simTime: simNow });
+  entity.flags.lastStatusWritebackAt = simNow;
+  entity.flags.pendingStatusEvents = [];
 }

@@ -16,7 +16,7 @@ import { ContentRouter } from './router.js';
 import { runStatusManage } from '../agents/status.js';
 import { applyParamOps } from '../prompt/up-bridge.js';
 import { buildPersonaPrompt } from '../prompt/persona-prompt.js';
-import { StatusWritebackQueue } from '../systems/status-writeback-queue.js';
+import { StatusWritebackQueue, accumulateStatusEvent, maybeFlushStatusEvents } from '../systems/status-writeback-queue.js';
 import { TraceSink } from '../trace/trace-sink.js';
 
 /**
@@ -164,6 +164,42 @@ async function run(): Promise<void> {
   ok(e.mood.confidence! < 80, `队列异步回写后 confidence 变了（${e.mood.confidence}）`);
   ok(e.mood.valence! < 60, `队列异步回写后 valence 变了（${e.mood.valence}）`);
   ok(queue.pending === 0, `队列处理完毕（pending=${queue.pending}）`);
+
+  // ---- 统一打包：攒批 / 频率门 / 超龄兜底 / 泄漏修复 ----
+  const T0 = 1_700_000_000_000;
+  e.flags.pendingStatusEvents = [];
+  e.flags.lastStatusWritebackAt = 0;
+  // 未接大模型（队列 null）不攒——修列表无人消费的泄漏。
+  accumulateStatusEvent(e, { kind: 'reply_received', simTime: T0, description: 'x' }, null, tuning);
+  ok(e.flags.pendingStatusEvents.length === 0, '未接大模型时不攒事件（修泄漏）');
+  // 非 pure_llm 账号不攒。
+  const simE = { ...e, profile: { ...e.profile, drivingMode: 'pure_sim' as const }, flags: { ...e.flags, pendingStatusEvents: [] } };
+  accumulateStatusEvent(simE as typeof e, { kind: 'reply_received', simTime: T0, description: 'x' }, queue, tuning);
+  ok(simE.flags.pendingStatusEvents.length === 0, '非 pure_llm 账号不攒事件');
+  // 1 条且未超龄：不触发（攒批下限 minPendingEvents=2）。
+  accumulateStatusEvent(e, { kind: 'own_post_published', simTime: T0, description: '你发了一条帖：「测试」' }, queue, tuning);
+  maybeFlushStatusEvents(e, queue, tuning, T0 + 61 * 60_000);
+  ok(e.flags.pendingStatusEvents.length === 1 && queue.pending === 0, '1 条且未超龄不触发（攒批下限）');
+  // 第 2 条到（自己发的回复也算事件）：打包入队、列表清空、参数真变。
+  e.mood.confidence = 80;
+  e.mood.valence = 60;
+  accumulateStatusEvent(e, { kind: 'own_reply_sent', simTime: T0 + 60_000, description: '你回复了 @bob 的帖「x」：「y」' }, queue, tuning);
+  maybeFlushStatusEvents(e, queue, tuning, T0 + 62 * 60_000);
+  ok(e.flags.pendingStatusEvents.length === 0, '攒够 2 条统一打包入队（列表清空）');
+  await new Promise((r) => setTimeout(r, 200));
+  ok(e.mood.confidence! < 80, `打包回写后参数真变（confidence=${e.mood.confidence}）`);
+  ok(e.flags.lastStatusWritebackAt === T0 + 62 * 60_000, '回写时刻已刷新（频率门基准）');
+  // 频率门：距上次回写不足 minIntervalSimMin，攒够也不触发。
+  accumulateStatusEvent(e, { kind: 'reply_received', simTime: T0 + 63 * 60_000, description: 'a' }, queue, tuning);
+  accumulateStatusEvent(e, { kind: 'reply_received', simTime: T0 + 63 * 60_000, description: 'b' }, queue, tuning);
+  maybeFlushStatusEvents(e, queue, tuning, T0 + 70 * 60_000);
+  ok(e.flags.pendingStatusEvents.length === 2, '频率门：距上次回写不足 minIntervalSimMin 不触发');
+  // 超龄兜底：孤零零 1 条等过 maxEventAgeSimMin 也会被打包判断。
+  e.flags.pendingStatusEvents = [{ kind: 'own_post_published', simTime: T0 + 63 * 60_000, description: '你发了一条帖：「孤帖」' }];
+  maybeFlushStatusEvents(e, queue, tuning, T0 + (63 + 181) * 60_000);
+  ok(e.flags.pendingStatusEvents.length === 0, '单条超龄（maxEventAgeSimMin）兜底触发');
+  await new Promise((r) => setTimeout(r, 200));
+  ok(queue.pending === 0, `打包任务全部处理完毕（pending=${queue.pending}）`);
   trace.close();
 }
 

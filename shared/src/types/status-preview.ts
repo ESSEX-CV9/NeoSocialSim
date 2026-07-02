@@ -34,11 +34,11 @@ export interface UpBridgeResult {
   rejected: RejectedOp[];
 }
 
-// ─── Status 事件（积累待回写的互动）───
+// ─── Status 事件（积累待回写的事）───
 
-/** 一条待回写的互动事件（积累在 entity 上，浏览时打包给 Status agent）。 */
+/** 一条待回写的事件（积累在 entity 上：自己做的事 + 收到的互动，满足条件时统一打包给 Status agent）。 */
 export interface StatusEvent {
-  kind: 'reply_received' | 'quote_received' | 'own_post_published';
+  kind: 'reply_received' | 'quote_received' | 'own_post_published' | 'own_reply_sent';
   simTime: number;
   /** 事件的文本描述（含实际内容，供拼 eventDesc 给 Status agent）。 */
   description: string;

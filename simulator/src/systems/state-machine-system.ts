@@ -23,7 +23,7 @@ import type { EngineCtx } from './sm/engine-ctx.js';
 import type { ContentSource } from '../content-source/types.js';
 import { PoolContentSource } from '../content-source/pool-content-source.js';
 import { ContentRouter } from '../content-source/router.js';
-import type { StatusWritebackQueue } from './status-writeback-queue.js';
+import { maybeFlushStatusEvents, type StatusWritebackQueue } from './status-writeback-queue.js';
 
 /**
  * 状态机系统：忠实移植 sim-lab `engine.ts` 的 tick——每 tick 维护内态（衰减）+ 跑 Activity FSM，
@@ -85,6 +85,10 @@ export class StateMachineSystem implements System {
 
     for (const e of entities) {
       maintain(e, simMinutes, simHours, simNow, this.tuning);
+      // Status 回写统一触发点：在线的 pure_llm 账号攒的事件满足条件即打包入队（发帖多但不刷时间线的账号也覆盖）。
+      if (this.statusQueue && e.profile.drivingMode === 'pure_llm' && isOnline(e, simNow, this.tuning)) {
+        maybeFlushStatusEvents(e, this.statusQueue, this.tuning, simNow);
+      }
       try {
         await stepFsm(e, ctx);
       } catch (err) {
