@@ -38,3 +38,8 @@ export const ALIGNMENT_NAMES: NameRef[] = [
   { key: 'lawfulness', zh: '守序度' },
   { key: 'morality', zh: '善恶度' },
 ];
+
+/** 关系维度（按对象一人一份，禁入单角色公式；v1 只有好感，熟悉度按设计留位）。 */
+export const REL_NAMES: NameRef[] = [
+  { key: 'affinity', zh: '对某人好感' },
+];

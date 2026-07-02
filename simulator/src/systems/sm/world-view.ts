@@ -11,6 +11,9 @@ import type { PostTopic, Sentiment } from '../../state/inner-state.js';
 export interface WorldPost {
   id: string;
   authorId: string;
+  /** 作者 handle / 昵称（来自 PostView.author；关系下行桥按 handle 找对方专属档）。 */
+  authorHandle?: string;
+  authorName?: string;
   text: string;
   shape: PoolShape;
   createdAt: number;
@@ -90,7 +93,7 @@ export class WorldView {
   private toWorldPost(raw: unknown): WorldPost | null {
     const pv = raw as {
       id?: number | string;
-      author?: { id?: number | string };
+      author?: { id?: number | string; handle?: string; displayName?: string };
       authorId?: number | string;
       content?: string;
       replyToId?: number | string | null;
@@ -119,6 +122,8 @@ export class WorldView {
       viewCount: pv.viewCount ?? 0,
     };
     if (replyToId !== undefined) wp.replyToId = replyToId;
+    if (pv.author?.handle) wp.authorHandle = pv.author.handle;
+    if (pv.author?.displayName) wp.authorName = pv.author.displayName;
     if (meta?.scene !== undefined) wp.scene = meta.scene;
     if (meta?.mode !== undefined) wp.mode = meta.mode;
     if (meta?.sentiment !== undefined) wp.sentiment = meta.sentiment as Sentiment;

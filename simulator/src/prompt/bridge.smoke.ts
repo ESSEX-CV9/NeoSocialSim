@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import type { NpcProfile } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
@@ -10,6 +10,7 @@ import { applyParamOps, upBridgeOptions, type ParamOp } from './up-bridge.js';
 /**
  * 双向桥模块冒烟（纯本地）：
  *  下行桥——读 character.yaml(宏)/fewshot/全局分档/角色覆盖，按当前数值拼出完整 RP 提示词（非一句话）；
+ *  关系下行桥——有对象动作按 指定对象→任何人→全局 三层取材（层内值命中、缺口回落）；
  *  上行桥——把粗粒度操作（增量/状态档）按幅度梯子/状态档翻成数值，拒非 llmAdjustable 参数、夹取。
  * 跑：npm run smoke:bridge -w @socialsim/simulator
  */
@@ -75,6 +76,38 @@ try {
   ok(!!ovSection && ovSection.text.includes('语气：高亢') && ovSection.text.includes('爱聊：本命角色') && ovSection.text.includes('底线：不发丧话'), '语气/爱聊/底线三字段进模块');
   const exSection = prompt.sections.find((s) => s.title === '示例帖');
   ok(!!exSection && exSection.text.includes('（回复｜粉丝夸新图）') && exSection.text.includes('@KIRA_studio 拍的谁懂'), '结构化例帖带体裁与场景、宏在场景与内容中都展开');
+
+  // ---- 关系下行桥（三层落点顺位：指定对象 → 任何人 → 全局）----
+  const target = { userId: '8001', handle: 'kira_photo', displayName: 'KIRA' };
+  // 无对象：不出现关系块。
+  ok(!prompt.sections.some((s) => s.source.startsWith('rel 分档')), '顶层帖（无对象）不带关系块');
+  // 有对象、无边（好感=0 中性）→ 命中全局「点头之交」档。
+  const p1 = buildPersonaPrompt(dataDir, WORLD, e, '回复 @kira_photo 的帖', tuning, target);
+  const rel1 = p1.sections.find((s) => s.source.startsWith('rel 分档'));
+  ok(!!rel1 && rel1.title === '对KIRA（@kira_photo）·点头之交' && rel1.source.includes('层=全局'), `无关系边→全局通用档（${rel1?.title}）`);
+  // 好感 65 + 角色层「任何人」覆盖 → 命中角色层。
+  e.relationships.set('8001', { affinity: 65, salience: 0.5, lastInteractedAt: 0 });
+  const ovNow = JSON.parse(readFileSync(path.join(worldDir, 'persona-overrides.json'), 'utf-8'));
+  ovNow[HANDLE].rel = { affinity: [{ min: 50, max: 80, name: '熟人', behavior: '【角色层】对处得来的人不设防，爱开玩笑，主动分享。', tone: '松弛' }] };
+  writeFileSync(path.join(worldDir, 'persona-overrides.json'), JSON.stringify(ovNow), 'utf-8');
+  const p2 = buildPersonaPrompt(dataDir, WORLD, e, '回复', tuning, target);
+  const rel2 = p2.sections.find((s) => s.source.startsWith('rel 分档'));
+  ok(!!rel2 && rel2.text.includes('【角色层】') && rel2.source.includes('层=任何人'), '角色层「任何人」盖过全局');
+  // 对方专属档（npcs/<handle>/relations/<对方>.json）→ 最高优先，且带结构化例帖进 few-shot。
+  mkdirSync(path.join(npcDir, 'relations'), { recursive: true });
+  writeFileSync(path.join(npcDir, 'relations', 'kira_photo.json'), JSON.stringify({
+    affinity: [{ min: 40, max: 100, name: '老搭档', behavior: '【专属】公事公办里带熟稔，谢图必带 tag，吐槽只吐拍摄当天的辛苦不吐人。',
+      examples: [{ genre: '帖子', ctx: '成片发布例行谢摄影', text: '这组的光全靠 {{摄影师}} 扛灯追我跑，鞠躬' }] }],
+  }), 'utf-8');
+  const p3 = buildPersonaPrompt(dataDir, WORLD, e, '回复', tuning, target);
+  const rel3 = p3.sections.find((s) => s.source.startsWith('rel 分档'));
+  ok(!!rel3 && rel3.title === '对KIRA（@kira_photo）·老搭档' && rel3.source.includes('层=指定对象'), '指定对象专属档最高优先');
+  ok(p3.sections.find((s) => s.title === '示例帖')!.text.includes('（帖子｜成片发布例行谢摄影）'), '专属档的结构化例帖进 few-shot（宏展开）');
+  // 专属档缺口回落：好感拽到 -70（专属档只覆盖 40..100）→ 回落全局「宿敌」。
+  e.relationships.set('8001', { affinity: -70, salience: 0.5, lastInteractedAt: 0 });
+  const p4 = buildPersonaPrompt(dataDir, WORLD, e, '回复', tuning, target);
+  const rel4 = p4.sections.find((s) => s.source.startsWith('rel 分档'));
+  ok(!!rel4 && rel4.title.includes('宿敌') && rel4.source.includes('层=全局'), '专属档缺口按顺位回落（-70→全局宿敌）');
 
   // ---- 上行桥 ----
   // 增量：valence 中幅下降（幅度梯子 中=18）→ 70-18=52。

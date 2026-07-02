@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { pickBand, ALIGNMENT_NAMES, TRAIT_NAMES, type BandExample, type PersonaBand, type PersonaDim, type PersonaDimGroup, type PersonaOverride, type PersonaOverrides, type PersonaPromptConfig, type PromptSection } from '@socialsim/shared';
+import { pickBand, ALIGNMENT_NAMES, TRAIT_NAMES, REL_NAMES, type BandExample, type PersonaBand, type PersonaDim, type PersonaDimGroup, type PersonaOverride, type PersonaOverrides, type PersonaPromptConfig, type PromptSection } from '@socialsim/shared';
 import type { Entity } from '../ecs/types.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import { TRAIT_MAX } from '../ecs/derive-npc.js';
@@ -27,6 +27,13 @@ export interface RpPrompt {
   system: string;
   /** 逐块明细（预览面板用）。 */
   sections: PromptSection[];
+}
+
+/** 有对象动作（回复/引用）的对方身份：关系下行桥按 userId 查好感值、按 handle 找对方专属档。 */
+export interface PromptTarget {
+  userId: string;
+  handle: string;
+  displayName?: string;
 }
 
 type Group = 'alignment' | 'traits' | 'mood';
@@ -118,6 +125,7 @@ function dimDisplayName(group: Group, dim: string, params: ParamRegistry): strin
 /**
  * 组装一个角色的 RP 提示词。task = 本次任务（如「发一条顶层帖」）。
  * tuning 供显示名（注册表）与示例帖条数上限（prompt.fewShotCap）。
+ * target = 有对象动作（回复/引用）的对方——传入即激活关系下行桥；顶层帖与具体某人无关，不传。
  */
 export function buildPersonaPrompt(
   dataDir: string,
@@ -125,6 +133,7 @@ export function buildPersonaPrompt(
   entity: Entity,
   task: string,
   tuning: TuningService,
+  target?: PromptTarget,
 ): RpPrompt {
   const handle = entity.profile.handle;
   const params = tuning.params();
@@ -152,6 +161,40 @@ export function buildPersonaPrompt(
       sections.push({
         title: band.name?.trim() ? `${zh}·${band.name.trim()}` : zh,
         source: `persona 分档 ${group}.${dim}（值 ${value.toFixed(1)}）`,
+        text: renderBand(band),
+      });
+      for (const ex of band.examples ?? []) bandExamples.push(renderExample(ex, macros));
+    }
+  }
+
+  // 2b) 关系下行桥（设计 m5-npc-state-machine 关系阶段化·叙事面）：只在有对象的动作（回复/引用）参与。
+  // 三层落点顺位：指定对象（npcs/<handle>/relations/<对方handle>.json）→ 角色对任何人（persona-overrides.rel）
+  // → 全局通用（persona-prompt.rel，一般人对各好感档的态度）。层内按值命中档，档位缺口回落下一层。
+  // v1 维度只有好感 affinity（值 = 关系组件 A→B 边，无边 = 0 中性）；熟悉度 salience 按设计留位。
+  if (target) {
+    const perTarget = readJsonFile<Record<string, PersonaBand[]>>(
+      path.join(npcDir, 'relations', `${target.handle}.json`), {});
+    const relDims = new Set([...Object.keys(global.rel ?? {}), ...Object.keys(ov.rel ?? {}), ...Object.keys(perTarget)]);
+    for (const dim of relDims) {
+      if (dim !== 'affinity') continue; // v1 只消费好感维度
+      const value = entity.relationships.get(target.userId)?.affinity ?? 0;
+      const layers: Array<[string, PersonaBand[] | undefined]> = [
+        ['指定对象', perTarget[dim]],
+        ['任何人', ov.rel?.[dim]],
+        ['全局', global.rel?.[dim]],
+      ];
+      let band: PersonaBand | undefined;
+      let layer = '';
+      for (const [layerName, bands] of layers) {
+        band = pickBand(value, bands);
+        if (band) { layer = layerName; break; }
+      }
+      if (!band) continue;
+      const who = target.displayName?.trim() ? `${target.displayName}（@${target.handle}）` : `@${target.handle}`;
+      const zh = REL_NAMES.find((r) => r.key === dim)?.zh ?? dim;
+      sections.push({
+        title: band.name?.trim() ? `对${who}·${band.name.trim()}` : `对${who}的态度`,
+        source: `rel 分档 ${zh}（对 @${target.handle} 值 ${value.toFixed(1)}，层=${layer}）`,
         text: renderBand(band),
       });
       for (const ex of band.examples ?? []) bandExamples.push(renderExample(ex, macros));

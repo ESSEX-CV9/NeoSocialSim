@@ -46,6 +46,8 @@ export interface PersonaPromptConfig {
   alignment: Record<string, PersonaBand[]>;
   traits: Record<string, PersonaBand[]>;
   mood: Record<string, PersonaBand[]>;
+  /** 关系组（维度 v1 只有 affinity 好感）：全局层=「这个世界一般人对各好感档的人什么态度」，不指名任何人。 */
+  rel?: Record<string, PersonaBand[]>;
   extra: string;
 }
 
@@ -54,6 +56,8 @@ export interface PersonaOverride {
   alignment?: Record<string, PersonaBand[]>;
   traits?: Record<string, PersonaBand[]>;
   mood?: Record<string, PersonaBand[]>;
+  /** 关系组·角色层=「这个角色对任何人的处世方式」；对指定某人的专属档在 npcs/<handle>/relations/<对方>.json。 */
+  rel?: Record<string, PersonaBand[]>;
   extra?: string;
 }
 

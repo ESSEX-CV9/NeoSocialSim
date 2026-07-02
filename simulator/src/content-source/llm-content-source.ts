@@ -5,7 +5,7 @@ import type { EngineCtx } from '../systems/sm/engine-ctx.js';
 import type { ContentRequest, ContentSource, RenderedContent } from './types.js';
 import { runContextAssembly } from '../agents/ca.js';
 import { runRpGeneration } from '../agents/rp.js';
-import { buildPersonaPrompt } from '../prompt/persona-prompt.js';
+import { buildPersonaPrompt, type PromptTarget } from '../prompt/persona-prompt.js';
 
 /**
  * 大模型实时生成内容来源（设计 §5.1 / §6.4 的「实时单独生成」实现）：跑 CA 备料 → RP 生成两段。
@@ -44,11 +44,19 @@ export class LlmContentSource implements ContentSource {
           ctx.log(`CA 备料失败 @${entity.profile.handle}（继续无料生成）：${String(err)}`);
         }
       }
-      // 2) 下行桥拼角色提示词
-      const task = req.shape === 'reply' && req.parentPost
-        ? `回复这条帖：「${req.parentPost.text}」。符合你的人设与当前状态。`
+      // 2) 下行桥拼角色提示词。回复是有对象的动作：传对方身份激活关系下行桥（三层取材），任务里点名对方。
+      const parent = req.shape === 'reply' ? req.parentPost : undefined;
+      const target: PromptTarget | undefined = parent?.authorHandle
+        ? {
+            userId: parent.authorId,
+            handle: parent.authorHandle,
+            ...(parent.authorName ? { displayName: parent.authorName } : {}),
+          }
+        : undefined;
+      const task = parent
+        ? `回复${target ? ` @${target.handle}` : ''}这条帖：「${parent.text}」。符合你的人设与当前状态。`
         : '发一条顶层帖，符合你的人设与当前状态。';
-      const prompt = buildPersonaPrompt(this.dataDir, worldId, entity, task, ctx.tuning);
+      const prompt = buildPersonaPrompt(this.dataDir, worldId, entity, task, ctx.tuning, target);
       // 3) RP 生成
       const text = await runRpGeneration(rp.provider, rp.model, this.scheduler, prompt.system, material);
       if (!text) return null;
