@@ -1,3 +1,4 @@
+import { TRAIT_NAMES, SIGNAL_NAMES } from '@socialsim/shared';
 import { logger } from '../logger.js';
 
 /**
@@ -16,13 +17,16 @@ export type DecaySpec =
   | { mode: 'none' };
 
 export interface ParamMeta {
+  /** 稳定键：落盘进文件与公式引用，创建后不可改。 */
   name: string;
+  /** 显示名（中文，面板与公式书写用，可改）；缺省 = name。 */
+  displayName: string;
   /** 取值范围 [lo, hi]，所有写入后夹取到此区间。 */
   range: [number, number];
   /** 累积型=有自存值、随时间/事件变；派生型=每 tick 由公式现算、不持久。 */
   kind: 'cumulative' | 'derived';
-  /** 基线：evalDerive 对象式规则（base+Σ系数×persona细项）或常数。供 init 与 linear/ease 回归目标。 */
-  baseline?: Record<string, number> | number;
+  /** 基线：evalDerive 对象式规则（base+Σ系数×persona细项）、常数，或受限算式字符串（可 {引用} 其他参数/信号）。供 init 与 linear/ease 回归目标。 */
+  baseline?: Record<string, number> | number | string;
   /** 自衰减/动态方式（仅累积型）。 */
   decay: DecaySpec;
   /** 作者公式（受限算式，见 tuning/expr.ts）：累积型=每模拟分钟变化速率；派生型=取值。 */
@@ -56,13 +60,18 @@ function parseMeta(name: string, raw: Record<string, unknown>): ParamMeta | null
   const kind = raw.kind === 'derived' ? 'derived' : 'cumulative';
   const meta: ParamMeta = {
     name,
+    displayName: typeof raw.displayName === 'string' && raw.displayName.trim() ? raw.displayName.trim() : name,
     range: asNumberPair(raw.range, [0, 100]),
     kind,
     decay: parseDecay(raw.decay),
     llmAdjustable: raw.llmAdjustable === true,
   };
-  if (typeof raw.baseline === 'number' || (raw.baseline && typeof raw.baseline === 'object')) {
-    meta.baseline = raw.baseline as Record<string, number> | number;
+  if (
+    typeof raw.baseline === 'number' ||
+    (typeof raw.baseline === 'string' && raw.baseline.trim()) ||
+    (raw.baseline && typeof raw.baseline === 'object')
+  ) {
+    meta.baseline = raw.baseline as Record<string, number> | number | string;
   }
   if (typeof raw.formula === 'string' && raw.formula.trim()) meta.formula = raw.formula.trim();
   if (raw['幅度梯子'] && typeof raw['幅度梯子'] === 'object') meta.amplitudeLadder = raw['幅度梯子'] as Record<string, number>;
@@ -82,13 +91,27 @@ export class ParamRegistry {
   private metas: ParamMeta[] = [];
   private byName = new Map<string, ParamMeta>();
 
-  /** 从 deep-merge 后的 `params` 对象（名 → 元信息）构建。缺失/空 → 空注册表（引擎无参数可维护）。 */
+  /** 从 deep-merge 后的 `params` 对象（稳定键 → 元信息）构建。缺失/空 → 空注册表（引擎无参数可维护）。 */
   constructor(rawParams: Record<string, unknown> | undefined) {
     if (!rawParams || typeof rawParams !== 'object') return;
     for (const [name, raw] of Object.entries(rawParams)) {
       if (!raw || typeof raw !== 'object') continue;
       const meta = parseMeta(name, raw as Record<string, unknown>);
       if (meta) { this.metas.push(meta); this.byName.set(name, meta); }
+    }
+    // 公式引用规范化：{显示名} → {稳定键}。编辑器落盘已规范化，此处兜手编文件写中文名的情况；
+    // 求值上下文只认稳定键。别名表 = 参数（键+显示名）+ 性格细项 + 计数信号。
+    const alias = new Map<string, string>();
+    for (const { key, zh } of [...TRAIT_NAMES, ...SIGNAL_NAMES]) { alias.set(key, key); alias.set(zh, key); }
+    for (const m of this.metas) { alias.set(m.name, m.name); alias.set(m.displayName, m.name); }
+    const normalize = (expr: string): string =>
+      expr.replace(/\{([^}]*)\}/g, (whole, t: string) => {
+        const k = alias.get(t.trim());
+        return k ? `{${k}}` : whole;
+      });
+    for (const m of this.metas) {
+      if (m.formula) m.formula = normalize(m.formula);
+      if (typeof m.baseline === 'string') m.baseline = normalize(m.baseline);
     }
   }
 

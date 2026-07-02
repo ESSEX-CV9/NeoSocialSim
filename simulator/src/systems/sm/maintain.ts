@@ -14,7 +14,7 @@ import { setState, stateExpired } from './activity.js';
 export function maintain(entity: Entity, simMinutes: number, simHours: number, simTime: number, tuning: TuningService): void {
   expireMemory(entity, simTime, tuning);
   decaySceneSeen(entity, simMinutes, tuning);
-  tickParams(entity, simMinutes, tuning); // 参数池：自衰减/energy·boredom 动态/作者公式/派生重算 + 夹取
+  tickParams(entity, simMinutes, tuning, simTime); // 参数池：自衰减/动态/作者公式(含计数信号)/派生重算 + 夹取
   decaySalience(entity, simHours, tuning);
   if (entity.attention && entity.attention.ttl < simTime) entity.attention = null;
 }
@@ -28,7 +28,7 @@ export function applyGapMitigation(entity: Entity, gapSimMs: number, simTime: nu
   if (gapSimMs <= 0) return;
   const simMinutes = gapSimMs / SIM_MS_PER_MINUTE;
   const simHours = gapSimMs / SIM_MS_PER_HOUR;
-  tickParams(entity, simMinutes, tuning); // 一次性折算停机期间的参数池演化
+  tickParams(entity, simMinutes, tuning, simTime); // 一次性折算停机期间的参数池演化
   decaySalience(entity, simHours, tuning);
   decaySceneSeen(entity, simMinutes, tuning);
   expireMemory(entity, simTime, tuning);

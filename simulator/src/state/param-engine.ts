@@ -35,13 +35,31 @@ export function clampToRange(meta: ParamMeta, v: number): number {
   return clamp(v, meta.range[0], meta.range[1]);
 }
 
-/** 单个参数的基线：evalDerive 对象式规则（base+Σ系数×persona）或常数，夹到范围。 */
-export function paramBaseline(meta: ParamMeta, personaCtx: Record<string, number>, tuning: TuningService): number {
+/** 单个参数的基线：常数 / evalDerive 对象式规则（base+Σ系数×persona）/ 受限算式字符串（可 {引用}），夹到范围。 */
+export function paramBaseline(meta: ParamMeta, ctx: Record<string, number>, tuning: TuningService): number {
   let raw: number;
   if (typeof meta.baseline === 'number') raw = meta.baseline;
-  else if (meta.baseline) raw = tuning.evalDerive(meta.baseline, personaCtx);
+  else if (typeof meta.baseline === 'string') raw = evalExpr(meta.baseline, ctx);
+  else if (meta.baseline) raw = tuning.evalDerive(meta.baseline, ctx);
   else raw = 0;
   return clampToRange(meta, raw);
+}
+
+/**
+ * 计数信号（设计 §4.4：作者公式可读「世界里发生的事」的读数）。每 tick 注入公式求值上下文，
+ * 稳定键见 shared SIGNAL_NAMES。"最近"窗口 = 记忆组件的 TTL 窗口（条目自然过期）。
+ * 从未发过帖时 minsSinceLastPost 取封顶值（避免天文数字炸公式），封顶在 tuning `signals.minsSinceLastPostCap`。
+ */
+export function signalCtx(entity: Entity, simNow: number, tuning: TuningService): Record<string, number> {
+  let recentReplies = 0;
+  let ownPostLikes = 0;
+  for (const m of entity.memory) {
+    if (m.type === 'reply_received') recentReplies++;
+    else if (m.type === 'liked_received') ownPostLikes++;
+  }
+  const cap = req<number>(tuning, 'signals.minsSinceLastPostCap');
+  const mins = entity.flags.lastPostAt > 0 ? (simNow - entity.flags.lastPostAt) / 60_000 : cap;
+  return { recentReplies, ownPostLikes, minsSinceLastPost: Math.min(cap, Math.max(0, mins)) };
 }
 
 /**
@@ -98,26 +116,31 @@ function regressLinear(cur: number, target: number, step: number): number {
 /**
  * 跑一段 simMinutes 的参数演化（步骤 ①②④ + 夹取）。每 tick 的 maintain 与启动 gap 折算共用此函数。
  * 上行桥的 agent 操作（步骤 ③）不在此——它在互动回写时机单独应用（见步骤 B 的 up-bridge）。
+ * 公式求值上下文 = 上一拍参数快照 + persona 细项 + 计数信号（simNow 供信号计算）。
  */
-export function tickParams(entity: Entity, simMinutes: number, tuning: TuningService): void {
+export function tickParams(entity: Entity, simMinutes: number, tuning: TuningService, simNow: number): void {
   const reg = tuning.params();
   const personaCtx = entity.profile.persona as unknown as Record<string, number>;
+  const signals = signalCtx(entity, simNow, tuning);
 
   // 缺省补齐：blob 里没有的参数（如世界新增的自定义参数）按基线补入。
   for (const meta of reg.cumulative()) {
-    if (typeof entity.mood[meta.name] !== 'number') entity.mood[meta.name] = paramBaseline(meta, personaCtx, tuning);
+    if (typeof entity.mood[meta.name] !== 'number') {
+      entity.mood[meta.name] = paramBaseline(meta, { ...personaCtx, ...signals }, tuning);
+    }
   }
 
   const snapshot: Mood = { ...entity.mood };
+  const exprCtx: Record<string, number> = { ...snapshot, ...personaCtx, ...signals };
 
-  // ① 内置自衰减与动态
+  // ① 内置自衰减与动态（基线目标读快照上下文，与单遍原则一致）
   for (const meta of reg.cumulative()) {
     const d = meta.decay;
     if (d.mode === 'linear') {
-      const target = paramBaseline(meta, personaCtx, tuning);
+      const target = paramBaseline(meta, exprCtx, tuning);
       entity.mood[meta.name] = regressLinear(entity.mood[meta.name]!, target, d.ratePerSimMin * simMinutes);
     } else if (d.mode === 'ease') {
-      const target = paramBaseline(meta, personaCtx, tuning);
+      const target = paramBaseline(meta, exprCtx, tuning);
       const cur = entity.mood[meta.name]!;
       entity.mood[meta.name] = cur + (target - cur) * Math.min(1, d.ratePerSimMin * simMinutes);
     } else if (d.mode === 'builtin') {
@@ -126,16 +149,16 @@ export function tickParams(entity: Entity, simMinutes: number, tuning: TuningSer
     }
   }
 
-  // ② 作者累积公式（速率/每模拟分钟，读上一 tick 快照）
+  // ② 作者累积公式（速率/每模拟分钟，读上一 tick 快照 + 信号）
   for (const meta of reg.cumulative()) {
     if (!meta.formula) continue;
-    const rate = evalExpr(meta.formula, { ...snapshot, ...personaCtx });
+    const rate = evalExpr(meta.formula, exprCtx);
     entity.mood[meta.name] = (entity.mood[meta.name] ?? 0) + rate * simMinutes;
   }
 
   // ④ 重算派生型（累积型已定值；派生型之间读上一 tick 快照，单遍）
   if (reg.derived().length) {
-    const derivedCtx: Record<string, number> = { ...entity.mood, ...personaCtx };
+    const derivedCtx: Record<string, number> = { ...entity.mood, ...personaCtx, ...signals };
     for (const meta of reg.derived()) derivedCtx[meta.name] = snapshot[meta.name] ?? 0; // 派生互引读快照
     for (const meta of reg.derived()) {
       entity.mood[meta.name] = meta.formula ? evalExpr(meta.formula, derivedCtx) : 0;

@@ -43,7 +43,17 @@ function tokenize(src: string): Tok[] {
       i = j;
       continue;
     }
-    // 标识符 / 函数名（允许中文，作者参数名可中文）
+    // {引用}：花括号内为参数/信号的稳定键或显示名（作者写 {名字} 或 {id}，编辑器落盘规范化为 {id}）。
+    if (c === '{') {
+      const j = src.indexOf('}', i + 1);
+      if (j < 0) throw new Error(`'{' 未闭合 @${i}`);
+      const inner = src.slice(i + 1, j).trim();
+      if (!inner) throw new Error(`空引用 '{}' @${i}`);
+      toks.push({ kind: 'id', value: inner });
+      i = j + 1;
+      continue;
+    }
+    // 标识符 / 函数名（允许中文，作者参数名可中文；裸标识符仍可求值，书写规范为花括号引用）
     if (/[A-Za-z_一-龥]/.test(c)) {
       let j = i + 1;
       while (j < n && /[A-Za-z0-9_一-龥]/.test(src[j]!)) j++;
@@ -222,4 +232,15 @@ export function evalExprStrict(expr: string, ctx: Ctx): number {
   const v = new Parser(tokenize(expr), ctx).parse();
   if (!Number.isFinite(v)) throw new Error('结果非有限数');
   return v;
+}
+
+/**
+ * 抽取一条公式里的引用（供编辑器/后端做「未知引用拒存」校验）：
+ * braced = 花括号引用 {x} 的内容；bare = 花括号外的裸标识符（函数名除外，书写规范应为花括号）。
+ */
+export function extractRefs(expr: string): { braced: string[]; bare: string[] } {
+  const braced = [...new Set([...expr.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]!.trim()).filter(Boolean))];
+  const stripped = expr.replace(/\{[^}]*\}/g, ' ');
+  const bare = [...new Set((stripped.match(/[A-Za-z_一-龥][A-Za-z0-9_一-龥]*/g) ?? []).filter((t) => !FUNCS.has(t)))];
+  return { braced, bare };
 }

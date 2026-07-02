@@ -1,7 +1,8 @@
 {
-  "_note": "通用参数注册表（每个被驱动 NPC 一份的标量参数）。设计见 docs/m5-llm-statemachine-bridge.md §4。引擎按此表维护参数：range=取值范围、kind=累积型(cumulative)/派生型(derived)、baseline=基线派生规则(base+Σ系数×persona细项，与 alignment.derive 同式)、decay=自衰减方式、formula=作者累积/派生公式(受限算式，速率按每模拟分钟)、llmAdjustable=上行桥可否调、幅度梯子/状态档=上行桥把粗粒度操作翻成数值的刻度(作者/LLM 面向，故用中文档名)。种子=原写死的情绪五维；自定义参数往 params 里加一项即生效。世界级覆盖放 worlds/<id>/params.json，按本文件 deep-merge。",
+  "_note": "通用参数注册表（每个被驱动 NPC 一份的标量参数）。设计见 docs/m5-llm-statemachine-bridge.md §4。键=稳定键(落盘进文件与公式引用,不可改)、displayName=显示名(中文,面板与公式书写用,可改)。引擎按此表维护参数：range=取值范围、kind=累积型(cumulative)/派生型(derived)、baseline=基线(常数/线性规则/受限算式字符串,算式可 {引用} 其他参数与计数信号)、decay=自衰减方式、formula=作者累积/派生公式(受限算式,速率按每模拟分钟,引用写 {显示名} 或 {稳定键},加载时规范化为稳定键)、llmAdjustable=上行桥可否调、幅度梯子/状态档=上行桥把粗粒度操作翻成数值的刻度(作者/LLM 面向,故用中文档名)。种子=原写死的情绪五维；自定义参数往 params 里加一项即生效。世界级覆盖放 worlds/<id>/params.json，按本文件 deep-merge。",
   "params": {
     "energy": {
+      "displayName": "精力",
       "range": [0, 100],
       "kind": "cumulative",
       "baseline": { "base": 30, "socialNeed": 0.7 },
@@ -11,6 +12,7 @@
       "状态档": { "爆棚": 95, "偏高": 70, "中性": 50, "偏低": 25, "扫地": 5 }
     },
     "valence": {
+      "displayName": "心情",
       "range": [-100, 100],
       "kind": "cumulative",
       "baseline": { "base": 0 },
@@ -20,6 +22,7 @@
       "状态档": { "爆棚": 80, "偏高": 40, "中性": 0, "偏低": -40, "扫地": -80 }
     },
     "volatility": {
+      "displayName": "易燃度",
       "range": [0, 100],
       "kind": "cumulative",
       "baseline": { "base": 20, "combativeness": 0.6 },
@@ -29,6 +32,7 @@
       "状态档": { "爆棚": 90, "偏高": 60, "中性": 30, "偏低": 12, "扫地": 0 }
     },
     "boredom": {
+      "displayName": "无聊",
       "range": [0, 100],
       "kind": "cumulative",
       "baseline": { "base": 30, "chaosSeeking": 0.3 },
@@ -38,6 +42,7 @@
       "状态档": { "爆棚": 95, "偏高": 65, "中性": 30, "偏低": 12, "扫地": 0 }
     },
     "confidence": {
+      "displayName": "自信",
       "range": [0, 100],
       "kind": "cumulative",
       "baseline": { "base": 0, "egoSize": 1.0 },
