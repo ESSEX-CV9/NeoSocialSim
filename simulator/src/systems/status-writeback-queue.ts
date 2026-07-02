@@ -1,4 +1,4 @@
-import type { StatusEvent, ParamOp, AppliedOp } from '@socialsim/shared';
+import type { ParamOp, AppliedOp } from '@socialsim/shared';
 import type { Entity } from '../ecs/types.js';
 import type { LLMProvider } from '../llm/types.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
@@ -6,6 +6,7 @@ import type { TuningService } from '../tuning/tuning-service.js';
 import type { TraceSink } from '../trace/trace-sink.js';
 import { runStatusManage } from '../agents/status.js';
 import { applyParamOps } from '../prompt/up-bridge.js';
+import { req } from './sm/util.js';
 import { logger } from '../logger.js';
 
 /**
@@ -42,7 +43,7 @@ export class StatusWritebackQueue {
 
   /** 入队一个回写任务。队列满时丢弃最旧的。 */
   enqueue(task: WritebackTask): void {
-    const max = this.tuning.get<number>('status.maxQueueSize') ?? 20;
+    const max = req<number>(this.tuning, 'status.maxQueueSize');
     if (this.queue.length >= max) {
       const dropped = this.queue.shift()!;
       logger.warn(`Status 回写队列已满（${max}），丢弃最旧任务 @${dropped.entity.profile.handle}`);
@@ -64,7 +65,7 @@ export class StatusWritebackQueue {
   }
 
   private async drainLoop(): Promise<void> {
-    const concurrency = this.tuning.get<number>('status.concurrency') ?? 2;
+    const concurrency = req<number>(this.tuning, 'status.concurrency');
     while (this.queue.length > 0 && this.inflight < concurrency) {
       const task = this.queue.shift()!;
       this.inflight++;

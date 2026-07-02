@@ -267,8 +267,8 @@ function maybeFlushStatusEvents(entity: Entity, ctx: EngineCtx): void {
   const pending = entity.flags.pendingStatusEvents;
   if (pending.length === 0) return;
 
-  const minInterval = (ctx.tuning.get<number>('status.minIntervalSimMin') ?? 60) * 60_000; // 转 ms
-  const minEvents = ctx.tuning.get<number>('status.minPendingEvents') ?? 2;
+  const minInterval = req<number>(ctx.tuning, 'status.minIntervalSimMin') * 60_000; // 转 ms
+  const minEvents = req<number>(ctx.tuning, 'status.minPendingEvents');
 
   // 频率控制：距上次回写不足最小间隔，跳过
   if (ctx.simNow - entity.flags.lastStatusWritebackAt < minInterval) return;
