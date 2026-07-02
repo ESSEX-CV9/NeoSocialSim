@@ -12,7 +12,7 @@ import { isOnline, setState } from './activity.js';
 import { noteSceneSeen, topicSaturationMult } from './topic.js';
 import { isRivalScene } from './faction-rivals.js';
 import { commitPost } from './commit.js';
-import { accumulateStatusEvent } from '../status-writeback-queue.js';
+import { recordNpcEvent } from '../status-writeback-queue.js';
 
 /**
  * ReplySystem：浏览真站时间线 → 按相关性/情绪/关系判定点赞与回复 → 回复语气由 intent 决策决定。
@@ -66,7 +66,17 @@ async function doLike(entity: Entity, post: WorldPost, ctx: EngineCtx): Promise<
   entity.flags.liked.add(post.id);
   applyInteraction(entity, post.authorId, 'liked', ctx.simNow, ctx.tuning, 'friendly');
   const author = ctx.entityMap.get(post.authorId);
-  if (author) applyMoodEvent(author, 'ownPostLiked', ctx.tuning); // 涨粉属 Phase 3 计数注水
+  if (author) {
+    applyMoodEvent(author, 'ownPostLiked', ctx.tuning); // 涨粉属 Phase 3 计数注水
+    // 只进近身事件流水（forStatus=false）：赞量大，不值得逐条让 Status agent 判断。
+    recordNpcEvent(author, {
+      kind: 'like_received',
+      simTime: ctx.simNow,
+      description: `@${entity.profile.handle} 赞了你那条「${post.text}」`,
+      fromUserId: entity.profile.userId,
+      fromHandle: entity.profile.handle,
+    }, ctx.statusQueue, ctx.tuning, false);
+  }
   ctx.trace.emit({
     at: Date.now(),
     simTime: ctx.simNow,
@@ -132,8 +142,8 @@ export async function doReply(
   applyInteraction(entity, post.authorId, 'replied', ctx.simNow, tuning, sentiment);
   const author = ctx.entityMap.get(post.authorId);
   ctx.log(`💬 ${entity.profile.displayName} 回复 ${author?.profile.displayName ?? post.authorId}（${intent}）：「${rc.text}」`);
-  // 自己发出的回复也是「发生在自己身上的事」（吵完架自己火气也变了），攒进待回写列表。
-  accumulateStatusEvent(entity, {
+  // 自己发出的回复也是「发生在自己身上的事」（吵完架自己火气也变了），进流水 + 待回写列表。
+  recordNpcEvent(entity, {
     kind: 'own_reply_sent',
     simTime: ctx.simNow,
     description: `你回复了 @${author?.profile.handle ?? post.authorId} 的帖「${post.text}」：「${rc.text}」`,
@@ -155,13 +165,15 @@ function receiveReply(
   applyInteraction(target, from.profile.userId, 'replied', ctx.simNow, ctx.tuning, sentiment);
   addMemory(target, { type: 'reply_received', from: from.profile.userId, postId: reply.id, sentiment, at: ctx.simNow }, ctx.tuning);
 
-  // 收到的回复攒待回写事件（过滤模板来源的氛围回复，不值得 LLM 判断）。
+  // 收到的回复进流水 + 待回写（过滤模板来源的氛围回复，不值得 LLM 判断也不值得进近身事件）。
   if (reply.source !== 'pool') {
     const sentimentLabel = sentiment === 'hostile' ? '语气：敌意' : sentiment === 'friendly' ? '语气：友善' : '语气：中性';
-    accumulateStatusEvent(target, {
+    recordNpcEvent(target, {
       kind: 'reply_received',
       simTime: ctx.simNow,
       description: `@${from.profile.handle} 回复了你：「${reply.text}」（${sentimentLabel}）`,
+      fromUserId: from.profile.userId,
+      fromHandle: from.profile.handle,
     }, ctx.statusQueue, ctx.tuning);
   }
 

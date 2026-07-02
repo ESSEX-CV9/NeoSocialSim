@@ -6,6 +6,7 @@ import type { TuningService } from '../tuning/tuning-service.js';
 import type { TraceSink } from '../trace/trace-sink.js';
 import { runStatusManage } from '../agents/status.js';
 import { applyParamOps } from '../prompt/up-bridge.js';
+import { readCharacterProfile } from '../prompt/persona-prompt.js';
 import { req } from './sm/util.js';
 import { logger } from '../logger.js';
 
@@ -16,16 +17,20 @@ import { logger } from '../logger.js';
  * Status 回写是 LLM 调用（几秒级），串行 await 会把 tick 拉到几十秒。
  *
  * 设计：
- * - 事件统一攒批：自己发的帖/回复、收到的互动都经 accumulateStatusEvent 进实体的待回写列表，
+ * - 事件统一攒批：自己发的帖/回复与收到的互动都经 recordNpcEvent 进实体的待回写列表，
  *   由 maybeFlushStatusEvents（每 tick 统一触发点）按条件打包入队（不阻塞）
+ * - 任务携带事件结构（非拼好的字符串），处理时组装 Status 的完整输入：
+ *   人设全文 + 可调参数当前值 + 事件相关人的好感现值 + 事件批原文
+ *   （docs/llm-layer/m5-context-assembly.md §3.3——判断"这事对她意味着什么"须知道她是谁、现在什么状态）
  * - 独立消费循环按 concurrency 上限并发处理：runStatusManage → applyParamOps → 记轨迹
  * - 队列满时丢弃最旧任务（社交网络不补发昨天的判断）
- * - 所有可调值从 TuningService 读（status.* 命名空间）
+ * - 所有可调值从 TuningService 读（status.* / context.status.* 命名空间）
  */
 
 export interface WritebackTask {
   entity: Entity;
-  eventDesc: string;
+  /** 攒批的事件（按时间序），处理时拼描述并按 fromUserId 组装关系现值。 */
+  events: StatusEvent[];
   simTime: number;
 }
 
@@ -39,6 +44,7 @@ export class StatusWritebackQueue {
     private scheduler: LLMScheduler,
     private tuning: TuningService,
     private trace: TraceSink,
+    private dataDir: string,
   ) {}
 
   /** 入队一个回写任务。队列满时丢弃最旧的。 */
@@ -80,7 +86,7 @@ export class StatusWritebackQueue {
   }
 
   private async process(task: WritebackTask): Promise<void> {
-    const { entity, eventDesc, simTime } = task;
+    const { entity, events, simTime } = task;
     const handle = entity.profile.handle;
     try {
       // 按 status 环节解析模型（作者可给回写配便宜档），调 Status agent 让 LLM 判断
@@ -89,13 +95,21 @@ export class StatusWritebackQueue {
         logger.warn(`Status 回写跳过 @${handle}：status 环节无可用模型`);
         return;
       }
+      const eventDesc = `最近发生在你身上的事：\n${events.map((ev, i) => `${i + 1}. ${ev.description}`).join('\n')}`;
+      const worldId = this.tuning.worldId;
+      const personaText = worldId ? readCharacterProfile(this.dataDir, worldId, handle) : null;
+      const relations = relationsDesc(entity, events);
       const ops: ParamOp[] = await runStatusManage(
         resolved.provider,
         resolved.model,
         this.scheduler,
         this.tuning,
         entity,
-        eventDesc,
+        {
+          eventDesc,
+          ...(personaText ? { personaText } : {}),
+          ...(relations ? { relationsDesc: relations } : {}),
+        },
       );
 
       if (ops.length === 0) {
@@ -124,6 +138,40 @@ export class StatusWritebackQueue {
   }
 }
 
+/** 事件相关人的好感现值描述（宿敌的嘲讽和挚友的调侃是两码事）。无相关人返回 null。 */
+export function relationsDesc(entity: Entity, events: StatusEvent[]): string | null {
+  const seen = new Map<string, string>(); // userId → handle
+  for (const ev of events) {
+    if (ev.fromUserId && !seen.has(ev.fromUserId)) seen.set(ev.fromUserId, ev.fromHandle ?? ev.fromUserId);
+  }
+  if (seen.size === 0) return null;
+  const lines = [...seen.entries()].map(([userId, handle]) => {
+    const aff = entity.relationships.get(userId)?.affinity ?? 0;
+    return `- @${handle}：你对 ta 的好感 ${aff.toFixed(0)}（-100 宿敌 … 0 陌生/中性 … +100 挚友）`;
+  });
+  return lines.join('\n');
+}
+
+/**
+ * 记一条发生在角色身上的事，双落点：
+ * ① 近身事件流水 entity.recentEvents（带原文、喂 RP 上下文，随内态持久化，环形上限 context.recentEventsCap）——所有被驱动账号都记；
+ * ② pure_llm 账号的待回写列表（经 accumulateStatusEvent，供 Status agent 攒批判断）。
+ * forStatus=false 的事件（如点赞，量大不值得逐条让 LLM 判断）只进流水不进回写列表。
+ */
+export function recordNpcEvent(
+  entity: Entity,
+  ev: StatusEvent,
+  queue: StatusWritebackQueue | null,
+  tuning: TuningService,
+  forStatus = true,
+): void {
+  const ringCap = req<number>(tuning, 'context.recentEventsCap');
+  const ring = entity.recentEvents;
+  while (ring.length >= ringCap) ring.shift();
+  ring.push(ev);
+  if (forStatus) accumulateStatusEvent(entity, ev, queue, tuning);
+}
+
 /**
  * 攒一条待回写事件。只对 pure_llm 且系统接了大模型（queue 非 null）的账号生效——
  * 无 LLM 时不攒，避免列表无人消费越积越多。列表满（status.maxPendingEvents）丢最旧。
@@ -145,7 +193,7 @@ export function accumulateStatusEvent(
  * 统一打包触发（每 tick 对在线的 pure_llm 账号调用）：
  * 距上次回写 ≥ status.minIntervalSimMin（模拟时间，频率门）且（攒够 status.minPendingEvents
  * 或 最老事件已等 ≥ status.maxEventAgeSimMin——孤零零一条事件最终也会被判断）时，
- * 把待回写事件按时间序打包成一段「最近发生在你身上的事」入队。
+ * 把待回写事件按时间序打包入队。
  */
 export function maybeFlushStatusEvents(
   entity: Entity,
@@ -164,10 +212,7 @@ export function maybeFlushStatusEvents(
   const oldestAge = simNow - Math.min(...pending.map((ev) => ev.simTime));
   if (pending.length < minEvents && oldestAge < maxAge) return;
 
-  const lines = [...pending]
-    .sort((a, b) => a.simTime - b.simTime)
-    .map((ev, i) => `${i + 1}. ${ev.description}`);
-  queue.enqueue({ entity, eventDesc: `最近发生在你身上的事：\n${lines.join('\n')}`, simTime: simNow });
+  queue.enqueue({ entity, events: [...pending].sort((a, b) => a.simTime - b.simTime), simTime: simNow });
   entity.flags.lastStatusWritebackAt = simNow;
   entity.flags.pendingStatusEvents = [];
 }

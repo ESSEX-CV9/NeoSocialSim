@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { mkdirSync } from 'node:fs';
 import Database from 'better-sqlite3';
+import type { StatusEvent } from '@socialsim/shared';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { Entity } from '../ecs/types.js';
 import type { Activity, Attention, Edge, MemoryEntry, Mood, PostTopic, SceneSeen } from './inner-state.js';
@@ -40,6 +41,8 @@ interface InnerBlob {
   sceneSeen: [string, SceneSeen][];
   attention: Attention | null;
   activity: Activity;
+  /** 近身事件流水（带原文，喂 RP 上下文）。旧行无此字段，读回缺省 []。 */
+  recentEvents?: StatusEvent[];
   lastPostAt: number;
   lastBeefEndAt: number;
 }
@@ -207,6 +210,7 @@ export class NpcStateStore {
         e.sceneSeen = new Map(blob.sceneSeen);
         e.attention = blob.attention;
         e.activity = blob.activity;
+        e.recentEvents = blob.recentEvents ?? [];
         e.flags.lastPostAt = blob.lastPostAt;
         e.flags.lastBeefEndAt = blob.lastBeefEndAt;
         e.flags.syntheticFollowers = row.synthetic_followers;
@@ -245,6 +249,7 @@ export class NpcStateStore {
       sceneSeen: [...e.sceneSeen.entries()],
       attention: e.attention,
       activity: e.activity,
+      recentEvents: e.recentEvents,
       lastPostAt: e.flags.lastPostAt,
       lastBeefEndAt: e.flags.lastBeefEndAt,
     };

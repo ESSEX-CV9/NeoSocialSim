@@ -25,8 +25,8 @@ export interface ControlDeps {
   getPools(): LoadedPools | null;
   exprVarDefault(): number;
   optionalProb(): number;
-  /** 提示词预览（编辑器预览面板）：搭临时假想状态 → 下行桥拼提示词 + 列可拨维度。缺世界/角色返回 { error }。 */
-  previewPrompt?(req: PromptPreviewRequest): PromptPreviewResponse | { error: string };
+  /** 提示词预览（编辑器预览面板）：搭临时假想状态 + 装配近期窗口 → 下行桥拼提示词 + 列可拨维度。缺世界/角色返回 { error }。 */
+  previewPrompt?(req: PromptPreviewRequest): Promise<PromptPreviewResponse | { error: string }>;
   /** 真跑一次：就当前提示词让 RP 生成一条内容（不跑 CA，使产出对应所见提示词）。 */
   runPrompt?(req: PromptPreviewRequest): Promise<PromptRunResponse>;
   /** 反向预览：贴一段“发生的事”，跑 Status agent 看参数怎么动。 */
@@ -67,7 +67,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, deps:
   }
   if (req.method === 'POST' && url.startsWith('/preview-prompt')) {
     const body = (await readJson(req)) as PromptPreviewRequest;
-    const r = deps.previewPrompt ? deps.previewPrompt(body) : { error: '不支持' };
+    const r = deps.previewPrompt ? await deps.previewPrompt(body) : { error: '不支持' };
     sendJson(res, 'error' in r ? 400 : 200, r);
     return;
   }

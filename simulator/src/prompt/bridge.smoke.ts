@@ -4,12 +4,15 @@ import type { NpcProfile } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
 import { EntityRegistry } from '../ecs/entity-registry.js';
-import { buildPersonaPrompt } from './persona-prompt.js';
+import { buildPersonaPrompt, type RpPrompt } from './persona-prompt.js';
+import type { PromptLiveContext } from './live-context.js';
 import { applyParamOps, upBridgeOptions, type ParamOp } from './up-bridge.js';
 
 /**
  * 双向桥模块冒烟（纯本地）：
  *  下行桥——读 character.yaml(宏)/fewshot/全局分档/角色覆盖，按当前数值拼出完整 RP 提示词（非一句话）；
+ *  近期窗口必给块——自我时间线/近身事件/串上文/当下语境按 live 参数进提示词（含窗口过滤）；
+ *  例帖选取——按体裁过滤、命中档优先、基础库随机补足（不同随机源组合不同）；
  *  关系下行桥——有对象动作按 指定对象→任何人→全局 三层取材（层内值命中、缺口回落）；
  *  上行桥——把粗粒度操作（增量/状态档）按幅度梯子/状态档翻成数值，拒非 llmAdjustable 参数、夹取。
  * 跑：npm run smoke:bridge -w @socialsim/simulator
@@ -35,8 +38,9 @@ try {
   writeFileSync(path.join(npcDir, 'character.yaml'),
     '人格特质:\n  - 顶流 coser，毒舌但营业在线\n说话方式: |\n  自称我，发图必谢摄影 {{摄影师}}。\n', 'utf-8');
   writeFileSync(path.join(npcDir, 'macros.json'), JSON.stringify({ 摄影师: '@KIRA_studio' }), 'utf-8');
+  const dailyLines = Array.from({ length: 20 }, (_, i) => `    - 修图日常第${i + 1}条，外卖又凉了。`).join('\n');
   writeFileSync(path.join(npcDir, 'fewshot.yaml'),
-    '- genre: 日常\n  examples:\n    - 凌晨四点修图，外卖凉了。\n    - 谢谢摄影 {{摄影师}}，这套光绝了。\n', 'utf-8');
+    `- genre: 帖子\n  ctx: 日常\n  examples:\n    - 谢谢摄影 {{摄影师}}，这套光绝了。\n${dailyLines}\n- genre: 回复\n  ctx: 回粉丝\n  examples:\n    - 会出的会出的（回复体裁基础库）。\n`, 'utf-8');
   // 角色覆盖：valence 高位档写专属刻画（应盖过全局默认）；带档名/三字段/结构化例帖验证新模型。
   writeFileSync(path.join(worldDir, 'persona-overrides.json'), JSON.stringify({
     [HANDLE]: { mood: { valence: [{
@@ -74,8 +78,43 @@ try {
   ok(!prompt.system.includes('valence'), '提示词正文不再出现英文引擎键');
   const ovSection = prompt.sections.find((s) => s.title === '心情·上头');
   ok(!!ovSection && ovSection.text.includes('语气：高亢') && ovSection.text.includes('爱聊：本命角色') && ovSection.text.includes('底线：不发丧话'), '语气/爱聊/底线三字段进模块');
-  const exSection = prompt.sections.find((s) => s.title === '示例帖');
-  ok(!!exSection && exSection.text.includes('（回复｜粉丝夸新图）') && exSection.text.includes('@KIRA_studio 拍的谁懂'), '结构化例帖带体裁与场景、宏在场景与内容中都展开');
+  // ---- 例帖选取（设计 m5-context-assembly §11）：体裁过滤 + 命中档优先 + 基础库随机补足 ----
+  const exText = (p: RpPrompt): string => p.sections.find((s) => s.title === '示例帖')?.text ?? '';
+  ok(!exText(prompt).includes('（回复｜粉丝夸新图）') && !exText(prompt).includes('回复体裁基础库'), '体裁过滤：「帖子」任务不收「回复」体裁例帖（命中档与基础库都滤）');
+  const pGenre = buildPersonaPrompt(dataDir, WORLD, e, '回复', tuning, undefined, { genre: '回复' });
+  ok(exText(pGenre).includes('（回复｜粉丝夸新图）') && exText(pGenre).includes('@KIRA_studio 拍的谁懂'), '体裁=回复时命中档回复例帖进场（结构化：体裁+场景+宏展开）');
+  ok(!exText(pGenre).includes('修图日常'), '体裁=回复时基础库的帖子条目被滤掉');
+  const seedRng = (s: number): (() => number) => { let a = s >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+  const pa = buildPersonaPrompt(dataDir, WORLD, e, '发帖', tuning, undefined, { rng: seedRng(1) });
+  const pb = buildPersonaPrompt(dataDir, WORLD, e, '发帖', tuning, undefined, { rng: seedRng(99) });
+  ok(exText(pa) !== exText(pb), '基础库随机补足：不同随机源抽到不同组合（治固定样板锚死句式）');
+  ok(exText(pa).split('\n').length <= 12, `示例帖不超上限 fewShotCap（${exText(pa).split('\n').length} 条）`);
+
+  // ---- 近期窗口必给块（设计 m5-context-assembly §3.1）----
+  const NOW = 1_700_000_000_000;
+  e.recentEvents.push(
+    { kind: 'reply_received', simTime: NOW - 3_600_000, description: '@bob 回复了你：「薙刀做完了吗」（语气：中性）', fromUserId: '9001', fromHandle: 'bob' },
+    { kind: 'like_received', simTime: NOW - 100 * 3_600_000, description: '@old 赞了你那条「陈年旧帖」', fromUserId: '9002', fromHandle: 'old' },
+  );
+  const live: PromptLiveContext = {
+    nowSim: NOW,
+    selfPosts: [
+      { text: '薙刀开工！泡沫板切完形了', simTime: NOW - 40 * 3_600_000, likeCount: 3, replyCount: 1, isReply: false },
+      { text: '打磨中，进度比计划慢半天', simTime: NOW - 5 * 3_600_000, likeCount: 8, replyCount: 2, isReply: false },
+    ],
+    threadPath: [
+      { authorHandle: 'bob', authorName: 'Bob', text: '薙刀做完了吗', isSelf: false, simTime: NOW - 3_600_000 },
+    ],
+    selfInThread: [{ text: '快了快了别催', isSelf: true, simTime: NOW - 1_800_000 }],
+  };
+  const pl = buildPersonaPrompt(dataDir, WORLD, e, '回复 @bob', tuning, undefined, { live, genre: '回复' });
+  ok(pl.sections.some((s) => s.title === '你最近发过的') && pl.system.includes('薙刀开工'), '自我时间线块进提示词（带内容）');
+  ok(pl.sections.find((s) => s.title === '最近发生在你身上的')?.text.includes('@bob 回复了你') === true, '近身事件块进提示词（带原文）');
+  ok(!pl.system.includes('陈年旧帖'), '窗口外（超 48 模拟小时）的近身事件被滤掉');
+  ok(pl.sections.some((s) => s.title === '这串对话的来龙去脉') && pl.system.includes('快了快了别催'), '串上文块含路径与自己在串里的发言');
+  ok(pl.sections.some((s) => s.title === '当下'), '当下语境块进提示词（模拟时间+活动状态）');
+  ok(!prompt.sections.some((s) => s.title === '当下'), '不传 live 不出近期窗口块');
+  e.recentEvents.length = 0;
 
   // ---- 关系下行桥（三层落点顺位：指定对象 → 任何人 → 全局）----
   const target = { userId: '8001', handle: 'kira_photo', displayName: 'KIRA' };

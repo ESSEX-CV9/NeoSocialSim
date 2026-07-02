@@ -14,21 +14,28 @@ export interface ToolContext {
   handle: string;
 }
 
+/** 工具执行的可调项（微型截断禁令：帖子正文不截；列表默认条数从 tuning context.* 传入）。 */
+export interface ToolExecutorOptions {
+  /** browse_timeline / search 类列表工具的默认条数（LLM 传 limit 可覆盖）。 */
+  timelineLimit?: number;
+}
+
 /**
  * 活世界后端工具执行器：工具定义取自协议层 `tool-defs.ts`（LIVE_TOOL_DEFS），execute 经 HTTP API 操作真社交站。
  * 当前未被驱动（M5-5 GM 导演层接入），是「活后端 = 数据出口」的就绪接缝。
  */
-export function createToolExecutor(api: ApiClient): ToolExecutor {
+export function createToolExecutor(api: ApiClient, options?: ToolExecutorOptions): ToolExecutor {
   const defs = LIVE_TOOL_DEFS;
+  const defaultLimit = options?.timelineLimit ?? 30;
 
   async function execute(name: string, input: Record<string, unknown>, ctx: ToolContext): Promise<string> {
     try {
       switch (name) {
         case 'browse_timeline': {
-          const data = await api.getTimeline(ctx.token, (input.limit as number) ?? 10);
+          const data = await api.getTimeline(ctx.token, (input.limit as number) ?? defaultLimit);
           const posts = data.items.map((item: any) => {
             const p = item.post ?? item;
-            return { id: p.id, author: p.author?.handle, content: p.content?.slice(0, 200), likes: p.likeCount, reposts: p.repostCount };
+            return { id: p.id, author: p.author?.handle, content: p.content, likes: p.likeCount, reposts: p.repostCount };
           });
           return JSON.stringify(posts);
         }
@@ -49,13 +56,13 @@ export function createToolExecutor(api: ApiClient): ToolExecutor {
           return JSON.stringify((data as any).files);
         }
         case 'search_posts': {
-          const data = await api.searchPosts(input.query as string, ctx.token, (input.limit as number) ?? 10);
-          const posts = data.items.map((p: any) => ({ id: p.id, author: p.author?.handle, content: p.content?.slice(0, 200) }));
+          const data = await api.searchPosts(input.query as string, ctx.token, (input.limit as number) ?? defaultLimit);
+          const posts = data.items.map((p: any) => ({ id: p.id, author: p.author?.handle, content: p.content }));
           return JSON.stringify(posts);
         }
         case 'get_user_posts': {
-          const data = await api.getUserPosts(input.userId as string, ctx.token, (input.limit as number) ?? 10);
-          const posts = data.items.map((p: any) => ({ id: p.id, content: p.content?.slice(0, 200), likes: p.likeCount }));
+          const data = await api.getUserPosts(input.userId as string, ctx.token, (input.limit as number) ?? defaultLimit);
+          const posts = data.items.map((p: any) => ({ id: p.id, content: p.content, likes: p.likeCount }));
           return JSON.stringify(posts);
         }
         case 'create_post': {
@@ -101,8 +108,8 @@ const READ_ONLY_TOOLS = new Set([
  * 只读工具执行器（供 CA 备料 agent）：复用上面的执行实现，但只暴露读类工具定义——
  * CA 只找资料、不动世界（生成与发布解耦，写动作由发布端/RP 之外的流程负责）。
  */
-export function createReadToolExecutor(api: ApiClient): ToolExecutor {
-  const full = createToolExecutor(api);
+export function createReadToolExecutor(api: ApiClient, options?: ToolExecutorOptions): ToolExecutor {
+  const full = createToolExecutor(api, options);
   return {
     definitions: full.definitions.filter((d) => READ_ONLY_TOOLS.has(d.name)),
     execute: full.execute,

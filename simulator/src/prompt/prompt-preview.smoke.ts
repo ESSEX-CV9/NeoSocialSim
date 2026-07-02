@@ -80,7 +80,7 @@ async function run(): Promise<void> {
     getPools: () => null, // 内容池预览无库 → 空样例（验证 /preview 仍走内容池分支）
     exprVarDefault: () => 0.5,
     optionalProb: () => 0.5,
-    previewPrompt: (req) => { previewSeen = req.handle; return { system: 'SYS', sections: [{ title: '任务', source: '本次动作', text: req.task ?? '' }], dims: [] }; },
+    previewPrompt: (req) => { previewSeen = req.handle; return Promise.resolve({ system: 'SYS', sections: [{ title: '任务', source: '本次动作', text: req.task ?? '' }], dims: [] }); },
     runPrompt: (req) => { runSeen = req.handle; return Promise.resolve({ text: `RUN:${req.handle}` }); },
   };
   const server = startControlServer(PORT, deps);

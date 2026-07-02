@@ -1,0 +1,168 @@
+import type { StatusEvent } from '@socialsim/shared';
+import type { ApiClient } from '../api-client.js';
+import type { Entity } from '../ecs/types.js';
+import type { TuningService } from '../tuning/tuning-service.js';
+import type { WorldPost } from '../systems/sm/world-view.js';
+import { req } from '../systems/sm/util.js';
+
+/**
+ * RP/CA 上下文的「近期窗口」装配（设计 docs/llm-layer/m5-context-assembly.md §3.1 必给块）：
+ * 自我时间线（她最近发过什么）+ 串上文（回复时整条链）从真站异步取好，交给提示词组装器同步拼块。
+ * 近身事件不在此取——它已随内态持久在 entity.recentEvents，组装器直接读。
+ *
+ * 取数失败一律容错为空（发帖不因窗口取数失败而中断）；窗口大小与安全阀全部取自 tuning `context.*`。
+ */
+
+/** 自我时间线一条（她自己发过的帖）。 */
+export interface SelfPost {
+  text: string;
+  simTime: number;
+  likeCount: number;
+  replyCount: number;
+  /** 是回复别人（true）还是顶层帖。 */
+  isReply: boolean;
+}
+
+/** 串上文一层（根帖→…→被回复帖路径上的一条，或她自己在串里的发言）。 */
+export interface ThreadEntry {
+  authorHandle?: string;
+  authorName?: string;
+  text: string;
+  isSelf: boolean;
+  simTime: number;
+}
+
+/** 装配好的近期窗口（喂 buildPersonaPrompt 的 live 参数与 CA 的必给简报）。 */
+export interface PromptLiveContext {
+  /** 当前模拟时间（当下语境块用）。 */
+  nowSim: number;
+  /** 她最近发的帖（窗口内，旧→新）。 */
+  selfPosts: SelfPost[];
+  /** 回复/引用时：根帖→…→被回复帖的完整路径。 */
+  threadPath?: ThreadEntry[];
+  /** 她自己在该串里说过、但不在路径上的发言（旧→新）。 */
+  selfInThread?: ThreadEntry[];
+}
+
+/** 装配器对世界读数的依赖（实时路径给 WorldView 的方法；预览路径给 API 兜底实现）。 */
+export interface LiveContextDeps {
+  api: ApiClient;
+  /** 取单帖（实时路径复用 WorldView 缓存）。 */
+  postById: (id: string) => Promise<WorldPost | undefined>;
+  /** 取某串（rootId）的回复（用于「自己在串里说过的话」）。 */
+  threadReplies: (rootId: string, limit: number) => Promise<WorldPost[]>;
+}
+
+/** 组装一个角色的近期窗口。parent = 回复/引用时的被回复帖（触发串上文取数）。 */
+export async function assembleLiveContext(
+  deps: LiveContextDeps,
+  entity: Entity,
+  tuning: TuningService,
+  nowSim: number,
+  parent?: WorldPost,
+): Promise<PromptLiveContext> {
+  const windowPosts = req<number>(tuning, 'context.recentWindow.posts');
+  const windowMs = req<number>(tuning, 'context.recentWindow.simHours') * 3_600_000;
+  const ctx: PromptLiveContext = { nowSim, selfPosts: [] };
+
+  // 自我时间线：最近 N 条或最近 M 模拟小时，先到者为准（窗口定义，见设计 §3.1）。
+  try {
+    const res = await deps.api.getUserPosts(entity.profile.userId, entity.auth?.token, windowPosts);
+    const items = (res.items ?? []) as Array<{ content?: string; createdAt?: number; likeCount?: number; replyCount?: number; replyToId?: unknown }>;
+    ctx.selfPosts = items
+      .filter((p) => typeof p.createdAt === 'number' && nowSim - p.createdAt <= windowMs)
+      .map((p) => ({
+        text: p.content ?? '',
+        simTime: p.createdAt ?? 0,
+        likeCount: p.likeCount ?? 0,
+        replyCount: p.replyCount ?? 0,
+        isReply: p.replyToId != null,
+      }))
+      .sort((a, b) => a.simTime - b.simTime);
+  } catch {
+    ctx.selfPosts = [];
+  }
+
+  // 串上文：沿「回复了谁」一路向上到根帖（安全阀 context.thread.maxDepth），再补她自己在串里的其他发言。
+  if (parent) {
+    const maxDepth = req<number>(tuning, 'context.thread.maxDepth');
+    const path: ThreadEntry[] = [];
+    const pathIds = new Set<string>();
+    let cur: WorldPost | undefined = parent;
+    for (let depth = 0; cur && depth < maxDepth; depth++) {
+      path.unshift(toEntry(cur, entity));
+      pathIds.add(cur.id);
+      if (!cur.replyToId) break;
+      try {
+        cur = await deps.postById(cur.replyToId);
+      } catch {
+        cur = undefined;
+      }
+    }
+    ctx.threadPath = path;
+    try {
+      const limit = req<number>(tuning, 'context.thread.repliesLimit');
+      const replies = await deps.threadReplies(parent.rootId, limit);
+      const mine = replies
+        .filter((p) => p.authorId === entity.profile.userId && !pathIds.has(p.id))
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .map((p) => toEntry(p, entity));
+      if (mine.length) ctx.selfInThread = mine;
+    } catch {
+      /* 串回复取数失败：只有路径也够用 */
+    }
+  }
+
+  return ctx;
+}
+
+function toEntry(p: WorldPost, entity: Entity): ThreadEntry {
+  return {
+    ...(p.authorHandle !== undefined ? { authorHandle: p.authorHandle } : {}),
+    ...(p.authorName !== undefined ? { authorName: p.authorName } : {}),
+    text: p.text,
+    isSelf: p.authorId === entity.profile.userId,
+    simTime: p.createdAt,
+  };
+}
+
+// ─── 渲染共用件（persona-prompt 的块与 CA 简报共用同一形态）───
+
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
+
+/** 模拟时间 → 「M-D 周X HH:mm」。 */
+export function fmtSimTime(ms: number): string {
+  const d = new Date(ms);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${d.getMonth() + 1}-${d.getDate()} ${WEEKDAYS[d.getDay()]} ${hh}:${mm}`;
+}
+
+/** 自我时间线块正文（旧→新）。 */
+export function renderSelfTimeline(posts: SelfPost[]): string {
+  return posts
+    .map((p) => `-（${fmtSimTime(p.simTime)}${p.isReply ? '，回复' : ''}，赞${p.likeCount} 回${p.replyCount}）${p.text}`)
+    .join('\n');
+}
+
+/** 近身事件块正文（窗口内，旧→新）。 */
+export function renderRecentEvents(events: StatusEvent[], nowSim: number, windowMs: number): string {
+  return events
+    .filter((ev) => nowSim - ev.simTime <= windowMs)
+    .map((ev) => `-（${fmtSimTime(ev.simTime)}）${ev.description}`)
+    .join('\n');
+}
+
+/** 串上文块正文：路径按楼层标注，自己的发言标「你」。 */
+export function renderThread(path: ThreadEntry[], selfInThread?: ThreadEntry[]): string {
+  const who = (e: ThreadEntry): string =>
+    e.isSelf ? '你' : e.authorName ? `${e.authorName}（@${e.authorHandle ?? '?'}）` : `@${e.authorHandle ?? '?'}`;
+  const lines = path.map((e, i) => {
+    const label = i === 0 ? '楼主' : i === path.length - 1 ? '被回复的这条' : `第${i + 1}层`;
+    return `${label} ${who(e)}：「${e.text}」`;
+  });
+  if (selfInThread?.length) {
+    lines.push(`你在这串里还说过：${selfInThread.map((e) => `「${e.text}」`).join('、')}`);
+  }
+  return lines.join('\n');
+}

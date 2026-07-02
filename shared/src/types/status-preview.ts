@@ -34,14 +34,22 @@ export interface UpBridgeResult {
   rejected: RejectedOp[];
 }
 
-// ─── Status 事件（积累待回写的事）───
+// ─── NPC 近身事件（发生在角色身上的事，带原文）───
 
-/** 一条待回写的事件（积累在 entity 上：自己做的事 + 收到的互动，满足条件时统一打包给 Status agent）。 */
+/**
+ * 一条发生在角色身上的事（自己做的事 + 收到的互动），带原文描述。
+ * 两个消费方：① 每个角色的近期事件流水（喂 RP 的「近身事件」块，随内态持久化）；
+ * ② pure_llm 账号的待回写列表（满足条件时统一打包给 Status agent 判断）。
+ * fromUserId/fromHandle 记「这事是谁干的」——Status 判断时据此查与此人的好感现值。
+ */
 export interface StatusEvent {
-  kind: 'reply_received' | 'quote_received' | 'own_post_published' | 'own_reply_sent';
+  kind: 'reply_received' | 'quote_received' | 'like_received' | 'own_post_published' | 'own_reply_sent';
   simTime: number;
-  /** 事件的文本描述（含实际内容，供拼 eventDesc 给 Status agent）。 */
+  /** 事件的文本描述（含实际内容，供拼提示词）。 */
   description: string;
+  /** 对方（收到互动的事件才有；自己做的事没有）。 */
+  fromUserId?: string;
+  fromHandle?: string;
 }
 
 // ─── 预览请求/响应 ───

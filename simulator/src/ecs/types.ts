@@ -8,7 +8,7 @@
  * 经 TuningService 派生（见 ecs/derive-npc.ts）；运行层情绪/关系/记忆属状态机层、暂以占位组件存。
  */
 
-import type { DrivingMode, NpcProfile, PersonaTraits } from '@socialsim/shared';
+import type { DrivingMode, NpcProfile, PersonaTraits, StatusEvent } from '@socialsim/shared';
 import type { Mood, Edge, MemoryEntry, SceneSeen, Activity, Attention, RuntimeFlags, PostingArchetype } from '../state/inner-state.js';
 
 export interface ProfileComponent {
@@ -86,6 +86,8 @@ export interface Entity {
   activity: Activity;
   /** 注意力指针（InThread/Beefing 时不为空）。 */
   attention: Attention | null;
+  /** 近身事件流水（发生在自己身上的事，带原文，新在后）：喂 RP「近身事件」块，随内态持久化。 */
+  recentEvents: StatusEvent[];
   /** 运行时标量与瞬态标记（lastPostAt/合成涨粉持久化；seen/agentBusy 瞬态）。 */
   flags: RuntimeFlags;
 }

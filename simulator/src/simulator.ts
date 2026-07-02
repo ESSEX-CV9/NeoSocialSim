@@ -18,11 +18,13 @@ import { PoolContentSource } from './content-source/pool-content-source.js';
 import { LlmContentSource } from './content-source/llm-content-source.js';
 import { ContentRouter } from './content-source/router.js';
 import { StatusWritebackQueue } from './systems/status-writeback-queue.js';
-import { buildPersonaPrompt, describePersonaDims } from './prompt/persona-prompt.js';
+import { buildPersonaPrompt, describePersonaDims, readCharacterProfile } from './prompt/persona-prompt.js';
+import { assembleLiveContext, type PromptLiveContext } from './prompt/live-context.js';
 import { runRpGeneration } from './agents/rp.js';
 import type { LoadedPools, PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse, StatusPreviewRequest, StatusPreviewResponse } from '@socialsim/shared';
 import { runStatusManage } from './agents/status.js';
 import { applyParamOps } from './prompt/up-bridge.js';
+import { req } from './systems/sm/util.js';
 import type { System, Entity, TickContext, SimulatorConfig, DrivenAccount } from './ecs/types.js';
 import type { SimulatorHeartbeat } from '@socialsim/shared';
 import { logger } from './logger.js';
@@ -253,7 +255,7 @@ export class Simulator {
       : new ContentRouter({ pool });
     // Status 回写异步队列：有 LLM 时创建，无则 null（pure_llm 账号的回写不触发）。
     const statusQueue = this.llm
-      ? new StatusWritebackQueue(this.llm, this.llmScheduler, this.tuning, this.traceSink)
+      ? new StatusWritebackQueue(this.llm, this.llmScheduler, this.tuning, this.traceSink, this.config.dataDir)
       : null;
 
     const systems: System[] = [
@@ -306,29 +308,42 @@ export class Simulator {
     return req.task?.trim() || '发一条顶层帖，符合你的人设与当前状态。';
   }
 
-  /** 控制接口：拼提示词预览（下行桥真引擎 + 可拨维度），供编辑器预览面板。 */
-  private previewPrompt(req: PromptPreviewRequest): PromptPreviewResponse | { error: string } {
+  /** 预览路径的近期窗口装配：自我时间线走真站 API；预览暂无回复任务，串上文依赖给空实现。 */
+  private previewLive(e: Entity): Promise<PromptLiveContext> {
+    return assembleLiveContext(
+      { api: this.api, postById: async () => undefined, threadReplies: async () => [] },
+      e,
+      this.tuning,
+      this.simNow(),
+    );
+  }
+
+  /** 控制接口：拼提示词预览（下行桥真引擎 + 近期窗口必给块 + 可拨维度），供编辑器预览面板。 */
+  private async previewPrompt(preq: PromptPreviewRequest): Promise<PromptPreviewResponse | { error: string }> {
     const worldId = this.session?.worldId;
     if (!worldId) return { error: '模拟器未绑定世界' };
-    const e = this.previewEntity(req.handle, req.overrides);
-    if (!e) return { error: `当前世界没有被驱动的账号 @${req.handle}` };
-    const prompt = buildPersonaPrompt(this.config.dataDir, worldId, e, this.previewTask(req), this.tuning);
+    const e = this.previewEntity(preq.handle, preq.overrides);
+    if (!e) return { error: `当前世界没有被驱动的账号 @${preq.handle}` };
+    const live = await this.previewLive(e);
+    const prompt = buildPersonaPrompt(this.config.dataDir, worldId, e, this.previewTask(preq), this.tuning, undefined, { live });
     const dims = describePersonaDims(this.config.dataDir, worldId, e, this.tuning.params());
     return { system: prompt.system, sections: prompt.sections, dims };
   }
 
   /** 控制接口：就当前提示词真跑一次 RP（不跑 CA，使产出对应所见提示词）。 */
-  private async runPrompt(req: PromptPreviewRequest): Promise<PromptRunResponse> {
+  private async runPrompt(preq: PromptPreviewRequest): Promise<PromptRunResponse> {
     const worldId = this.session?.worldId;
     if (!worldId) return { text: null, message: '模拟器未绑定世界' };
     // 与实际发帖同走 rp 环节的模型（预览所见即所得）。
     const rp = this.llm?.resolve('rp');
     if (!rp) return { text: null, message: '未配置大模型（data/llm-config.json）' };
-    const e = this.previewEntity(req.handle, req.overrides);
-    if (!e) return { text: null, message: `当前世界没有被驱动的账号 @${req.handle}` };
-    const prompt = buildPersonaPrompt(this.config.dataDir, worldId, e, this.previewTask(req), this.tuning);
+    const e = this.previewEntity(preq.handle, preq.overrides);
+    if (!e) return { text: null, message: `当前世界没有被驱动的账号 @${preq.handle}` };
+    const live = await this.previewLive(e);
+    const prompt = buildPersonaPrompt(this.config.dataDir, worldId, e, this.previewTask(preq), this.tuning, undefined, { live });
     try {
-      const text = await runRpGeneration(rp.provider, rp.model, this.llmScheduler, prompt.system, '');
+      const maxTokens = req<number>(this.tuning, 'context.rp.maxOutputTokens');
+      const text = await runRpGeneration(rp.provider, rp.model, this.llmScheduler, prompt.system, '', maxTokens);
       return text ? { text } : { text: null, message: '大模型未产出内容' };
     } catch (err) {
       return { text: null, message: `大模型调用失败：${String(err)}` };
@@ -336,15 +351,20 @@ export class Simulator {
   }
 
   /** 控制接口：反向预览——贴一段“发生的事”，跑 Status agent 看参数怎么动。 */
-  private async previewStatusHandler(req: StatusPreviewRequest): Promise<StatusPreviewResponse> {
-    if (!this.session?.worldId) return { error: '模拟器未绑定世界' };
+  private async previewStatusHandler(preq: StatusPreviewRequest): Promise<StatusPreviewResponse> {
+    const worldId = this.session?.worldId;
+    if (!worldId) return { error: '模拟器未绑定世界' };
     // 与实时回写同走 status 环节的模型（预览所见即所得）。
     const st = this.llm?.resolve('status');
     if (!st) return { error: '未配置大模型（data/llm-config.json）' };
-    const e = this.previewEntity(req.handle, req.overrides);
-    if (!e) return { error: `当前世界没有被驱动的账号 @${req.handle}` };
+    const e = this.previewEntity(preq.handle, preq.overrides);
+    if (!e) return { error: `当前世界没有被驱动的账号 @${preq.handle}` };
     try {
-      const ops = await runStatusManage(st.provider, st.model, this.llmScheduler, this.tuning, e, req.event);
+      const personaText = readCharacterProfile(this.config.dataDir, worldId, preq.handle);
+      const ops = await runStatusManage(st.provider, st.model, this.llmScheduler, this.tuning, e, {
+        eventDesc: preq.event,
+        ...(personaText ? { personaText } : {}),
+      });
       const result = applyParamOps(e, ops, this.tuning);
       return { ops, applied: result.applied, rejected: result.rejected };
     } catch (err) {

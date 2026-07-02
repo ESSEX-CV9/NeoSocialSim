@@ -245,8 +245,17 @@
     "_note": "LLM 三路：prompt=A 路盲补水(refill)、contentGen=half_llm 现场单生成、agent=pure_llm agentic 循环。默认 enabled=false；编辑器/smoke 开启后接 LLMScheduler。模型档本波全用 lowModel。Phase 5 接入。"
   },
   "prompt": {
-    "_note": "RP 提示词组装（persona-prompt.ts）。fewShotCap=示例帖条数上限（命中档结构化例帖优先 + fewshot.yaml 基础库）。",
-    "fewShotCap": 6
+    "_note": "RP 提示词组装（persona-prompt.ts）。fewShotCap=示例帖条数上限（按体裁过滤后：命中档例帖全收 + 基础库随机补足到此上限）。",
+    "fewShotCap": 12
+  },
+  "context": {
+    "_note": "上下文组装（docs/llm-layer/m5-context-assembly.md 总则）：必给信息厚给、每环节只有 上下文总闸(contextCharCap,字符,宽松只防失控) + 产出上限(maxOutputTokens) 两类上限，不在代码散设微型截断。recentWindow=近期窗口（必给与 CA 按需检索的分界，条数/模拟小时先到者为准）；recentEventsCap=每角色近身事件流水条数上限；thread=串上文取数安全阀（maxDepth=向上取父帖的最大层数、repliesLimit=取自己在串内发言的翻查条数）。",
+    "recentWindow": { "posts": 20, "simHours": 48 },
+    "recentEventsCap": 50,
+    "thread": { "maxDepth": 30, "repliesLimit": 50 },
+    "rp": { "contextCharCap": 60000, "maxOutputTokens": 1024 },
+    "ca": { "contextCharCap": 60000, "maxOutputTokens": 8192, "maxSteps": 12, "timelineLimit": 30 },
+    "status": { "contextCharCap": 30000, "maxOutputTokens": 1024 }
   },
   "signals": {
     "_note": "计数信号（作者公式可引用的世界读数，见 shared SIGNAL_NAMES）。minsSinceLastPostCap=距上帖分钟的封顶（从未发帖/太久没发按此值，防天文数字炸公式）。",

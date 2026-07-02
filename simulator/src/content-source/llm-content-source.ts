@@ -1,18 +1,55 @@
+import type { BandExampleGenre } from '@socialsim/shared';
 import type { LLMScheduler } from '../llm/scheduler.js';
 import type { LlmResolver } from '../llm/registry.js';
 import type { ApiClient } from '../api-client.js';
 import type { EngineCtx } from '../systems/sm/engine-ctx.js';
+import type { ReplyIntent } from '../state/inner-state.js';
 import type { ContentRequest, ContentSource, RenderedContent } from './types.js';
 import { runContextAssembly } from '../agents/ca.js';
 import { runRpGeneration } from '../agents/rp.js';
-import { buildPersonaPrompt, type PromptTarget } from '../prompt/persona-prompt.js';
+import { buildPersonaPrompt, readCharacterProfile, type PromptTarget } from '../prompt/persona-prompt.js';
+import { assembleLiveContext } from '../prompt/live-context.js';
+import { req } from '../systems/sm/util.js';
 
 /**
- * 大模型实时生成内容来源（设计 §5.1 / §6.4 的「实时单独生成」实现）：跑 CA 备料 → RP 生成两段。
- * CA 用只读工具按需取上下文，RP 拿下行桥拼好的角色提示词 + CA 的料生成文本。回写 Status 在互动时机单独走。
+ * 大模型实时生成内容来源（设计 §5.1 / §6.4 的「实时单独生成」实现）：装配近期窗口 → CA 备料 → RP 生成。
+ * 上下文按 docs/llm-layer/m5-context-assembly.md §3.1 组装：必给块（自我时间线/近身事件/串上文/当下语境）
+ * 由确定性代码厚给；CA 只找近期窗口之外的增量。回写 Status 在互动时机单独走。
  * CA / RP 各按自己的调用环节配置解析模型（作者可给备料配便宜档、给内容生成配最强模型）。
- * 仅纯文本（配图属媒体阶段）。无 worldId / token / rp 环节无可用模型时安全返回 null（调用方按 degradePolicy 降级）。
+ * 仅纯文本（配图属 L4）。无 worldId / token / rp 环节无可用模型时安全返回 null（调用方按 degradePolicy 降级）。
  */
+
+const INTENT_ZH: Record<ReplyIntent, string> = {
+  attack: '怼回去（敌意）',
+  mock: '嘲讽 / 玩梗',
+  support: '支持 / 捧场',
+  earnest: '认真讨论',
+};
+
+/**
+ * 任务块按驱动模式分两档（设计 §3.1 任务块约定，导出供冒烟断言）：
+ * - 纯 LLM：只交代触发源（事实），不带立场指令、不带形态指令——发不发、怎么发她自己决定。
+ * - 半 LLM：必须携带确定性立场层算出的意图与话题——RP 被告知立场，只把它演丰满，不自行决定敌对与否。
+ */
+export function buildTask(request: ContentRequest, target?: PromptTarget): string {
+  const parent = request.parentPost;
+  const who = target ? `@${target.handle} ` : '';
+  if (request.entity.profile.drivingMode === 'pure_llm') {
+    if (parent) {
+      return `${who}发了这条：「${parent.text}」（来龙去脉见上）。写你对它的回复。`;
+    }
+    return '现在是你平时会发帖的时候。写一条你此刻想发的帖子。';
+  }
+  const parts: string[] = [];
+  parts.push(parent ? `回复 ${who}这条帖：「${parent.text}」` : '发一条顶层帖');
+  if (request.intent) parts.push(`立场：${INTENT_ZH[request.intent]}——立场已由引擎定好，把它演丰满，不要自行改变敌友态度`);
+  if (request.topic) {
+    const bound = Object.values(request.topic.bindings);
+    parts.push(`话题：${request.topic.scene}${bound.length ? `，围绕 ${bound.join('、')}` : ''}`);
+  }
+  return `${parts.join('。')}。`;
+}
+
 export class LlmContentSource implements ContentSource {
   constructor(
     private llm: LlmResolver,
@@ -22,8 +59,8 @@ export class LlmContentSource implements ContentSource {
     private adminToken: string,
   ) {}
 
-  async render(req: ContentRequest, ctx: EngineCtx, _rng: () => number): Promise<RenderedContent | null> {
-    const entity = req.entity;
+  async render(request: ContentRequest, ctx: EngineCtx, rng: () => number): Promise<RenderedContent | null> {
+    const entity = request.entity;
     const worldId = ctx.tuning.worldId;
     if (!worldId || !entity.auth?.token) return null;
     // rp 环节无可用模型则整个跳过（先于 CA 判，别为发不出的内容烧备料 token）。
@@ -32,20 +69,7 @@ export class LlmContentSource implements ContentSource {
     if (entity.flags.agentBusy) return null; // 防重入：一个 agent 回合正在跑
     entity.flags.agentBusy = true;
     try {
-      const actionHint = req.shape === 'reply' ? '回复别人的一条帖' : '发一条顶层帖';
-      // 1) CA 备料（agentic + 只读工具）；ca 环节无可用模型/失败 → 无料生成
-      let material = '';
-      const ca = this.llm.resolve('ca');
-      if (ca) {
-        try {
-          const r = await runContextAssembly(ca.provider, ca.model, this.scheduler, this.api, this.adminToken, entity, actionHint);
-          material = r.material;
-        } catch (err) {
-          ctx.log(`CA 备料失败 @${entity.profile.handle}（继续无料生成）：${String(err)}`);
-        }
-      }
-      // 2) 下行桥拼角色提示词。回复是有对象的动作：传对方身份激活关系下行桥（三层取材），任务里点名对方。
-      const parent = req.shape === 'reply' ? req.parentPost : undefined;
+      const parent = request.shape === 'reply' || request.shape === 'quote' ? request.parentPost : undefined;
       const target: PromptTarget | undefined = parent?.authorHandle
         ? {
             userId: parent.authorId,
@@ -53,12 +77,46 @@ export class LlmContentSource implements ContentSource {
             ...(parent.authorName ? { displayName: parent.authorName } : {}),
           }
         : undefined;
-      const task = parent
-        ? `回复${target ? ` @${target.handle}` : ''}这条帖：「${parent.text}」。符合你的人设与当前状态。`
-        : '发一条顶层帖，符合你的人设与当前状态。';
-      const prompt = buildPersonaPrompt(this.dataDir, worldId, entity, task, ctx.tuning, target);
-      // 3) RP 生成
-      const text = await runRpGeneration(rp.provider, rp.model, this.scheduler, prompt.system, material);
+
+      // 1) 近期窗口装配（必给：自我时间线 + 串上文；近身事件已在 entity.recentEvents）
+      const live = await assembleLiveContext(
+        {
+          api: this.api,
+          postById: (id) => ctx.view.postById(id),
+          threadReplies: (rootId, limit) => ctx.view.threadReplies(rootId, limit),
+        },
+        entity,
+        ctx.tuning,
+        ctx.simNow,
+        parent,
+      );
+
+      const task = buildTask(request, target);
+
+      // 2) CA 备料（长尾检索）：必给全量已知信息，明示窗口边界；ca 环节无可用模型/失败 → 无料生成
+      let material = '';
+      const ca = this.llm.resolve('ca');
+      if (ca) {
+        try {
+          const r = await runContextAssembly(ca.provider, ca.model, this.scheduler, this.api, this.adminToken, ctx.tuning, {
+            entity,
+            personaText: readCharacterProfile(this.dataDir, worldId, entity.profile.handle),
+            live,
+            taskDetail: task,
+          });
+          material = r.material;
+        } catch (err) {
+          ctx.log(`CA 备料失败 @${entity.profile.handle}（继续无料生成）：${String(err)}`);
+        }
+      }
+
+      // 3) 下行桥拼角色提示词（含近期窗口必给块；例帖按体裁过滤 + 每帖 rng 随机补足）
+      const genre: BandExampleGenre = request.shape === 'reply' ? '回复' : request.shape === 'quote' ? '引用' : '帖子';
+      const prompt = buildPersonaPrompt(this.dataDir, worldId, entity, task, ctx.tuning, target, { live, genre, rng });
+
+      // 4) RP 生成
+      const maxTokens = req<number>(ctx.tuning, 'context.rp.maxOutputTokens');
+      const text = await runRpGeneration(rp.provider, rp.model, this.scheduler, prompt.system, material, maxTokens);
       if (!text) return null;
       return { text, source: 'llm' };
     } catch (err) {

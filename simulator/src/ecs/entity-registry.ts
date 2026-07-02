@@ -49,6 +49,7 @@ export class EntityRegistry {
       sceneSeen: new Map(),
       activity: initActivity(0),
       attention: null,
+      recentEvents: [],
       flags: emptyRuntimeFlags(),
     };
     this.entities.set(account.userId, entity);
