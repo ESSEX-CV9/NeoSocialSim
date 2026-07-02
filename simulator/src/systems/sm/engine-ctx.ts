@@ -9,6 +9,7 @@ import type { WorldRuntime } from './world-runtime.js';
 import type { FactionRivals } from './faction-rivals.js';
 import type { ContentSource } from '../../content-source/types.js';
 import type { StatusWritebackQueue } from '../status-writeback-queue.js';
+import type { RpRoundRunner } from '../rp-round.js';
 
 /**
  * 状态机一 tick 的运行上下文：把行为系统需要的依赖打成一包，避免每个函数十几个形参。
@@ -29,6 +30,8 @@ export interface EngineCtx {
   rivals: FactionRivals;
   /** 异步回写队列：pure_llm 账号的互动事件入队，不阻塞 tick。无 LLM 时为 null。 */
   statusQueue: StatusWritebackQueue | null;
+  /** 纯 LLM 的 RP 回合（意向闹钟/事件唤起）。无 LLM 时为 null。 */
+  rpRounds: RpRoundRunner | null;
   simNow: number;
   tickNumber: number;
   log: (m: string) => void;

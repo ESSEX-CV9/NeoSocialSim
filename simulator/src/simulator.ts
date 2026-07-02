@@ -20,6 +20,7 @@ import { LlmContentSource } from './content-source/llm-content-source.js';
 import { ContentRouter } from './content-source/router.js';
 import { StatusWritebackQueue } from './systems/status-writeback-queue.js';
 import { LifeRunner } from './systems/life-runner.js';
+import { RpRoundRunner } from './systems/rp-round.js';
 import { buildPersonaPrompt, describePersonaDims, readCharacterProfile } from './prompt/persona-prompt.js';
 import { assembleLiveContext, renderLifeLines, type PromptLiveContext } from './prompt/live-context.js';
 import { runRpGeneration } from './agents/rp.js';
@@ -274,11 +275,15 @@ export class Simulator {
       ? new LifeRunner(this.llm, this.llmScheduler, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir)
       : null;
     this.lifeRunner = lifeRunner;
+    // 纯 LLM 的 RP 回合（意向闹钟 + 事件唤起；她的动作不再走确定性掷骰）。
+    const rpRounds = this.llm
+      ? new RpRoundRunner(this.llm, this.llmScheduler, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir, this.config.adminToken)
+      : null;
 
     const systems: System[] = [
       // 状态机系统：每 tick 维护内态 + 跑 Activity FSM 驱动真站（取代旧三系统）。
       // 传内容池提供者（取最新）而非固定快照，支持热重载后立即生效。
-      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue, lifeRunner),
+      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue, lifeRunner, rpRounds),
     ];
 
     this.session = { worldId, registry, systems };

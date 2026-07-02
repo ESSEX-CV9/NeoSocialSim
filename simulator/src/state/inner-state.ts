@@ -131,12 +131,14 @@ export interface RuntimeFlags {
   agentBusy: boolean;
   /** 上次 Status 回写完成的 sim time（频率控制用，瞬态）。 */
   lastStatusWritebackAt: number;
+  /** 上次事件唤起 RP 回合的 sim time（内容盲频率闸，瞬态）。 */
+  lastRpReactAt: number;
   /** 积累的待回写事件（自己发的帖/回复 + 收到的互动；瞬态不持久化，每 tick 统一触发点打包给 Status agent）。 */
   pendingStatusEvents: StatusEvent[];
 }
 
 export function emptyRuntimeFlags(): RuntimeFlags {
-  return { lastPostAt: 0, lastLifeRunAt: 0, lastBeefEndAt: 0, syntheticFollowers: 0, seen: new Set(), liked: new Set(), agentBusy: false, lastStatusWritebackAt: 0, pendingStatusEvents: [] };
+  return { lastPostAt: 0, lastLifeRunAt: 0, lastBeefEndAt: 0, syntheticFollowers: 0, seen: new Set(), liked: new Set(), agentBusy: false, lastStatusWritebackAt: 0, lastRpReactAt: 0, pendingStatusEvents: [] };
 }
 
 export function initActivity(simTime: number): Activity {

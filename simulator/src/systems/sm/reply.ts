@@ -52,8 +52,8 @@ function visibilityMult(entity: Entity, post: WorldPost, ctx: EngineCtx): number
   return m;
 }
 
-/** 点赞：写真站 → 被赞作者（若被驱动）mood +、关系刷新。 */
-async function doLike(entity: Entity, post: WorldPost, ctx: EngineCtx): Promise<void> {
+/** 点赞：写真站 → 被赞作者（若被驱动）mood +、关系刷新。（导出供 RP 回合的顺手赞复用。） */
+export async function doLike(entity: Entity, post: WorldPost, ctx: EngineCtx): Promise<void> {
   if (entity.flags.liked.has(post.id)) return;
   const token = entity.auth?.token;
   if (!token) return;
@@ -148,14 +148,14 @@ export async function doReply(
     simTime: ctx.simNow,
     description: `你回复了 @${author?.profile.handle ?? post.authorId} 的帖「${post.text}」：「${rc.text}」`,
   }, ctx.statusQueue, tuning);
-  if (author) receiveReply(author, { id: r.id, rootId: r.rootId, sentiment, text: rc.text, source: rc.source }, entity, ctx, rng);
+  if (author) receiveReply(author, { id: r.id, rootId: r.rootId, replyToId: post.id, sentiment, text: rc.text, source: rc.source }, entity, ctx, rng);
   return true;
 }
 
 /** 被回复者收到回复的后果：mood/关系/记忆 + 非戏剧态下进 InThread（敌意升级 Beefing 属 Phase 3）。 */
 function receiveReply(
   target: Entity,
-  reply: { id: string; rootId: string; sentiment: 'friendly' | 'hostile' | 'neutral'; text: string; source?: 'pool' | 'llm' | 'inventory' },
+  reply: { id: string; rootId: string; replyToId?: string; sentiment: 'friendly' | 'hostile' | 'neutral'; text: string; source?: 'pool' | 'llm' | 'inventory' },
   from: Entity,
   ctx: EngineCtx,
   rng: () => number,
@@ -168,13 +168,33 @@ function receiveReply(
   // 收到的回复进流水 + 待回写（过滤模板来源的氛围回复，不值得 LLM 判断也不值得进近身事件）。
   if (reply.source !== 'pool') {
     const sentimentLabel = sentiment === 'hostile' ? '语气：敌意' : sentiment === 'friendly' ? '语气：友善' : '语气：中性';
-    recordNpcEvent(target, {
-      kind: 'reply_received',
+    const ev = {
+      kind: 'reply_received' as const,
       simTime: ctx.simNow,
       description: `@${from.profile.handle} 回复了你：「${reply.text}」（${sentimentLabel}）`,
       fromUserId: from.profile.userId,
       fromHandle: from.profile.handle,
-    }, ctx.statusQueue, ctx.tuning);
+    };
+    recordNpcEvent(target, ev, ctx.statusQueue, ctx.tuning);
+    // 纯 LLM：事件送达可即时唤起她的 RP 回合（理不理她自决）；她不走下面的确定性追串。
+    if (target.profile.drivingMode === 'pure_llm') {
+      const parent: WorldPost = {
+        id: reply.id,
+        authorId: from.profile.userId,
+        authorHandle: from.profile.handle,
+        authorName: from.profile.displayName,
+        text: reply.text,
+        shape: 'reply',
+        createdAt: ctx.simNow,
+        rootId: reply.rootId,
+        ...(reply.replyToId !== undefined ? { replyToId: reply.replyToId } : {}),
+        likeCount: 0, replyCount: 0, viewCount: 0,
+      };
+      ctx.rpRounds?.maybeRunReact(target, ev, parent, ctx);
+      return;
+    }
+  } else if (target.profile.drivingMode === 'pure_llm') {
+    return; // 模板氛围回复对纯 LLM 只是噪声：不唤起、不进确定性追串。
   }
 
   // 名人效应 / 撕逼升级属 Phase 3。

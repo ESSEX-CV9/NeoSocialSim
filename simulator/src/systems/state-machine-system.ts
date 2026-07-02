@@ -13,7 +13,7 @@ import {
   resetBoredom,
   spendEnergy,
 } from './sm/mood.js';
-import { boredomWakeFloor, isOnline, lurkingWakeProb, pBrowsingToComposing, setState, stateExpired } from './sm/activity.js';
+import { boredomWakeFloor, isAgentDriven, isOnline, lurkingWakeProb, pBrowsingToComposing, setState, stateExpired } from './sm/activity.js';
 import { composeTopPost } from './sm/posting.js';
 import { browseAndReact, watchThread } from './sm/reply.js';
 import { WorldView } from './sm/world-view.js';
@@ -25,6 +25,7 @@ import { PoolContentSource } from '../content-source/pool-content-source.js';
 import { ContentRouter } from '../content-source/router.js';
 import { maybeFlushStatusEvents, type StatusWritebackQueue } from './status-writeback-queue.js';
 import type { LifeRunner } from './life-runner.js';
+import type { RpRoundRunner } from './rp-round.js';
 
 /**
  * 状态机系统：忠实移植 sim-lab `engine.ts` 的 tick——每 tick 维护内态（衰减）+ 跑 Activity FSM，
@@ -52,6 +53,7 @@ export class StateMachineSystem implements System {
     contentSource?: ContentSource,
     statusQueue?: StatusWritebackQueue | null,
     private lifeRunner: LifeRunner | null = null,
+    private rpRounds: RpRoundRunner | null = null,
   ) {
     this.view = new WorldView(api, store);
     this.contentSource = contentSource ?? new ContentRouter({ pool: new PoolContentSource() });
@@ -80,6 +82,7 @@ export class StateMachineSystem implements System {
       entityMap: this.entityMap,
       rivals: this.rivals,
       statusQueue: this.statusQueue,
+      rpRounds: this.rpRounds,
       simNow,
       tickNumber: tick.tickNumber,
       log: (m: string) => logger.info(m),
@@ -95,6 +98,22 @@ export class StateMachineSystem implements System {
       if (this.lifeRunner) {
         const reason = this.lifeRunner.reasonFor(e, simNow);
         if (reason) this.lifeRunner.maybeRun(e, simNow, reason);
+      }
+      // 意向闹钟（设计 §4.2）：纯 LLM 的发帖时刻来自她自己排的计划，引擎到点叫她。
+      // 太晚的过期计划直接放弃（社交网络不补发昨天的帖）；生活线太陈旧先补推演、下 tick 再发。
+      if (this.rpRounds && e.profile.drivingMode === 'pure_llm' && !e.flags.agentBusy) {
+        const due = this.store.listIntents(e.profile.userId).find((i) => i.dueAt <= simNow);
+        if (due) {
+          const maxLateMs = req<number>(this.tuning, 'life.rpRound.intentMaxLateSimHours') * 3_600_000;
+          if (simNow - due.dueAt > maxLateMs) {
+            this.store.setIntentStatus(e.profile.userId, due.id, 'skipped');
+            logger.info(`⏰ 过期计划放弃 @${e.profile.handle}：「${due.note}」（晚了 ${((simNow - due.dueAt) / 3_600_000).toFixed(1)} 小时）`);
+          } else if (this.lifeRunner?.isStale(e, simNow)) {
+            if (!this.lifeRunner.isRunning(e)) this.lifeRunner.maybeRun(e, simNow, 'stale');
+          } else {
+            this.rpRounds.maybeRunIntent(e, due, ctx);
+          }
+        }
       }
       try {
         await stepFsm(e, ctx);
@@ -129,6 +148,9 @@ async function stepFsm(entity: Entity, ctx: EngineCtx): Promise<void> {
     case 'Browsing': {
       if (!online) { setState(entity, 'Lurking', simNow); break; }
       if (entity.mood.energy < tired) { setState(entity, 'Lurking', simNow); break; }
+      // 纯 LLM 退出确定性触发与互动（设计 §4.1/§4.3）：不掷骰子发帖、不替她赞/回。
+      // 她的动作只来自意向闹钟与事件唤起的 RP 回合；FSM 只维持在线节律供观察。
+      if (isAgentDriven(entity)) break;
       if (rng() < pBrowsingToComposing(entity, simNow, tuning)) { setState(entity, 'Composing', simNow); break; }
       const outcome = await browseAndReact(entity, ctx, rng);
       if (entity.activity.state === 'Browsing' && outcome.enteredThreadId) {
@@ -138,6 +160,7 @@ async function stepFsm(entity: Entity, ctx: EngineCtx): Promise<void> {
     }
 
     case 'Composing': {
+      if (isAgentDriven(entity)) { setState(entity, 'Browsing', simNow); break; } // 兜底：纯 LLM 不该进此态
       const posted = await composeTopPost(entity, ctx, rng);
       if (posted) { spendEnergy(entity, energyCosts(tuning).compose); resetBoredom(entity, tuning); }
       setState(entity, 'Browsing', simNow);
@@ -147,6 +170,7 @@ async function stepFsm(entity: Entity, ctx: EngineCtx): Promise<void> {
     case 'InThread': {
       if (!online) { setState(entity, 'Lurking', simNow); break; }
       if (entity.mood.energy < tired) { setState(entity, 'Lurking', simNow); break; }
+      if (isAgentDriven(entity)) { setState(entity, 'Browsing', simNow); break; } // 纯 LLM 不做确定性追串回帖
       if (stateExpired(entity, simNow, tuning)) { setState(entity, 'Browsing', simNow); break; }
       const acted = await watchThread(entity, ctx, rng);
       if (!acted && entity.activity.state === 'InThread') setState(entity, 'Browsing', simNow);
