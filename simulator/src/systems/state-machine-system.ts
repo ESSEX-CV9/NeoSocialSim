@@ -24,6 +24,7 @@ import type { ContentSource } from '../content-source/types.js';
 import { PoolContentSource } from '../content-source/pool-content-source.js';
 import { ContentRouter } from '../content-source/router.js';
 import { maybeFlushStatusEvents, type StatusWritebackQueue } from './status-writeback-queue.js';
+import type { LifeRunner } from './life-runner.js';
 
 /**
  * 状态机系统：忠实移植 sim-lab `engine.ts` 的 tick——每 tick 维护内态（衰减）+ 跑 Activity FSM，
@@ -50,6 +51,7 @@ export class StateMachineSystem implements System {
     private rivals: FactionRivals,
     contentSource?: ContentSource,
     statusQueue?: StatusWritebackQueue | null,
+    private lifeRunner: LifeRunner | null = null,
   ) {
     this.view = new WorldView(api, store);
     this.contentSource = contentSource ?? new ContentRouter({ pool: new PoolContentSource() });
@@ -88,6 +90,11 @@ export class StateMachineSystem implements System {
       // Status 回写统一触发点：在线的 pure_llm 账号攒的事件满足条件即打包入队（发帖多但不刷时间线的账号也覆盖）。
       if (this.statusQueue && e.profile.drivingMode === 'pure_llm' && isOnline(e, simNow, this.tuning)) {
         maybeFlushStatusEvents(e, this.statusQueue, this.tuning, simNow);
+      }
+      // 生活线推演节奏检查（首次/每模拟天/gap；异步跑不阻塞 tick）。不要求在线——日子离线也在过。
+      if (this.lifeRunner) {
+        const reason = this.lifeRunner.reasonFor(e, simNow);
+        if (reason) this.lifeRunner.maybeRun(e, simNow, reason);
       }
       try {
         await stepFsm(e, ctx);

@@ -19,6 +19,7 @@ import { PoolContentSource } from './content-source/pool-content-source.js';
 import { LlmContentSource } from './content-source/llm-content-source.js';
 import { ContentRouter } from './content-source/router.js';
 import { StatusWritebackQueue } from './systems/status-writeback-queue.js';
+import { LifeRunner } from './systems/life-runner.js';
 import { buildPersonaPrompt, describePersonaDims, readCharacterProfile } from './prompt/persona-prompt.js';
 import { assembleLiveContext, renderLifeLines, type PromptLiveContext } from './prompt/live-context.js';
 import { runRpGeneration } from './agents/rp.js';
@@ -69,6 +70,8 @@ export class Simulator {
   /** 大模型接入层：data/llm-config.json 的注册表（多提供商 + 按调用环节解析模型；无配置/全不可解析为 null），全局共享一个限流调度器。 */
   private llm: LlmRegistry | null = null;
   private readonly llmScheduler = new LLMScheduler();
+  /** 生活线推演节奏器（随世界会话重建；控制口手动触发用）。 */
+  private lifeRunner: LifeRunner | null = null;
 
   constructor(private config: SimulatorConfig) {
     this.api = new ApiClient({ baseUrl: config.apiBaseUrl });
@@ -266,11 +269,16 @@ export class Simulator {
     const statusQueue = this.llm
       ? new StatusWritebackQueue(this.llm, this.llmScheduler, this.tuning, this.traceSink, this.config.dataDir, this.npcState)
       : null;
+    // 生活线推演节奏器：有 LLM 才有第四类 agent（无 key 时生活线只剩作者手写基线，不推进）。
+    const lifeRunner = this.llm
+      ? new LifeRunner(this.llm, this.llmScheduler, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir)
+      : null;
+    this.lifeRunner = lifeRunner;
 
     const systems: System[] = [
       // 状态机系统：每 tick 维护内态 + 跑 Activity FSM 驱动真站（取代旧三系统）。
       // 传内容池提供者（取最新）而非固定快照，支持热重载后立即生效。
-      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue),
+      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue, lifeRunner),
     ];
 
     this.session = { worldId, registry, systems };

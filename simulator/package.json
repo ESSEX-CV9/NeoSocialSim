@@ -13,6 +13,7 @@
     "smoke:llm-loop": "tsx src/content-source/llm-loop.smoke.ts",
     "smoke:engine": "tsx src/systems/sm/engine.smoke.ts",
     "smoke:lifeline": "tsx src/state/lifeline.smoke.ts",
+    "smoke:life": "tsx src/agents/life.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

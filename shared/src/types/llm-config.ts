@@ -8,7 +8,7 @@
  */
 
 /** 调用环节 id。将来 GM 调度、批量生成等环节加入即在此扩展。 */
-export type LlmRoleId = 'ca' | 'rp' | 'status';
+export type LlmRoleId = 'ca' | 'rp' | 'status' | 'life';
 
 export interface LlmRoleMeta {
   id: LlmRoleId;
@@ -20,11 +20,12 @@ export interface LlmRoleMeta {
   defaultChoice: 'high' | 'low';
 }
 
-/** 全部调用环节及其默认档。回写是高频小判断按成本分层默认低档；备料与内容生成默认高档。 */
+/** 全部调用环节及其默认档。回写是高频小判断按成本分层默认低档；备料/内容生成/生活线推演默认高档（推演是全系统连续性的源头）。 */
 export const LLM_ROLES: LlmRoleMeta[] = [
   { id: 'ca', name: '备料', description: '生成内容前帮写手找资料：读时间线等上下文，整理成材料', defaultChoice: 'high' },
   { id: 'rp', name: '内容生成', description: '扮演角色写出帖子/回复（提示词预览的「真跑一次」也走这一环节）', defaultChoice: 'high' },
   { id: 'status', name: '状态回写', description: '判断发生的事对角色心理的影响，产出参数调整', defaultChoice: 'low' },
+  { id: 'life', name: '生活线推演', description: '按模拟时间推进角色的线下生活叙事，并排当天的发帖意向', defaultChoice: 'high' },
 ];
 
 export type LlmProviderSource = 'anthropic' | 'google' | 'openai' | 'deepseek';
