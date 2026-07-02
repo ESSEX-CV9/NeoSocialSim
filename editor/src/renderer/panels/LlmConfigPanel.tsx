@@ -1,27 +1,18 @@
 import { useEffect, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview';
+import { LLM_ROLES, type LlmConfigFile, type LlmProviderEntry, type LlmProviderSource, type LlmRoleId } from '@socialsim/shared';
 
 /**
  * LLM 配置面板：管理 data/llm-config.json（与社交站 server AgentRunner 同一份规范配置）。
- * 增删改 provider（名称 / 来源 / Base URL / API Key / 模型列表 + 拉取模型）+ 选 High/Low 档。
+ * 增删改 provider（名称 / 来源 / Base URL / API Key / 模型列表 + 拉取模型）+ 选 High/Low 档
+ * + 按调用环节指定模型（每个环节用哪档、或直指某提供商的某个模型）。
  * 经编辑器后端代理社交站 admin llm-config（GET key 打码、PUT 保留未改的旧 key、fetch-models 拉模型）。
  * 存盘即写入 data/llm-config.json，消费方下次读配置时生效。
  */
 
-type Source = 'anthropic' | 'google' | 'openai' | 'deepseek';
-interface Provider {
-  id: string;
-  name: string;
-  source: Source;
-  baseUrl: string;
-  apiKey: string;
-  models: string[];
-}
-interface LlmConfig {
-  providers: Provider[];
-  highModel: string;
-  lowModel: string;
-}
+type Source = LlmProviderSource;
+type Provider = LlmProviderEntry;
+type LlmConfig = LlmConfigFile;
 
 const SOURCES: Source[] = ['anthropic', 'google', 'openai', 'deepseek'];
 const base = (): string => window.editor.backendUrl;
@@ -39,11 +30,11 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
     void fetch(`${base()}/api/llm-config`)
       .then((r) => r.json())
       .then((c: Partial<LlmConfig>) =>
-        setCfg({ providers: c.providers ?? [], highModel: c.highModel ?? '', lowModel: c.lowModel ?? '' }),
+        setCfg({ providers: c.providers ?? [], highModel: c.highModel ?? '', lowModel: c.lowModel ?? '', roles: c.roles ?? {} }),
       )
       .catch((e) => {
         // 读取失败也给个可用的空面板 + 提示条，别把整个面板顶成错误文本。
-        setCfg({ providers: [], highModel: '', lowModel: '' });
+        setCfg({ providers: [], highModel: '', lowModel: '', roles: {} });
         setNotice({ kind: 'error', text: `读取配置失败：${String(e)}` });
       });
   }, []);
@@ -62,6 +53,16 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
 
   const removeProvider = (id: string) =>
     setCfg((c) => (c ? { ...c, providers: c.providers.filter((p) => p.id !== id) } : c));
+
+  /** 设某调用环节的模型选择；空串 = 清掉、回默认档。 */
+  const setRole = (id: LlmRoleId, value: string) =>
+    setCfg((c) => {
+      if (!c) return c;
+      const roles = { ...(c.roles ?? {}) };
+      if (value) roles[id] = value;
+      else delete roles[id];
+      return { ...c, roles };
+    });
 
   const fetchModels = async (p: Provider) => {
     const masked = p.apiKey.includes('...'); // 打码=已存的真 key 在服务端，传 providerId 让服务端用它
@@ -96,7 +97,7 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
       await fetch(`${base()}/api/llm-config`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ providers: cfg.providers, highModel: cfg.highModel, lowModel: cfg.lowModel }),
+        body: JSON.stringify({ providers: cfg.providers, highModel: cfg.highModel, lowModel: cfg.lowModel, roles: cfg.roles ?? {} }),
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 1500);
@@ -187,6 +188,22 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
               {modelOptions.map((o) => <option key={o.ref} value={o.ref}>{o.label}</option>)}
             </select>
           </div>
+        </div>
+
+        <div className="rounded-lg border border-(--border) bg-(--panel) p-2.5 space-y-2">
+          <div className={lbl}>调用环节（每个环节各用哪档、或直指某个模型；不选 = 推荐默认）</div>
+          {LLM_ROLES.map((r) => (
+            <div key={r.id} className="flex items-center gap-2">
+              <span className={`${lbl} w-14 shrink-0`} title={r.description}>{r.name}</span>
+              <select className={`${inp} flex-1`} value={cfg.roles?.[r.id] ?? ''} onChange={(e) => setRole(r.id, e.target.value)}>
+                <option value="">默认（{r.defaultChoice === 'high' ? 'High 档' : 'Low 档'}）</option>
+                <option value="high">High 档</option>
+                <option value="low">Low 档</option>
+                {modelOptions.map((o) => <option key={o.ref} value={o.ref}>{o.label}</option>)}
+              </select>
+            </div>
+          ))}
+          <div className={lbl}>备料=找资料整理给写手；内容生成=扮演角色写帖（预览「真跑一次」同此）；状态回写=判断事件对角色心理的影响。</div>
         </div>
       </div>
 

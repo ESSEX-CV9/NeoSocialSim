@@ -1,4 +1,4 @@
-export type { LLMProvider, LLMConfig, LLMMessage, ContentBlock, ToolDefinition, LLMResponse } from './types.js';
+export type { LLMProvider, LLMMessage, ContentBlock, ToolDefinition, LLMResponse } from './types.js';
 export type { AgentTask, AgentResult, AgentLogEntry } from './agent-runtime.js';
 export type { ToolExecutor, ToolContext } from './tools.js';
 export { ClaudeProvider } from './provider-claude.js';
@@ -8,5 +8,6 @@ export { AgentRuntime } from './agent-runtime.js';
 export { createToolExecutor } from './tools.js';
 export { LLMScheduler } from './scheduler.js';
 export type { TaskPriority } from './scheduler.js';
-export { loadLLMConfig } from './config.js';
 export { createProvider } from './provider-factory.js';
+export { LlmRegistry } from './registry.js';
+export type { LlmResolver, ResolvedLlm } from './registry.js';

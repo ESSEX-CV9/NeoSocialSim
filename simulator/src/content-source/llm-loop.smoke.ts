@@ -1,11 +1,12 @@
 import path from 'node:path';
 import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
-import type { NpcProfile } from '@socialsim/shared';
+import type { NpcProfile, LlmConfigFile } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
 import { EntityRegistry } from '../ecs/entity-registry.js';
 import { LLMScheduler } from '../llm/scheduler.js';
 import { createProvider } from '../llm/provider-factory.js';
+import { LlmRegistry, type LlmResolver } from '../llm/registry.js';
 import type { ApiClient } from '../api-client.js';
 import type { EngineCtx } from '../systems/sm/engine-ctx.js';
 import type { ContentRequest, ContentSource, RenderedContent } from './types.js';
@@ -80,6 +81,8 @@ async function run(): Promise<void> {
   tuning.load(WORLD);
   const scheduler = new LLMScheduler();
   const provider = new FakeProvider();
+  // 环节解析 stub：所有环节都用同一个假 provider（按环节分模型的解析逻辑由下方 LlmRegistry 断言覆盖）。
+  const resolver: LlmResolver = { resolve: () => ({ provider, model: 'fake-model' }) };
 
   const profile: NpcProfile = {
     userId: 6001, handle: HANDLE, drivingMode: 'pure_llm', degradePolicy: 'silent',
@@ -95,7 +98,7 @@ async function run(): Promise<void> {
   const ctx = { tuning, log: () => {} } as unknown as EngineCtx;
 
   // ---- 产出半圈：CA → RP ----
-  const llm = new LlmContentSource(provider, 'fake-model', scheduler, fakeApi, dataDir, 'admintok');
+  const llm = new LlmContentSource(resolver, scheduler, fakeApi, dataDir, 'admintok');
   const rc = await llm.render({ entity: e, shape: 'standalone' }, ctx, () => 0.5);
   ok(rc?.source === 'llm' && rc.text === '【RP生成】今天这套图我太满意了，宝子们冲。', `RP 经 CA→RP 产出文本（source=llm）`);
   ok(provider.caCalls >= 2, `CA 跑了 agentic 循环（工具→文本，caCalls=${provider.caCalls}）`);
@@ -127,9 +130,26 @@ async function run(): Promise<void> {
   ok(promptBefore.includes('状态足') && promptAfter.includes('有点虚'), '下行桥提示词随回写改变（自信档 状态足→有点虚）');
   ok(promptBefore !== promptAfter, '闭环合上：回写改了数值、下一圈提示词不同');
 
-  // ---- 接通：provider-factory 由配置造 provider（不发网络）----
-  const p = createProvider({ provider: 'claude', apiKey: 'x', highModel: 'm', lowModel: 'm', baseUrl: undefined, proxy: undefined });
-  ok(typeof p.chat === 'function', 'provider-factory 由配置造出 provider（接通大模型层）');
+  // ---- 接通：provider 工厂 + 注册表按调用环节解析（不发网络，实例创建不联网）----
+  const p = createProvider('anthropic', 'x');
+  ok(typeof p.chat === 'function', 'provider 工厂由来源造出 provider（接通大模型层）');
+
+  const regCfg: LlmConfigFile = {
+    providers: [
+      { id: 'a', name: 'A', source: 'anthropic', baseUrl: '', apiKey: 'ka', models: ['big'] },
+      { id: 'd', name: 'D', source: 'deepseek', baseUrl: '', apiKey: 'kd', models: ['cheap', 'v4pro'] },
+    ],
+    highModel: 'a|big',
+    lowModel: 'd|cheap',
+  };
+  const reg1 = LlmRegistry.fromConfig(regCfg);
+  ok(reg1.resolve('rp')?.model === 'big', '环节缺省档：rp 默认走 high（big）');
+  ok(reg1.resolve('ca')?.model === 'big', '环节缺省档：ca 默认走 high（big）');
+  ok(reg1.resolve('status')?.model === 'cheap', '环节缺省档：status 默认走 low（cheap）');
+  ok(reg1.resolve('status')!.provider !== reg1.resolve('rp')!.provider, 'High/Low 分属两家时各用各的提供商实例（修旧加载器错配）');
+  const reg2 = LlmRegistry.fromConfig({ ...regCfg, roles: { status: 'd|v4pro', rp: 'nope|x' } });
+  ok(reg2.resolve('status')?.model === 'v4pro', 'roles 直指某提供商的某个模型（status→d|v4pro）');
+  ok(reg2.resolve('rp')?.model === 'big', '无效直指逐级回退到 high 档');
 
   // ---- StatusWritebackQueue 异步闭环：入队后异步处理、参数真的变了 ----
   const trace = new TraceSink(dataDir);
@@ -137,7 +157,7 @@ async function run(): Promise<void> {
   // 重置参数到已知值
   e.mood.confidence = 80;
   e.mood.valence = 60;
-  const queue = new StatusWritebackQueue(provider, 'fake-model', scheduler, tuning, trace);
+  const queue = new StatusWritebackQueue(resolver, scheduler, tuning, trace);
   queue.enqueue({ entity: e, eventDesc: '你被一群人围着嘲讽“就会恰饭”', simTime: 1_700_000_000_000 });
   // 等异步处理完成
   await new Promise((r) => setTimeout(r, 200));

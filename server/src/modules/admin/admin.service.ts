@@ -8,7 +8,7 @@ import { config } from '../../config.js';
 import { hashPassword } from '../auth/password.js';
 import { postsRepo } from '../posts/posts.repo.js';
 import { followsRepo } from '../follows/follows.repo.js';
-import type { SimulatorHeartbeat, SimulatorStatus } from '@socialsim/shared';
+import type { SimulatorHeartbeat, SimulatorStatus, LlmConfigFile, LlmProviderEntry } from '@socialsim/shared';
 
 /** 暴露虚拟身份的命名约定——代理建号一律拒绝（见 docs/m5-real-usage-contract.md 账号模型）。
  *  取高精度模式，避免误杀 blink182 / john_k 这类拟真名；模式可在此增删。
@@ -102,21 +102,7 @@ const topicsRepo = {
   },
 };
 
-export interface LlmProviderConfig {
-  id: string;
-  name: string;
-  source: 'anthropic' | 'google' | 'openai' | 'deepseek';
-  baseUrl: string;
-  apiKey: string;
-  models: string[];
-}
-
-interface LlmConfigFile {
-  providers: LlmProviderConfig[];
-  highModel: string;
-  lowModel: string;
-}
-
+// LLM 配置文件类型上移 @socialsim/shared（types/llm-config.ts），server/editor/simulator 三方共用。
 type LlmConfigFilePublic = LlmConfigFile;
 
 export class AdminService {
@@ -409,7 +395,7 @@ export class AdminService {
     };
   }
 
-  saveLlmConfig(input: { providers?: LlmProviderConfig[]; highModel?: string; lowModel?: string }): void {
+  saveLlmConfig(input: { providers?: LlmProviderEntry[]; highModel?: string; lowModel?: string; roles?: LlmConfigFile['roles'] }): void {
     const existing = this.readRawConfig();
     if (input.providers) {
       existing.providers = input.providers.map(p => {
@@ -422,6 +408,7 @@ export class AdminService {
     }
     if (input.highModel !== undefined) existing.highModel = input.highModel;
     if (input.lowModel !== undefined) existing.lowModel = input.lowModel;
+    if (input.roles !== undefined) existing.roles = input.roles;
     this.writeRawConfig(existing);
   }
 

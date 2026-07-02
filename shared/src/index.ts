@@ -11,3 +11,4 @@ export * from './types/npc-profile.js';
 export * from './types/persona.js';
 export * from './types/prompt-preview.js';
 export * from './types/status-preview.js';
+export * from './types/llm-config.js';

@@ -1,6 +1,6 @@
 import type { ParamOp, AppliedOp } from '@socialsim/shared';
 import type { Entity } from '../ecs/types.js';
-import type { LLMProvider } from '../llm/types.js';
+import type { LlmResolver } from '../llm/registry.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { TraceSink } from '../trace/trace-sink.js';
@@ -34,8 +34,7 @@ export class StatusWritebackQueue {
   private draining = false;
 
   constructor(
-    private provider: LLMProvider,
-    private model: string,
+    private llm: LlmResolver,
     private scheduler: LLMScheduler,
     private tuning: TuningService,
     private trace: TraceSink,
@@ -83,10 +82,15 @@ export class StatusWritebackQueue {
     const { entity, eventDesc, simTime } = task;
     const handle = entity.profile.handle;
     try {
-      // 调 Status agent 让 LLM 判断
+      // 按 status 环节解析模型（作者可给回写配便宜档），调 Status agent 让 LLM 判断
+      const resolved = this.llm.resolve('status');
+      if (!resolved) {
+        logger.warn(`Status 回写跳过 @${handle}：status 环节无可用模型`);
+        return;
+      }
       const ops: ParamOp[] = await runStatusManage(
-        this.provider,
-        this.model,
+        resolved.provider,
+        resolved.model,
         this.scheduler,
         this.tuning,
         entity,

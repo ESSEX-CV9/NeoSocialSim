@@ -11,10 +11,9 @@ import { NpcStateStore } from './state/npc-state-store.js';
 import { TuningService } from './tuning/tuning-service.js';
 import { loadPools } from './content-pool/pool-loader.js';
 import { startControlServer } from './control/control-server.js';
-import { loadLLMConfig } from './llm/config.js';
-import { createProvider } from './llm/provider-factory.js';
+import { LlmRegistry } from './llm/registry.js';
 import { LLMScheduler } from './llm/scheduler.js';
-import type { LLMProvider } from './llm/types.js';
+import { LLM_ROLES } from '@socialsim/shared';
 import { PoolContentSource } from './content-source/pool-content-source.js';
 import { LlmContentSource } from './content-source/llm-content-source.js';
 import { ContentRouter } from './content-source/router.js';
@@ -64,9 +63,8 @@ export class Simulator {
   private controlServer: http.Server | null = null;
   private poolWatchers: FSWatcher[] = [];
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
-  /** 大模型接入层：从 data/llm-config.json 造一次 provider（无配置/无 key 为 null），全局共享一个限流调度器。 */
-  private llmProvider: LLMProvider | null = null;
-  private llmHighModel = '';
+  /** 大模型接入层：data/llm-config.json 的注册表（多提供商 + 按调用环节解析模型；无配置/全不可解析为 null），全局共享一个限流调度器。 */
+  private llm: LlmRegistry | null = null;
   private readonly llmScheduler = new LLMScheduler();
 
   constructor(private config: SimulatorConfig) {
@@ -74,13 +72,12 @@ export class Simulator {
     this.traceSink = new TraceSink(config.dataDir, config.traceSinkUrl);
     this.tuning = new TuningService(config.dataDir);
     this.npcState = new NpcStateStore(config.dataDir, this.tuning);
-    const llm = loadLLMConfig();
-    if (llm) {
-      this.llmProvider = createProvider(llm);
-      this.llmHighModel = llm.highModel;
-      logger.info(`LLM 接入层就绪：provider=${llm.provider} model=${llm.highModel}（纯大模型账号经内容路由走大模型生成）`);
+    const reg = LlmRegistry.load();
+    if (reg?.anyResolvable()) {
+      this.llm = reg;
+      logger.info(`LLM 接入层就绪：${LLM_ROLES.map((r) => reg.describe(r.id)).join('；')}`);
     } else {
-      logger.info('LLM 接入层：未配置 data/llm-config.json 或无 key，纯大模型账号本轮回落模板/不发帖');
+      logger.info('LLM 接入层：未配置 data/llm-config.json 或无 key，纯大模型账号回落模板/不发帖');
     }
   }
 
@@ -248,15 +245,15 @@ export class Simulator {
     // 内容来源：措辞实现按驱动模式路由。模板实现常驻；大模型实现（CA→RP）在 provider 就绪时挂上，
     // 纯大模型账号即经路由走大模型实时生成（设计：账号类型即驱动模式，无额外开关）。
     const pool = new PoolContentSource();
-    const router = this.llmProvider
+    const router = this.llm
       ? new ContentRouter({
           pool,
-          llm: new LlmContentSource(this.llmProvider, this.llmHighModel, this.llmScheduler, this.api, this.config.dataDir, this.config.adminToken),
+          llm: new LlmContentSource(this.llm, this.llmScheduler, this.api, this.config.dataDir, this.config.adminToken),
         })
       : new ContentRouter({ pool });
     // Status 回写异步队列：有 LLM 时创建，无则 null（pure_llm 账号的回写不触发）。
-    const statusQueue = this.llmProvider
-      ? new StatusWritebackQueue(this.llmProvider, this.llmHighModel, this.llmScheduler, this.tuning, this.traceSink)
+    const statusQueue = this.llm
+      ? new StatusWritebackQueue(this.llm, this.llmScheduler, this.tuning, this.traceSink)
       : null;
 
     const systems: System[] = [
@@ -324,12 +321,14 @@ export class Simulator {
   private async runPrompt(req: PromptPreviewRequest): Promise<PromptRunResponse> {
     const worldId = this.session?.worldId;
     if (!worldId) return { text: null, message: '模拟器未绑定世界' };
-    if (!this.llmProvider) return { text: null, message: '未配置大模型（data/llm-config.json）' };
+    // 与实际发帖同走 rp 环节的模型（预览所见即所得）。
+    const rp = this.llm?.resolve('rp');
+    if (!rp) return { text: null, message: '未配置大模型（data/llm-config.json）' };
     const e = this.previewEntity(req.handle, req.overrides);
     if (!e) return { text: null, message: `当前世界没有被驱动的账号 @${req.handle}` };
     const prompt = buildPersonaPrompt(this.config.dataDir, worldId, e, this.previewTask(req));
     try {
-      const text = await runRpGeneration(this.llmProvider, this.llmHighModel, this.llmScheduler, prompt.system, '');
+      const text = await runRpGeneration(rp.provider, rp.model, this.llmScheduler, prompt.system, '');
       return text ? { text } : { text: null, message: '大模型未产出内容' };
     } catch (err) {
       return { text: null, message: `大模型调用失败：${String(err)}` };
@@ -339,11 +338,13 @@ export class Simulator {
   /** 控制接口：反向预览——贴一段“发生的事”，跑 Status agent 看参数怎么动。 */
   private async previewStatusHandler(req: StatusPreviewRequest): Promise<StatusPreviewResponse> {
     if (!this.session?.worldId) return { error: '模拟器未绑定世界' };
-    if (!this.llmProvider) return { error: '未配置大模型（data/llm-config.json）' };
+    // 与实时回写同走 status 环节的模型（预览所见即所得）。
+    const st = this.llm?.resolve('status');
+    if (!st) return { error: '未配置大模型（data/llm-config.json）' };
     const e = this.previewEntity(req.handle, req.overrides);
     if (!e) return { error: `当前世界没有被驱动的账号 @${req.handle}` };
     try {
-      const ops = await runStatusManage(this.llmProvider, this.llmHighModel, this.llmScheduler, this.tuning, e, req.event);
+      const ops = await runStatusManage(st.provider, st.model, this.llmScheduler, this.tuning, e, req.event);
       const result = applyParamOps(e, ops, this.tuning);
       return { ops, applied: result.applied, rejected: result.rejected };
     } catch (err) {

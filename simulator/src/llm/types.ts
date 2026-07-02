@@ -29,12 +29,3 @@ export interface LLMProvider {
     model?: string;
   }): Promise<LLMResponse>;
 }
-
-export interface LLMConfig {
-  provider: 'claude' | 'deepseek' | 'gemini';
-  apiKey: string;
-  highModel: string;
-  lowModel: string;
-  baseUrl: string | undefined;
-  proxy: string | undefined;
-}
