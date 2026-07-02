@@ -6,20 +6,37 @@
  * handle 存世界级 persona-overrides.json。
  */
 
+/** 例帖体裁（固定枚举——将来按体裁选取例帖需要它机器可判）。 */
+export type BandExampleGenre = '帖子' | '回复' | '引用' | '私信';
+
+/** 结构化例帖：先说明什么场景/对什么人什么事，再给写出的内容——模型不用猜语境。 */
+export interface BandExample {
+  genre: BandExampleGenre;
+  /** 场景 / 对象说明（如「对方发了条晒成绩的帖」）。 */
+  ctx?: string;
+  text: string;
+}
+
 /**
  * 人设话术分档：数值命中此档（min≤值≤max，缺省边界不限）则激活一个**完整的角色刻画模块**。
  * 设计硬要求：模块要写满、写具体，**不得**写成一句话概括（一句话无表演价值）。结构由作者定、系统不限制，
- * 下列字段是推荐模板（行为指导 / 例帖 / 语气话题禁忌），作者可经 extra 自由扩展。
+ * 下列字段是推荐模板（行为指导 / 结构化例帖 / 语气·爱聊·底线），作者可经 extra 自由扩展。
  */
 export interface PersonaBand {
   min?: number;
   max?: number;
+  /** 档名（作者给这一档起的名，标尺与提示词标题用）。 */
+  name?: string;
   /** 行为指导：此档下怎么说话、在乎什么、对何刺激如何反应、避开什么。写满写具体，非一句话。 */
   behavior: string;
-  /** few-shot 例帖：此档专属的若干条原声示例帖。 */
-  examples?: string[];
-  /** 语气 / 话题 / 禁忌：此档的具体腔调、偏好话题、不碰的内容。 */
-  toneTopicTaboo?: string;
+  /** few-shot 例帖：此档专属的原声示例（结构化：体裁 + 场景 + 内容）。 */
+  examples?: BandExample[];
+  /** 语气（腔调）。 */
+  tone?: string;
+  /** 爱聊（偏好话题）。 */
+  topics?: string;
+  /** 底线 / 禁忌（不碰的内容）。 */
+  taboo?: string;
   /** 作者自由扩展段（小标题 → 内容），系统不限制结构。 */
   extra?: Record<string, string>;
 }

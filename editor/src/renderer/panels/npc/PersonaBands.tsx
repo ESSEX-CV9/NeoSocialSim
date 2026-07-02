@@ -6,6 +6,9 @@ import { api, btn, btnPrimary, input } from './ui.js';
  * 「心情翻译」编辑器（数值→喂 LLM 的人话分档桥）：把引擎内部数字（善恶/秩序、性格细项、当下心情）
  * 按区间翻成自然语言。裸数字只给引擎、翻译后的人话给 LLM。
  * 两作用域：全局默认（所有账号）/ 这个账号（覆盖某些维度，其余跟随全局）。
+ *
+ * 【将被下行桥编辑面板（BridgePanel）取代】此处仅维持最小可用：例帖只按纯文本行编辑
+ * （写入按 genre=帖子；结构化编辑体裁/场景在新面板）。
  */
 
 type Group = 'alignment' | 'traits' | 'mood';
@@ -102,19 +105,33 @@ function BandGroupEditor({
                   value={band.behavior}
                   onChange={(e) => patch({ behavior: e.target.value })}
                 />
-                <input
-                  className={`${input} w-full text-xs`}
-                  placeholder="语气 / 话题 / 禁忌（可选）"
-                  value={band.toneTopicTaboo ?? ''}
-                  onChange={(e) => patch({ toneTopicTaboo: e.target.value || undefined })}
-                />
+                <div className="flex gap-1">
+                  <input
+                    className={`${input} flex-1 text-xs`}
+                    placeholder="语气（可选）"
+                    value={band.tone ?? ''}
+                    onChange={(e) => patch({ tone: e.target.value || undefined })}
+                  />
+                  <input
+                    className={`${input} flex-1 text-xs`}
+                    placeholder="爱聊（可选）"
+                    value={band.topics ?? ''}
+                    onChange={(e) => patch({ topics: e.target.value || undefined })}
+                  />
+                  <input
+                    className={`${input} flex-1 text-xs`}
+                    placeholder="底线 / 禁忌（可选）"
+                    value={band.taboo ?? ''}
+                    onChange={(e) => patch({ taboo: e.target.value || undefined })}
+                  />
+                </div>
                 <textarea
                   className={`${input} w-full min-h-12 text-xs`}
-                  placeholder="例帖（可选，一行一条）"
-                  value={(band.examples ?? []).join('\n')}
+                  placeholder="例帖（可选，一行一条；体裁/场景标注在下行桥编辑面板里配）"
+                  value={(band.examples ?? []).map((x) => x.text).join('\n')}
                   onChange={(e) => {
                     const arr = e.target.value.split('\n').map((s) => s.trim()).filter(Boolean);
-                    patch({ examples: arr.length ? arr : undefined });
+                    patch({ examples: arr.length ? arr.map((text) => ({ genre: '帖子' as const, text })) : undefined });
                   }}
                 />
               </div>

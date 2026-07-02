@@ -312,7 +312,7 @@ export class Simulator {
     if (!worldId) return { error: '模拟器未绑定世界' };
     const e = this.previewEntity(req.handle, req.overrides);
     if (!e) return { error: `当前世界没有被驱动的账号 @${req.handle}` };
-    const prompt = buildPersonaPrompt(this.config.dataDir, worldId, e, this.previewTask(req));
+    const prompt = buildPersonaPrompt(this.config.dataDir, worldId, e, this.previewTask(req), this.tuning);
     const dims = describePersonaDims(this.config.dataDir, worldId, e, this.tuning.params());
     return { system: prompt.system, sections: prompt.sections, dims };
   }
@@ -326,7 +326,7 @@ export class Simulator {
     if (!rp) return { text: null, message: '未配置大模型（data/llm-config.json）' };
     const e = this.previewEntity(req.handle, req.overrides);
     if (!e) return { text: null, message: `当前世界没有被驱动的账号 @${req.handle}` };
-    const prompt = buildPersonaPrompt(this.config.dataDir, worldId, e, this.previewTask(req));
+    const prompt = buildPersonaPrompt(this.config.dataDir, worldId, e, this.previewTask(req), this.tuning);
     try {
       const text = await runRpGeneration(rp.provider, rp.model, this.llmScheduler, prompt.system, '');
       return text ? { text } : { text: null, message: '大模型未产出内容' };

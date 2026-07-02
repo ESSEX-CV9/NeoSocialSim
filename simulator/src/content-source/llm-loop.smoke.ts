@@ -118,7 +118,7 @@ async function run(): Promise<void> {
   ok((await withLlm.render({ entity: simEntity, shape: 'standalone' }, ctx, () => 0.5))?.text === 'POOL', '非纯大模型账号 → 走 pool');
 
   // ---- 回写半圈：Status → 上行桥 → 数值 → 下行桥提示词随之不同 ----
-  const promptBefore = buildPersonaPrompt(dataDir, WORLD, e, '发一条顶层帖').system;
+  const promptBefore = buildPersonaPrompt(dataDir, WORLD, e, '发一条顶层帖', tuning).system;
   const ops = await runStatusManage(provider, 'fake-model', scheduler, tuning, e, '被一群人围着嘲讽"就会恰饭"，原帖还被大佬阴阳转发');
   ok(ops.length === 2, `Status agent 经 tool 产出 ${ops.length} 条参数操作`);
   const beforeConf = e.mood.confidence!;
@@ -126,7 +126,7 @@ async function run(): Promise<void> {
   ok(res.applied.length === 2, '上行桥落了 2 条操作');
   ok(e.mood.confidence! < beforeConf && Math.abs(e.mood.confidence! - 5) < 0.01, `confidence 被"扫地"档拽到底 ${beforeConf}→${e.mood.confidence}`);
   ok(e.mood.valence! < 60, `valence 被大幅下降 60→${e.mood.valence}`);
-  const promptAfter = buildPersonaPrompt(dataDir, WORLD, e, '发一条顶层帖').system;
+  const promptAfter = buildPersonaPrompt(dataDir, WORLD, e, '发一条顶层帖', tuning).system;
   ok(promptBefore.includes('状态足') && promptAfter.includes('有点虚'), '下行桥提示词随回写改变（自信档 状态足→有点虚）');
   ok(promptBefore !== promptAfter, '闭环合上：回写改了数值、下一圈提示词不同');
 

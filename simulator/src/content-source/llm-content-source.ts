@@ -48,7 +48,7 @@ export class LlmContentSource implements ContentSource {
       const task = req.shape === 'reply' && req.parentPost
         ? `回复这条帖：「${req.parentPost.text}」。符合你的人设与当前状态。`
         : '发一条顶层帖，符合你的人设与当前状态。';
-      const prompt = buildPersonaPrompt(this.dataDir, worldId, entity, task);
+      const prompt = buildPersonaPrompt(this.dataDir, worldId, entity, task, ctx.tuning);
       // 3) RP 生成
       const text = await runRpGeneration(rp.provider, rp.model, this.scheduler, prompt.system, material);
       if (!text) return null;

@@ -1,10 +1,12 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { pickBand, type PersonaBand, type PersonaDim, type PersonaDimGroup, type PersonaOverride, type PersonaOverrides, type PersonaPromptConfig, type PromptSection } from '@socialsim/shared';
+import { pickBand, ALIGNMENT_NAMES, TRAIT_NAMES, type BandExample, type PersonaBand, type PersonaDim, type PersonaDimGroup, type PersonaOverride, type PersonaOverrides, type PersonaPromptConfig, type PromptSection } from '@socialsim/shared';
 import type { Entity } from '../ecs/types.js';
+import type { TuningService } from '../tuning/tuning-service.js';
 import { TRAIT_MAX } from '../ecs/derive-npc.js';
 import type { ParamRegistry } from '../state/param-registry.js';
+import { req } from '../systems/sm/util.js';
 import { logger } from '../logger.js';
 
 /**
@@ -88,28 +90,45 @@ function valueOf(entity: Entity, group: Group, dim: string): number | undefined 
   return entity.mood[dim];
 }
 
-/** 把命中档的模块渲染成一段刻画文字（行为指导 + 语气话题禁忌 + 作者扩展段）。 */
+/** 把命中档的模块渲染成一段刻画文字（行为指导 + 语气/爱聊/底线 + 作者扩展段）。 */
 function renderBand(band: PersonaBand): string {
   const parts: string[] = [band.behavior.trim()];
-  if (band.toneTopicTaboo?.trim()) parts.push(`语气/话题/禁忌：${band.toneTopicTaboo.trim()}`);
+  const ttt: string[] = [];
+  if (band.tone?.trim()) ttt.push(`语气：${band.tone.trim()}`);
+  if (band.topics?.trim()) ttt.push(`爱聊：${band.topics.trim()}`);
+  if (band.taboo?.trim()) ttt.push(`底线：${band.taboo.trim()}`);
+  if (ttt.length) parts.push(ttt.join('；'));
   for (const [k, v] of Object.entries(band.extra ?? {})) if (v?.trim()) parts.push(`${k}：${v.trim()}`);
   return parts.filter(Boolean).join('\n');
 }
 
-const GROUP_LABEL: Record<Group, string> = { alignment: '善恶/秩序', traits: '性格', mood: '当下状态' };
+/** 一条结构化例帖 → 提示词行：-（体裁｜场景）内容。 */
+function renderExample(ex: BandExample, macros: Record<string, string>): string {
+  const ctx = ex.ctx?.trim();
+  return `-（${ex.genre}${ctx ? `｜${expandMacros(ctx, macros)}` : ''}）${expandMacros(ex.text, macros)}`;
+}
+
+/** 维度稳定键 → 中文显示名（提示词标题与预览用；参数查注册表、双轴/性格细项查 shared 固定表）。 */
+function dimDisplayName(group: Group, dim: string, params: ParamRegistry): string {
+  if (group === 'alignment') return ALIGNMENT_NAMES.find((r) => r.key === dim)?.zh ?? dim;
+  if (group === 'traits') return TRAIT_NAMES.find((r) => r.key === dim)?.zh ?? dim;
+  return params.get(dim)?.displayName ?? dim;
+}
 
 /**
  * 组装一个角色的 RP 提示词。task = 本次任务（如「发一条顶层帖」）。
- * fewShotCap = 取多少条示例帖（默认 6）。
+ * tuning 供显示名（注册表）与示例帖条数上限（prompt.fewShotCap）。
  */
 export function buildPersonaPrompt(
   dataDir: string,
   worldId: string,
   entity: Entity,
   task: string,
-  fewShotCap = 6,
+  tuning: TuningService,
 ): RpPrompt {
   const handle = entity.profile.handle;
+  const params = tuning.params();
+  const fewShotCap = req<number>(tuning, 'prompt.fewShotCap');
   const { npcDir, macros, global, ov } = loadPersonaConfig(dataDir, worldId, handle);
 
   const sections: PromptSection[] = [];
@@ -120,7 +139,7 @@ export function buildPersonaPrompt(
     sections.push({ title: '基础人设', source: `npcs/${handle}/character.yaml`, text: expandMacros(charRaw.trim(), macros) });
   }
 
-  // 2) 各参数当前命中档的完整模块（下行桥）
+  // 2) 各参数当前命中档的完整模块（下行桥）。标题用中文显示名（会进 LLM 提示词），source 保留键供预览溯源。
   const bandExamples: string[] = [];
   for (const group of ['alignment', 'traits', 'mood'] as Group[]) {
     const merged = mergeGroup(global[group], ov[group]);
@@ -129,29 +148,34 @@ export function buildPersonaPrompt(
       if (typeof value !== 'number') continue;
       const band = pickBand(value, merged[dim]);
       if (!band) continue;
+      const zh = dimDisplayName(group, dim, params);
       sections.push({
-        title: `${GROUP_LABEL[group]}·${dim}`,
+        title: band.name?.trim() ? `${zh}·${band.name.trim()}` : zh,
         source: `persona 分档 ${group}.${dim}（值 ${value.toFixed(1)}）`,
         text: renderBand(band),
       });
-      for (const ex of band.examples ?? []) bandExamples.push(expandMacros(ex, macros));
+      for (const ex of band.examples ?? []) bandExamples.push(renderExample(ex, macros));
     }
   }
 
-  // 3) 示例帖（few-shot：fewshot.yaml + 命中档自带例帖，宏展开、去重、截断）
+  // 3) 示例帖（few-shot：命中档结构化例帖优先 + fewshot.yaml 基础库，宏展开、去重、截断）
   const fewRaw = readTextFile(path.join(npcDir, 'fewshot.yaml'));
   const fileExamples: string[] = [];
   if (fewRaw) {
     try {
       const parsed = YAML.parse(fewRaw) as Array<{ genre?: string; examples?: string[] }> | undefined;
-      for (const blk of parsed ?? []) for (const ex of blk.examples ?? []) fileExamples.push(expandMacros(ex, macros));
+      for (const blk of parsed ?? []) {
+        for (const ex of blk.examples ?? []) {
+          fileExamples.push(renderExample({ genre: '帖子', ...(blk.genre ? { ctx: blk.genre } : {}), text: ex }, macros));
+        }
+      }
     } catch (err) {
       logger.warn(`persona-prompt: fewshot.yaml 解析失败 @${handle}: ${String(err)}`);
     }
   }
   const examples = [...new Set([...bandExamples, ...fileExamples])].slice(0, fewShotCap);
   if (examples.length) {
-    sections.push({ title: '示例帖', source: 'few-shot（命中档 + fewshot.yaml）', text: examples.map((e) => `- ${e}`).join('\n') });
+    sections.push({ title: '示例帖', source: 'few-shot（命中档 + fewshot.yaml）', text: examples.join('\n') });
   }
 
   // 4) 全局/覆盖的额外说明

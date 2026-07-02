@@ -36,9 +36,14 @@ try {
   writeFileSync(path.join(npcDir, 'macros.json'), JSON.stringify({ 摄影师: '@KIRA_studio' }), 'utf-8');
   writeFileSync(path.join(npcDir, 'fewshot.yaml'),
     '- genre: 日常\n  examples:\n    - 凌晨四点修图，外卖凉了。\n    - 谢谢摄影 {{摄影师}}，这套光绝了。\n', 'utf-8');
-  // 角色覆盖：valence 高位档写专属刻画（应盖过全局默认）。
+  // 角色覆盖：valence 高位档写专属刻画（应盖过全局默认）；带档名/三字段/结构化例帖验证新模型。
   writeFileSync(path.join(worldDir, 'persona-overrides.json'), JSON.stringify({
-    [HANDLE]: { mood: { valence: [{ min: 50, behavior: '【本角色覆盖】超开心，疯狂安利本命，话痨刷屏。' }] } },
+    [HANDLE]: { mood: { valence: [{
+      min: 50, name: '上头',
+      behavior: '【本角色覆盖】超开心，疯狂安利本命，话痨刷屏。',
+      tone: '高亢', topics: '本命角色', taboo: '不发丧话',
+      examples: [{ genre: '回复', ctx: '粉丝夸新图', text: '啊啊啊你也觉得！{{摄影师}} 拍的谁懂！' }],
+    }] } },
   }), 'utf-8');
 
   const tuning = new TuningService(dataDir);
@@ -55,7 +60,7 @@ try {
   e.mood.confidence = 80;
 
   // ---- 下行桥 ----
-  const prompt = buildPersonaPrompt(dataDir, WORLD, e, '发一条顶层帖');
+  const prompt = buildPersonaPrompt(dataDir, WORLD, e, '发一条顶层帖', tuning);
   ok(prompt.system.includes('@KIRA_studio'), '基础人设的 {{宏}} 被展开（@KIRA_studio）');
   ok(prompt.system.includes('随性'), 'alignment 混乱档（lawfulness=-60）的完整行为指导进了提示词');
   ok(prompt.system.includes('【本角色覆盖】'), 'valence 高位档用了角色覆盖、盖过全局默认');
@@ -63,6 +68,13 @@ try {
   const bandSection = prompt.sections.find((s) => s.source.startsWith('persona 分档'));
   ok(!!bandSection && bandSection.text.length > 15, '命中档是写满的模块、非一句话空壳');
   ok(prompt.system.length > 200, `提示词成段非一句话（${prompt.system.length} 字）`);
+  // 新模型：标题=中文显示名·档名（不再是「当下状态·valence」这类英文键）；三字段拼一行；结构化例帖带体裁与场景，宏展开。
+  ok(prompt.sections.some((s) => s.title === '心情·上头'), '分块标题用中文显示名·档名（心情·上头）');
+  ok(!prompt.system.includes('valence'), '提示词正文不再出现英文引擎键');
+  const ovSection = prompt.sections.find((s) => s.title === '心情·上头');
+  ok(!!ovSection && ovSection.text.includes('语气：高亢') && ovSection.text.includes('爱聊：本命角色') && ovSection.text.includes('底线：不发丧话'), '语气/爱聊/底线三字段进模块');
+  const exSection = prompt.sections.find((s) => s.title === '示例帖');
+  ok(!!exSection && exSection.text.includes('（回复｜粉丝夸新图）') && exSection.text.includes('@KIRA_studio 拍的谁懂'), '结构化例帖带体裁与场景、宏在场景与内容中都展开');
 
   // ---- 上行桥 ----
   // 增量：valence 中幅下降（幅度梯子 中=18）→ 70-18=52。
