@@ -35,9 +35,11 @@ export class ApiClient {
     return res as LoginResult;
   }
 
-  async createPost(token: string, content: string, replyToId?: string): Promise<{ id: string }> {
+  /** 发帖。replyToId=回复、quoteOfId=引用（服务端互斥，二者同给 400——调用方先保证只给一个）。 */
+  async createPost(token: string, content: string, replyToId?: string, quoteOfId?: string): Promise<{ id: string }> {
     const body: Record<string, string> = { content };
     if (replyToId) body.replyToId = replyToId;
+    if (quoteOfId) body.quoteOfId = quoteOfId;
     const res = await this.post('/api/posts', body, token) as { post: { id: string | number } };
     return { id: String(res.post.id) };
   }

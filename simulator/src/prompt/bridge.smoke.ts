@@ -93,25 +93,27 @@ try {
   // ---- 近期窗口必给块（设计 m5-context-assembly §3.1）----
   const NOW = 1_700_000_000_000;
   e.recentEvents.push(
-    { kind: 'reply_received', simTime: NOW - 3_600_000, description: '@bob 回复了你：「薙刀做完了吗」（语气：中性）', fromUserId: '9001', fromHandle: 'bob' },
+    { kind: 'reply_received', simTime: NOW - 3_600_000, description: '@bob 回复了你：「薙刀做完了吗」（语气：中性）', fromUserId: '9001', fromHandle: 'bob', postId: '77' },
     { kind: 'like_received', simTime: NOW - 100 * 3_600_000, description: '@old 赞了你那条「陈年旧帖」', fromUserId: '9002', fromHandle: 'old' },
   );
   const live: PromptLiveContext = {
     nowSim: NOW,
     selfPosts: [
-      { text: '薙刀开工！泡沫板切完形了', simTime: NOW - 40 * 3_600_000, likeCount: 3, replyCount: 1, isReply: false },
-      { text: '打磨中，进度比计划慢半天', simTime: NOW - 5 * 3_600_000, likeCount: 8, replyCount: 2, isReply: false },
+      { id: '70', text: '薙刀开工！泡沫板切完形了', simTime: NOW - 40 * 3_600_000, likeCount: 3, replyCount: 1, isReply: false },
+      { id: '75', text: '打磨中，进度比计划慢半天', simTime: NOW - 5 * 3_600_000, likeCount: 8, replyCount: 2, isReply: false },
     ],
     threadPath: [
-      { authorHandle: 'bob', authorName: 'Bob', text: '薙刀做完了吗', isSelf: false, simTime: NOW - 3_600_000 },
+      { id: '77', authorHandle: 'bob', authorName: 'Bob', text: '薙刀做完了吗', isSelf: false, simTime: NOW - 3_600_000 },
     ],
-    selfInThread: [{ text: '快了快了别催', isSelf: true, simTime: NOW - 1_800_000 }],
+    selfInThread: [{ id: '78', text: '快了快了别催', isSelf: true, simTime: NOW - 1_800_000 }],
   };
   const pl = buildPersonaPrompt(dataDir, WORLD, e, '回复 @bob', tuning, undefined, { live, genre: '回复' });
   ok(pl.sections.some((s) => s.title === '你最近发过的') && pl.system.includes('薙刀开工'), '自我时间线块进提示词（带内容）');
   ok(pl.sections.find((s) => s.title === '最近发生在你身上的')?.text.includes('@bob 回复了你') === true, '近身事件块进提示词（带原文）');
   ok(!pl.system.includes('陈年旧帖'), '窗口外（超 48 模拟小时）的近身事件被滤掉');
   ok(pl.sections.some((s) => s.title === '这串对话的来龙去脉') && pl.system.includes('快了快了别催'), '串上文块含路径与自己在串里的发言');
+  ok(pl.system.includes('[帖 70]') && pl.system.includes('[帖 77]'), '自我时间线与串上文带 [帖 N] 标注（回合工具凭它指认对象）');
+  ok(pl.sections.find((s) => s.title === '最近发生在你身上的')?.text.includes('[帖 77]') === true, '带 postId 的近身事件渲染 [帖 N]');
   ok(pl.sections.some((s) => s.title === '当下'), '当下语境块进提示词（模拟时间+活动状态）');
   ok(!prompt.sections.some((s) => s.title === '当下'), '不传 live 不出近期窗口块');
   e.recentEvents.length = 0;

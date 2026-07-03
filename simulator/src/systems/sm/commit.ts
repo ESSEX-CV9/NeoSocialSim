@@ -12,7 +12,9 @@ export interface CommitSpec {
   text: string;
   shape: PoolShape;
   replyToId?: string;
-  /** 回复必填=父帖 rootId；顶层帖忽略（用产出的新 id）。 */
+  /** 引用帖：被引用帖 id（引用是顶层帖形式，rootId=自身）。与 replyToId 互斥，调用方保证。 */
+  quoteOfId?: string;
+  /** 回复必填=父帖 rootId；顶层帖/引用帖忽略（用产出的新 id）。 */
   rootId?: string;
   scene?: string;
   mode?: string;
@@ -31,13 +33,14 @@ export async function commitPost(entity: Entity, spec: CommitSpec, ctx: EngineCt
   const birthSceneHeat = ctx.runtime.sceneHeatOf(spec.scene);
   let id: string;
   try {
-    const res = await ctx.api.createPost(token, spec.text, spec.replyToId);
+    const res = await ctx.api.createPost(token, spec.text, spec.replyToId, spec.quoteOfId);
     id = res.id;
   } catch (err) {
     ctx.log(`发帖失败 @${entity.profile.handle}: ${String(err)}`);
     return null;
   }
-  const rootId = spec.shape === 'standalone' ? id : (spec.rootId ?? id);
+  // 顶层帖与引用帖都是顶层形式，串根=自身；只有回复沿父帖的 rootId。
+  const rootId = spec.shape === 'reply' ? (spec.rootId ?? id) : id;
 
   ctx.store.putPostMeta({
     postId: id,
@@ -52,7 +55,8 @@ export async function commitPost(entity: Entity, spec: CommitSpec, ctx: EngineCt
 
   if (spec.scene) {
     const bump = req<{ postBump: number; replyBump: number }>(ctx.tuning, 'sceneHeat');
-    ctx.runtime.bumpSceneHeat(spec.scene, spec.shape === 'standalone' ? bump.postBump : bump.replyBump);
+    // 回复走 replyBump；顶层与引用（顶层形式）走 postBump
+    ctx.runtime.bumpSceneHeat(spec.scene, spec.shape === 'reply' ? bump.replyBump : bump.postBump);
   }
 
   ctx.trace.emit({
@@ -67,6 +71,7 @@ export async function commitPost(entity: Entity, spec: CommitSpec, ctx: EngineCt
     ...(spec.poolId !== undefined ? { poolId: spec.poolId } : {}),
     ...(spec.grammar !== undefined ? { entryId: `${spec.grammar}｜${spec.mode ?? ''}` } : {}),
     ...(spec.replyToId !== undefined ? { targetPostId: spec.replyToId } : {}),
+    ...(spec.quoteOfId !== undefined ? { targetPostId: spec.quoteOfId } : {}),
   });
 
   return { id, rootId };

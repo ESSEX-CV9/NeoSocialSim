@@ -15,6 +15,8 @@ import { req } from '../systems/sm/util.js';
 
 /** 自我时间线一条（她自己发过的帖）。 */
 export interface SelfPost {
+  /** 帖子 id（渲染为 [帖 N]，供 RP 回合工具指认——如引用自己的旧帖）。 */
+  id: string;
   text: string;
   simTime: number;
   likeCount: number;
@@ -25,6 +27,8 @@ export interface SelfPost {
 
 /** 串上文一层（根帖→…→被回复帖路径上的一条，或她自己在串里的发言）。 */
 export interface ThreadEntry {
+  /** 帖子 id（渲染为 [帖 N]，供 submit_reply/submit_quote/like_post 指认）。 */
+  id: string;
   authorHandle?: string;
   authorName?: string;
   text: string;
@@ -70,10 +74,11 @@ export async function assembleLiveContext(
   // 自我时间线：最近 N 条或最近 M 模拟小时，先到者为准（窗口定义，见设计 §3.1）。
   try {
     const res = await deps.api.getUserPosts(entity.profile.handle, entity.auth?.token, windowPosts);
-    const items = (res.items ?? []) as Array<{ content?: string; createdAt?: number; likeCount?: number; replyCount?: number; replyToId?: unknown }>;
+    const items = (res.items ?? []) as Array<{ id?: number | string; content?: string; createdAt?: number; likeCount?: number; replyCount?: number; replyToId?: unknown }>;
     ctx.selfPosts = items
       .filter((p) => typeof p.createdAt === 'number' && nowSim - p.createdAt <= windowMs)
       .map((p) => ({
+        id: String(p.id ?? ''),
         text: p.content ?? '',
         simTime: p.createdAt ?? 0,
         likeCount: p.likeCount ?? 0,
@@ -120,6 +125,7 @@ export async function assembleLiveContext(
 
 function toEntry(p: WorldPost, entity: Entity): ThreadEntry {
   return {
+    id: p.id,
     ...(p.authorHandle !== undefined ? { authorHandle: p.authorHandle } : {}),
     ...(p.authorName !== undefined ? { authorName: p.authorName } : {}),
     text: p.text,
@@ -140,18 +146,18 @@ export function fmtSimTime(ms: number): string {
   return `${d.getMonth() + 1}-${d.getDate()} ${WEEKDAYS[d.getDay()]} ${hh}:${mm}`;
 }
 
-/** 自我时间线块正文（旧→新）。 */
+/** 自我时间线块正文（旧→新）。[帖 N] 是帖子 id，供回合工具指认（如引用自己的旧帖）。 */
 export function renderSelfTimeline(posts: SelfPost[]): string {
   return posts
-    .map((p) => `-（${fmtSimTime(p.simTime)}${p.isReply ? '，回复' : ''}，赞${p.likeCount} 回${p.replyCount}）${p.text}`)
+    .map((p) => `-${p.id ? `[帖 ${p.id}]` : ''}（${fmtSimTime(p.simTime)}${p.isReply ? '，回复' : ''}，赞${p.likeCount} 回${p.replyCount}）${p.text}`)
     .join('\n');
 }
 
-/** 近身事件块正文（窗口内，旧→新）。 */
+/** 近身事件块正文（窗口内，旧→新）。带 postId 的事件渲染 [帖 N]，供回合工具指认。 */
 export function renderRecentEvents(events: StatusEvent[], nowSim: number, windowMs: number): string {
   return events
     .filter((ev) => nowSim - ev.simTime <= windowMs)
-    .map((ev) => `-（${fmtSimTime(ev.simTime)}）${ev.description}`)
+    .map((ev) => `-（${fmtSimTime(ev.simTime)}）${ev.postId ? `[帖 ${ev.postId}] ` : ''}${ev.description}`)
     .join('\n');
 }
 
@@ -185,16 +191,16 @@ export function renderLifeLines(lines: LifeLineEntry[]): string {
     .join('\n');
 }
 
-/** 串上文块正文：路径按楼层标注，自己的发言标「你」。 */
+/** 串上文块正文：路径按楼层标注，自己的发言标「你」；每层带 [帖 N] 供回合工具指认。 */
 export function renderThread(path: ThreadEntry[], selfInThread?: ThreadEntry[]): string {
   const who = (e: ThreadEntry): string =>
     e.isSelf ? '你' : e.authorName ? `${e.authorName}（@${e.authorHandle ?? '?'}）` : `@${e.authorHandle ?? '?'}`;
   const lines = path.map((e, i) => {
     const label = i === 0 ? '楼主' : i === path.length - 1 ? '被回复的这条' : `第${i + 1}层`;
-    return `${label} ${who(e)}：「${e.text}」`;
+    return `${label} [帖 ${e.id}] ${who(e)}：「${e.text}」`;
   });
   if (selfInThread?.length) {
-    lines.push(`你在这串里还说过：${selfInThread.map((e) => `「${e.text}」`).join('、')}`);
+    lines.push(`你在这串里还说过：${selfInThread.map((e) => `[帖 ${e.id}]「${e.text}」`).join('、')}`);
   }
   return lines.join('\n');
 }

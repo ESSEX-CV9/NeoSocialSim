@@ -35,6 +35,7 @@ export async function composeTopPost(entity: Entity, ctx: EngineCtx, rng: () => 
     kind: 'own_post_published',
     simTime: ctx.simNow,
     description: `你发了一条帖：「${rc.text}」`,
+    postId: r.id,
   }, ctx.statusQueue, ctx.tuning);
 
   return true;

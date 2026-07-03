@@ -36,25 +36,65 @@ export type RoundTrigger =
 
 interface RoundOutcome {
   submitted?: string;
+  /** 发布形态（她自己选的：顶层/回复/引用）。 */
+  submittedShape?: 'standalone' | 'reply' | 'quote';
+  /** 回复/引用的对象帖 id。 */
+  submittedTargetId?: string;
   postId?: string;
   declined?: string;
   likes: number;
   intentsAdded: number;
 }
 
+/**
+ * 工具入参的帖子 id 归一化：LLM 常把上下文标注 `[帖 25]` 整段抄进参数——
+ * 剥掉括号/「帖」字/空白，只留 id 本体（'[帖 25]' / '帖 25' / ' 25 ' → '25'）。
+ */
+export function normalizePostRef(input: unknown): string {
+  return String(input ?? '').replace(/[[\]【】\s]/g, '').replace(/^帖/, '');
+}
+
 const ROUND_MECHANICS =
-  '这一回合你可以：submit_post 把想发的写出来发出去（一回合至多一条）；decline 不发/不回应（说下原因）；' +
-  'add_intent 往自己的计划里加一条"晚点再发"；like_post 顺手给看到的帖点个赞。做完就停。';
+  '这一回合你可以（发帖类三选一，一回合至多发一条）：\n' +
+  '- submit_post 发一条顶层帖（自说自话、发自己的内容）；\n' +
+  '- submit_reply 回复某条帖（挂在它下面，只有点进串的人看到；也可以回自己的帖盖楼）；\n' +
+  '- submit_quote 引用某条帖（把它转到你自己主页评一句，你的粉丝都看得到）；\n' +
+  '上下文里每条帖前面的 [帖 N] 就是它的 id，回复/引用/点赞都用它指认对象。\n' +
+  '另外：decline 不发/不回应（说下原因，这完全合法）；add_intent 往自己的计划里加一条"晚点再发"；like_post 顺手点赞。做完就停。';
 
 function roundToolDefs(): ToolDefinition[] {
   return [
     {
       name: 'submit_post',
-      description: '把写好的内容发出去（发帖/回复由本回合的任务决定）。一回合至多一条。',
+      description: '发一条顶层帖（自说自话、发自己的内容，出现在你主页和关注者时间线）。与 submit_reply/submit_quote 一回合合计至多发一条。',
       input_schema: {
         type: 'object',
         properties: { content: { type: 'string', description: '正文（≤280 字）' } },
         required: ['content'],
+      },
+    },
+    {
+      name: 'submit_reply',
+      description: '回复某条帖：挂在它下面，只有点进串的人看到。可以回任何一条（含别人的回复=楼中楼、自己的帖=盖楼）。replyToId 用上下文里的 [帖 N]。',
+      input_schema: {
+        type: 'object',
+        properties: {
+          content: { type: 'string', description: '正文（≤280 字）' },
+          replyToId: { type: 'string', description: '被回复帖的 id（上下文里的 [帖 N]）' },
+        },
+        required: ['content', 'replyToId'],
+      },
+    },
+    {
+      name: 'submit_quote',
+      description: '引用某条帖：把它转到你自己主页、配上你的评论，你的粉丝都看得到（想公开回应/翻牌时用）。quoteOfId 用上下文里的 [帖 N]。',
+      input_schema: {
+        type: 'object',
+        properties: {
+          content: { type: 'string', description: '正文（≤280 字）' },
+          quoteOfId: { type: 'string', description: '被引用帖的 id（上下文里的 [帖 N]）' },
+        },
+        required: ['content', 'quoteOfId'],
       },
     },
     {
@@ -77,7 +117,7 @@ function roundToolDefs(): ToolDefinition[] {
     },
     {
       name: 'like_post',
-      description: '给某条帖点赞（postId 来自上下文里看到的帖）。',
+      description: '给某条帖点赞。postId 用上下文里的 [帖 N]。',
       input_schema: { type: 'object', properties: { postId: { type: 'string' } }, required: ['postId'] },
     },
   ];
@@ -177,17 +217,30 @@ export class RpRoundRunner {
         rng,
       });
 
-      // 回合工具循环
+      // 回合工具循环。形态归她：三个发帖工具三种形态，引擎不再按触发类型代订（挂串/引用的对象由工具参数指认）。
       const outcome: RoundOutcome = { likes: 0, intentsAdded: 0 };
+      let replyRootId: string | undefined; // submit_reply 校验时顺手取父帖串根，供 commit 落 meta
       const executor: ToolExecutor = {
         definitions: roundToolDefs(),
         execute: async (name, input) => {
           try {
             switch (name) {
-              case 'submit_post': {
+              case 'submit_post':
+              case 'submit_reply':
+              case 'submit_quote': {
                 if (outcome.submitted !== undefined) return JSON.stringify({ error: '一回合至多发一条' });
                 const content = String(input.content ?? '').trim();
                 if (!content) return JSON.stringify({ error: '正文为空' });
+                if (name === 'submit_post') {
+                  outcome.submittedShape = 'standalone';
+                } else {
+                  const rawId = normalizePostRef(name === 'submit_reply' ? input.replyToId : input.quoteOfId);
+                  const targetPost = rawId ? await ctx.view.postById(rawId) : undefined;
+                  if (!targetPost) return JSON.stringify({ error: `找不到帖「${rawId}」——上下文里 [帖 N] 的 N 就是 id，只填 N 本身` });
+                  outcome.submittedShape = name === 'submit_reply' ? 'reply' : 'quote';
+                  outcome.submittedTargetId = targetPost.id;
+                  if (name === 'submit_reply') replyRootId = targetPost.rootId;
+                }
                 outcome.submitted = content;
                 return JSON.stringify({ ok: true, note: '会在你这回合结束时发出' });
               }
@@ -211,8 +264,8 @@ export class RpRoundRunner {
                 return JSON.stringify({ ok: true });
               }
               case 'like_post': {
-                const post = await ctx.view.postById(String(input.postId ?? ''));
-                if (!post) return JSON.stringify({ error: '找不到该帖' });
+                const post = await ctx.view.postById(normalizePostRef(input.postId));
+                if (!post) return JSON.stringify({ error: '找不到该帖——上下文里 [帖 N] 的 N 就是 id，只填 N 本身' });
                 await doLike(entity, post, ctx);
                 outcome.likes++;
                 return JSON.stringify({ ok: true });
@@ -235,12 +288,15 @@ export class RpRoundRunner {
         maxTokens: req<number>(this.tuning, 'context.rp.maxOutputTokens'),
       });
 
-      // 落地：写完即发（发布控制的完整形态属内容分层片）。
+      // 落地：写完即发（发布控制的完整形态属内容分层片）。形态与对象取自她的工具选择。
       if (outcome.submitted !== undefined) {
+        const shape = outcome.submittedShape ?? 'standalone';
+        const targetId = outcome.submittedTargetId;
         const r = await commitPost(entity, {
           text: outcome.submitted,
-          shape: parent ? 'reply' : 'standalone',
-          ...(parent ? { replyToId: parent.id, rootId: parent.rootId } : {}),
+          shape,
+          ...(shape === 'reply' && targetId ? { replyToId: targetId, rootId: replyRootId ?? targetId } : {}),
+          ...(shape === 'quote' && targetId ? { quoteOfId: targetId } : {}),
           source: 'llm',
         }, ctx);
         if (r) {
@@ -248,14 +304,20 @@ export class RpRoundRunner {
           entity.flags.lastPostAt = ctx.simNow;
           spendEnergy(entity, energyCosts(this.tuning).compose);
           resetBoredom(entity, this.tuning);
+          const targetPost = targetId ? await ctx.view.postById(targetId) : undefined;
+          const targetWho = `@${targetPost?.authorHandle ?? '?'}`;
           recordNpcEvent(entity, {
-            kind: parent ? 'own_reply_sent' : 'own_post_published',
+            kind: shape === 'reply' ? 'own_reply_sent' : 'own_post_published',
             simTime: ctx.simNow,
-            description: parent
-              ? `你回复了 @${target?.handle ?? '?'} 的帖「${parent.text}」：「${outcome.submitted}」`
-              : `你发了一条帖：「${outcome.submitted}」`,
+            description:
+              shape === 'reply'
+                ? `你回复了 ${targetWho} 的帖「${targetPost?.text ?? ''}」：「${outcome.submitted}」`
+                : shape === 'quote'
+                  ? `你引用了 ${targetWho} 的帖「${targetPost?.text ?? ''}」并说：「${outcome.submitted}」`
+                  : `你发了一条帖：「${outcome.submitted}」`,
+            postId: r.id,
           }, ctx.statusQueue, this.tuning);
-          ctx.log(`📝 ${entity.profile.displayName}（RP 回合）发出：「${outcome.submitted}」`);
+          ctx.log(`📝 ${entity.profile.displayName}（RP 回合·${shape}）发出：「${outcome.submitted}」`);
         }
       }
       if (trigger.kind === 'intent') {

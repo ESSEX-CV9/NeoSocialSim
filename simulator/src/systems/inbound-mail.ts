@@ -135,6 +135,7 @@ async function toEvent(
       description,
       fromUserId: String(it.actor.id),
       fromHandle: h,
+      ...(it.postId !== null ? { postId: String(it.postId) } : {}),
     },
     ...(post ? { post } : {}),
   };

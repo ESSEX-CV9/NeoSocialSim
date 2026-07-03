@@ -75,6 +75,7 @@ export async function doLike(entity: Entity, post: WorldPost, ctx: EngineCtx): P
       description: `@${entity.profile.handle} 赞了你那条「${post.text}」`,
       fromUserId: entity.profile.userId,
       fromHandle: entity.profile.handle,
+      postId: post.id,
     }, ctx.statusQueue, ctx.tuning, false);
   }
   ctx.trace.emit({
@@ -147,6 +148,7 @@ export async function doReply(
     kind: 'own_reply_sent',
     simTime: ctx.simNow,
     description: `你回复了 @${author?.profile.handle ?? post.authorId} 的帖「${post.text}」：「${rc.text}」`,
+    postId: r.id,
   }, ctx.statusQueue, tuning);
   if (author) receiveReply(author, { id: r.id, rootId: r.rootId, replyToId: post.id, sentiment, text: rc.text, source: rc.source }, entity, ctx, rng);
   return true;
@@ -174,6 +176,7 @@ function receiveReply(
       description: `@${from.profile.handle} 回复了你：「${reply.text}」（${sentimentLabel}）`,
       fromUserId: from.profile.userId,
       fromHandle: from.profile.handle,
+      postId: reply.id,
     };
     recordNpcEvent(target, ev, ctx.statusQueue, ctx.tuning);
     // 纯 LLM：事件送达可即时唤起她的 RP 回合（理不理她自决）；她不走下面的确定性追串。

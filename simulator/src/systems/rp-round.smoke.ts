@@ -49,11 +49,19 @@ class ScriptedProvider implements LLMProvider {
 }
 
 class FakeApi {
-  posts: Array<{ text: string; replyToId?: string }> = [];
+  posts: Array<{ text: string; replyToId?: string; quoteOfId?: string }> = [];
+  /** getPost 可解析的世界帖（submit_reply/submit_quote 校验对象用）。 */
+  worldPosts = new Map<string, { id: string; authorId: number; authorHandle: string; content: string; replyToId?: string }>();
   getTimeline(): Promise<{ items: unknown[]; nextCursor: null }> { return Promise.resolve({ items: [], nextCursor: null }); }
   getUserPosts(): Promise<{ items: unknown[]; nextCursor: null }> { return Promise.resolve({ items: [], nextCursor: null }); }
-  createPost(_t: string, text: string, replyToId?: string): Promise<{ id: string }> {
-    this.posts.push({ text, ...(replyToId !== undefined ? { replyToId } : {}) });
+  getNotifications(): Promise<{ items: unknown[]; nextCursor: null }> { return Promise.resolve({ items: [], nextCursor: null }); }
+  getPost(id: string): Promise<unknown> {
+    const p = this.worldPosts.get(id);
+    if (!p) return Promise.reject(new Error('404'));
+    return Promise.resolve({ post: { id: p.id, author: { id: p.authorId, handle: p.authorHandle }, content: p.content, createdAt: 1, ...(p.replyToId ? { replyToId: p.replyToId } : {}), likeCount: 0, replyCount: 0, viewCount: 0 } });
+  }
+  createPost(_t: string, text: string, replyToId?: string, quoteOfId?: string): Promise<{ id: string }> {
+    this.posts.push({ text, ...(replyToId !== undefined ? { replyToId } : {}), ...(quoteOfId !== undefined ? { quoteOfId } : {}) });
     return Promise.resolve({ id: `p${this.posts.length}` });
   }
   likePost(): Promise<void> { return Promise.resolve(); }
@@ -133,6 +141,39 @@ async function run(): Promise<void> {
   const out2 = await rounds.runRound(e, ctx, { kind: 'react', ev: { kind: 'reply_received', simTime: NOW, description: 'x', fromUserId: '8001', fromHandle: 'bob' }, parent });
   ok(out2?.declined?.includes('懒得理') === true && api.posts.length === 1, '事件回合 decline：不发帖是合法产出');
   ok(store.listIntents(UID).some((i) => i.note.includes('堵嘴')), 'add_intent 往自己的计划插了一条');
+
+  // ---- 回合③：形态归她（三工具拆分）——意向回合也能挂串；事件回合也能发顶层/引用；坏 id 报错退回 ----
+  api.worldPosts.set('x1', { id: 'x1', authorId: 8001, authorHandle: 'bob', content: '薙刀也就那样吧', replyToId: 'x0' });
+  const intent3 = { id: 'i3', dueAt: NOW, note: '回一下那条阴阳怪气', status: 'pending' as const, createdAt: NOW };
+  store.upsertIntent(UID, intent3);
+  // 故意抄上下文标注全文「[帖 x1]」——工具边界须归一化（活世界实测 LLM 就这么填）
+  provider.script = [[{ type: 'tool_use', id: 'r5', name: 'submit_reply', input: { content: '那样是哪样，说来听听？', replyToId: '[帖 x1]' } }]];
+  provider.calls = 0;
+  const out3 = await rounds.runRound(e, ctx, { kind: 'intent', intent: intent3 });
+  const lastReply = api.posts[api.posts.length - 1]!;
+  ok(out3?.postId !== undefined && lastReply.replyToId === 'x1' && lastReply.quoteOfId === undefined, '意向回合也能挂串（submit_reply，形态归她不归触发类型）；「[帖 x1]」被归一化为 x1');
+  ok(e.recentEvents.some((ev) => ev.kind === 'own_reply_sent' && ev.description.includes('@bob') && ev.postId === out3?.postId), '挂串产出的事件按回复形态描述且带 postId');
+
+  provider.script = [[{ type: 'tool_use', id: 'r6', name: 'submit_post', input: { content: '统一回复下：人没事，在赶工。' } }]];
+  provider.calls = 0;
+  const out4 = await rounds.runRound(e, ctx, { kind: 'react', ev: { kind: 'reply_received', simTime: NOW, description: 'x', fromUserId: '8001', fromHandle: 'bob' }, parent });
+  ok(out4?.postId !== undefined && api.posts[api.posts.length - 1]!.replyToId === undefined, '事件回合也能选发顶层帖（引擎不再自动挂串）');
+
+  provider.script = [[{ type: 'tool_use', id: 'r7', name: 'submit_quote', input: { content: '给大家看看什么叫云评价', quoteOfId: 'x1' } }]];
+  provider.calls = 0;
+  const out5 = await rounds.runRound(e, ctx, { kind: 'react', ev: { kind: 'reply_received', simTime: NOW, description: 'x', fromUserId: '8001', fromHandle: 'bob' }, parent });
+  const lastQuote = api.posts[api.posts.length - 1]!;
+  ok(out5?.postId !== undefined && lastQuote.quoteOfId === 'x1' && lastQuote.replyToId === undefined, '引用帖形态可用（submit_quote → createPost 带 quoteOfId）');
+  ok(e.recentEvents.some((ev) => ev.kind === 'own_post_published' && ev.description.includes('引用了 @bob')), '引用产出的事件按引用形态描述');
+
+  const postsBefore = api.posts.length;
+  provider.script = [
+    [{ type: 'tool_use', id: 'r8', name: 'submit_reply', input: { content: '回个不存在的', replyToId: 'no-such' } }],
+    [{ type: 'tool_use', id: 'r9', name: 'decline', input: { reason: '找不到那条了' } }],
+  ];
+  provider.calls = 0;
+  const out6 = await rounds.runRound(e, ctx, { kind: 'react', ev: { kind: 'reply_received', simTime: NOW, description: 'x', fromUserId: '8001', fromHandle: 'bob' }, parent });
+  ok(api.posts.length === postsBefore && out6?.declined !== undefined, '坏 id 报错退回她重来（不静默错投），她转而 decline');
 
   // ---- 内容盲频率闸 ----
   e.flags.lastRpReactAt = NOW;
