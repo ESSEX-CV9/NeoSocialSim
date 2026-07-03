@@ -31,6 +31,13 @@ $world = 'm5-verify'
 $original = $null
 try { $original = (Get-Admin "$api/admin/worlds/active").meta.id } catch {}
 
+# LLM config is INSTANCE-level (data/llm-config.json, holds real API keys, not in git).
+# The LLM Config section below overwrites it with a test provider, so snapshot the raw
+# file bytes here and restore in teardown — otherwise every run destroys the user's keys.
+$llmCfgPath = Join-Path $PSScriptRoot '..\data\llm-config.json'
+$llmCfgSnapshot = $null
+if (Test-Path $llmCfgPath) { $llmCfgSnapshot = [System.IO.File]::ReadAllBytes($llmCfgPath) }
+
 # Best-effort pre-clean of a leftover test world from an aborted run.
 try {
   $existing = (Get-Admin "$api/admin/worlds").worlds | Where-Object { $_.id -eq $world }
@@ -256,6 +263,9 @@ finally {
   # Teardown: restore previous active world, then delete the throwaway test world.
   if ($original -and $original -ne $world) { try { Post-Admin "$api/admin/worlds/$original/activate" @{} | Out-Null } catch {} }
   try { Delete-Admin "$api/admin/worlds/$world" } catch {}
+  # Restore the instance-level LLM config the test overwrote (byte-exact; delete if it didn't exist).
+  if ($null -ne $llmCfgSnapshot) { [System.IO.File]::WriteAllBytes($llmCfgPath, $llmCfgSnapshot) }
+  elseif (Test-Path $llmCfgPath) { Remove-Item $llmCfgPath -Force }
 }
 
 # === Summary ===
