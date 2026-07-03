@@ -27,8 +27,8 @@ type Provider = LlmProviderEntry;
 type LlmConfig = LlmConfigFile;
 
 const DIALECTS: Array<{ value: LlmDialect; label: string }> = [
-  { value: 'openai', label: 'OpenAI 兼容协议（DeepSeek、各类中转站）' },
-  { value: 'openai-responses', label: 'OpenAI Responses 协议（新版官方 API）' },
+  { value: 'openai', label: 'OpenAI 兼容协议' },
+  { value: 'openai-responses', label: 'OpenAI Responses 协议' },
   { value: 'anthropic', label: 'Anthropic 协议' },
   { value: 'google', label: 'Google 协议' },
 ];
@@ -416,27 +416,24 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
     <div className="text-[11px]" style={{ color: policyMsg.startsWith('保存失败') || policyMsg.startsWith('读取') ? 'var(--pink)' : 'var(--green)' }}>{policyMsg}</div>
   );
 
-  /** 看图模型下拉：不走档位，只列勾了「能看图」的模型，直接选具体哪一个。 */
+  /** 看图模型下拉：不走档位，只列勾了「能看图」的模型，直接选具体哪一个。空态在控件内表达（禁用态下拉），不换成提示文字。 */
   const visionSelect = (value: string, onChange: (v: string) => void, emptyLabel: string) => {
     const listed = visionOptions.map((o) => o.ref);
+    const empty = visionOptions.length === 0 && !value;
     return (
       <div className="flex items-center gap-2 pl-5">
         <span className={`${lbl} shrink-0`}>看图用的模型</span>
-        {visionOptions.length === 0 && !value ? (
-          <span className="text-[11px] text-(--amber)">还没有模型勾「能看图」——先在上方模型列表勾选</span>
-        ) : (
-          <select className={`${input} flex-1`} value={value} onChange={(e) => onChange(e.target.value)}>
-            <option value="">{emptyLabel}</option>
-            {visionOptions.map((o) => <option key={o.ref} value={o.ref}>{o.label}</option>)}
-            {value && !listed.includes(value) && (
-              <option value={value}>
-                {value === 'high' || value === 'low'
-                  ? `${value === 'high' ? 'High' : 'Low'} 档（旧设置，请改选具体模型）`
-                  : `${modelLabel(value)}（未勾能看图，将不可用）`}
-              </option>
-            )}
-          </select>
-        )}
+        <select className={`${input} flex-1 disabled:opacity-60`} value={value} disabled={empty} onChange={(e) => onChange(e.target.value)}>
+          <option value="">{empty ? '暂无能看图的模型' : emptyLabel}</option>
+          {visionOptions.map((o) => <option key={o.ref} value={o.ref}>{o.label}</option>)}
+          {value && !listed.includes(value) && (
+            <option value={value}>
+              {value === 'high' || value === 'low'
+                ? `${value === 'high' ? 'High' : 'Low'} 档（旧设置，请改选具体模型）`
+                : `${modelLabel(value)}（未勾能看图，将不可用）`}
+            </option>
+          )}
+        </select>
       </div>
     );
   };
@@ -604,7 +601,7 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
                     </select>
                   </div>
                 ))}
-                <div className={`${lbl} pt-1 border-t border-(--border)`}>调用环节：模拟器里每一类用到大模型的工作，各选档位或指定具体模型（看图模型在下方「看图能力」卡单独选）</div>
+                <div className={`${lbl} pt-1 border-t border-(--border)`}>调用环节：模拟器里每一类用到大模型的工作，各选档位或指定具体模型</div>
                 {LLM_ROLES.filter((r) => r.id !== 'vision').map((r) => (
                   <div key={r.id} className="flex items-center gap-2">
                     <span className={`${lbl} w-16 shrink-0`} title={r.description}>{r.name}</span>
