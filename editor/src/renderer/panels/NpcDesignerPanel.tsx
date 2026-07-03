@@ -7,10 +7,11 @@ import { api, btn, btnPrimary, Field, input } from './npc/ui.js';
 import { IdentityTab } from './npc/IdentityTab.js';
 import { NumbersTab } from './npc/NumbersTab.js';
 import { RpTab } from './npc/RpTab.js';
+import { LifelineTab } from './npc/LifelineTab.js';
 import { MediaTab } from './npc/MediaTab.js';
 
 /**
- * NPC 设计器面板（重做）：左账号列表 + 右四页签（身份 / 数值 / 人设RP / 媒体）。
+ * NPC 设计器面板（重做）：左账号列表 + 右五页签（身份 / 数值 / 人设RP / 生活线 / 媒体）。
  * 一个完整 NPC 定义分三层：身份层（world.db 账号资料）/ 数值层（npc-profiles.json）/ RP 资料层（npcs/<handle>/character.md）。
  * 媒体页管理该账号名下图库（上传/搜图存入），并供身份页挑头像/横幅。跨面板共享态走 npc-bus。
  */
@@ -116,11 +117,12 @@ function NewAccount({ onCreated }: { onCreated: (userId: number) => void }) {
   );
 }
 
-type TabKey = 'identity' | 'numbers' | 'rp' | 'media';
+type TabKey = 'identity' | 'numbers' | 'rp' | 'lifeline' | 'media';
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'identity', label: '身份' },
   { key: 'numbers', label: '数值' },
   { key: 'rp', label: '人设RP' },
+  { key: 'lifeline', label: '生活线' },
   { key: 'media', label: '媒体' },
 ];
 
@@ -151,6 +153,7 @@ function NpcTabs({ profiles, userId }: { profiles: NpcProfile[]; userId: number 
         {tab === 'identity' && <IdentityTab userId={userId} handle={profile.handle} worldId={world.id} />}
         {tab === 'numbers' && <NumbersTab profile={profile} />}
         {tab === 'rp' && <RpTab handle={profile.handle} />}
+        {tab === 'lifeline' && <LifelineTab handle={profile.handle} userId={userId} />}
         {tab === 'media' && <MediaTab userId={userId} worldId={world.id} />}
       </div>
     </div>

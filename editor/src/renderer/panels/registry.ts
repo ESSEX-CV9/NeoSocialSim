@@ -9,6 +9,7 @@ import { NpcDesignerPanel } from './NpcDesignerPanel.js';
 import { PromptPreviewPanel } from './PromptPreviewPanel.js';
 import { BridgePanel } from './bridge/BridgePanel.js';
 import { LlmConfigPanel } from './LlmConfigPanel.js';
+import { AgentRunsPanel } from './AgentRunsPanel.js';
 import { LorePanel } from './LorePanel.js';
 import { PlaceholderPanel } from './PlaceholderPanel.js';
 
@@ -38,6 +39,7 @@ export const PANELS: PanelDef[] = [
   { id: 'stats', title: '数据统计', component: PlaceholderPanel },
   { id: 'media', title: '媒体库', component: PlaceholderPanel },
   { id: 'llm', title: 'LLM 配置', component: LlmConfigPanel },
+  { id: 'agent-runs', title: 'Agent 记录', component: AgentRunsPanel },
 ];
 
 export const panelById: Record<string, PanelDef> = Object.fromEntries(PANELS.map((p) => [p.id, p]));

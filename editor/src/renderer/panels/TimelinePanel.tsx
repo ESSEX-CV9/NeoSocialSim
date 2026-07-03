@@ -1,10 +1,23 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview';
-import type { PostView, InteractionEvent, UserSummary } from '@socialsim/shared';
+import type { PostView, InteractionEvent, UserSummary, NarrativeEvent } from '@socialsim/shared';
 import { useSelectedBlock, setSelectedBlock } from '../state/selection.js';
 import { ACTION_COLOR, formatSimTime } from './trace-meta.js';
 import { Avatar } from './Avatar.js';
 import { type TimelineBlock, interactionKey, interactionToBlock, postToBlock, blockLabel } from './timeline-model.js';
+import {
+  NARRATIVE_LANE,
+  NarrativeDialog,
+  StoryDetailDialog,
+  buildStoryItems,
+  computeStoryLayout,
+  fetchStory,
+  itemWidth,
+  storyItemStyle,
+  storyLanes,
+  type StoryData,
+  type StoryItem,
+} from './timeline-story.js';
 
 /**
  * 时间轴面板（Premiere 范式，见 docs/m5-design.md）：横轴为时间、纵轴每行一个账号，
@@ -127,7 +140,12 @@ function computeLayout(blocks: TimelineBlock[], lanes: string[], stackOrigin: nu
 export function TimelinePanel(_props: IDockviewPanelProps) {
   const [posts, setPosts] = useState<PostView[]>([]); // 顶层帖（global）+ 回复（per-account）
   const [acts, setActs] = useState<Array<{ actor: string; ev: InteractionEvent }>>([]); // 赞/转/关注（per-account）
-  const [roster, setRoster] = useState<Array<{ handle: string; displayName: string }>>([]); // 全部账号（轨道列全）
+  const [roster, setRoster] = useState<Array<{ id: number; handle: string; displayName: string }>>([]); // 全部账号（轨道列全）
+  // 纵轴维度：账号（帖子与互动）｜剧情（旁白 + 生活线 + 发帖意向）。
+  const [dim, setDim] = useState<'account' | 'story'>('account');
+  const [story, setStory] = useState<StoryData>({ narrative: [], lifelines: [], intents: [] });
+  const [editingNarrative, setEditingNarrative] = useState<{ ev: NarrativeEvent | null } | null>(null);
+  const [storyDetail, setStoryDetail] = useState<StoryItem | null>(null);
   const [worldId, setWorldId] = useState<string | null>(null);
   const selected = useSelectedBlock();
   const [error, setError] = useState<string | null>(null);
@@ -197,12 +215,21 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
   async function loadWindow(from: number, to: number): Promise<void> {
     try {
       const r = await fetchTimeline({ from, to });
-      if (r.accounts.length) setRoster(r.accounts.map((a) => ({ handle: a.handle, displayName: a.displayName })));
+      if (r.accounts.length) setRoster(r.accounts.map((a) => ({ id: a.id, handle: a.handle, displayName: a.displayName })));
       addPosts(r.posts);
       ingestInteractions(r.interactions);
       setError(null);
     } catch (e) {
       setError(String(e));
+    }
+  }
+
+  /** 刷新剧情维度数据（旁白 + 生活线 + 意向）。量小，整取整换。 */
+  async function refreshStory(): Promise<void> {
+    try {
+      setStory(await fetchStory(backend));
+    } catch {
+      /* 后端暂不可达，下个周期重试 */
     }
   }
   /** 加载以 center 为中轴的当前窗口 [center−左, center+右] 的内容。 */
@@ -268,9 +295,10 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
     setActs([]);
     setRoster([]);
     const now = simNow();
+    void refreshStory();
     try {
       const r = await fetchTimeline(); // 非窗口：最新顶层帖 + roster + 近期互动
-      if (r.accounts.length) setRoster(r.accounts.map((a) => ({ handle: a.handle, displayName: a.displayName })));
+      if (r.accounts.length) setRoster(r.accounts.map((a) => ({ id: a.id, handle: a.handle, displayName: a.displayName })));
       addPosts(r.posts);
       ingestInteractions(r.interactions);
       const times = r.posts.map((p) => p.createdAt);
@@ -321,6 +349,7 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
             coverToRef.current = now;
             await loadWindow(from, now);
           }
+          void refreshStory(); // 剧情数据（旁白/生活线/意向）随轮询整取整换
         }
       } catch {
         /* 后端暂不可达，下个周期重试 */
@@ -399,13 +428,44 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
     return { active, inactive };
   }, [allLanes, activeSet, laneSearch, names]);
 
+  // ---- 剧情维度：条目/轨道/详情映射 ----
+  const idToHandle = useMemo(() => new Map(roster.map((r) => [String(r.id), r.handle])), [roster]);
+  const storyItems = useMemo(() => buildStoryItems(story, idToHandle), [story, idToHandle]);
+  const sLanes = useMemo(() => storyLanes(storyItems), [storyItems]);
+  const storyLaneName = (l: string): string => (l === NARRATIVE_LANE ? '旁白' : nameOf(l));
+
+  /** 保存旁白（新增/编辑=整表替换写回；删除=从表中剔除）。 */
+  async function saveNarrative(next: NarrativeEvent, replaceId?: string): Promise<void> {
+    const rest = story.narrative.filter((ev) => ev.id !== (replaceId ?? next.id));
+    await putNarrative([...rest, next]);
+  }
+  async function putNarrative(events: NarrativeEvent[]): Promise<void> {
+    try {
+      const r = await fetch(`${backend}/api/narrative`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ events }),
+      });
+      if (!r.ok) {
+        const j = (await r.json()) as { error?: string };
+        setError(j.error ?? `写旁白失败 ${r.status}`);
+        return;
+      }
+      setEditingNarrative(null);
+      setError(null);
+      await refreshStory();
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
   function simNow(): number {
     const a = anchorRef.current;
     if (!a) return maxTime;
     return a.paused ? a.simAnchorMs : a.simAnchorMs + (Date.now() - a.realAnchorMs) * a.scale;
   }
   const now = simNow();
-  const ready = allLanes.length > 0; // 有账号即铺轴；空时段显空轨道
+  const ready = dim === 'story' ? true : allLanes.length > 0; // 账号维度：有账号即铺轴；剧情维度：空世界也可铺（先加旁白）
   readyRef.current = ready;
 
   // 当前窗口与坐标系：中轴 = 跟随时 now，否则冻结值；窗口 = [中轴−左, 中轴+右]。
@@ -416,7 +476,11 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
   originSimRef.current = originSim;
   const ax = (t: number) => ((t - originSim) / 60_000) * pxPerMin;
   // 堆叠用稳定 origin（minTime）算（与 origin 无关，见 computeLayout），避免跟随时每 tick 重算。
-  const layout = useMemo(() => computeLayout(blocks, lanes, minTime, pxPerMin), [blocks, lanes, minTime, pxPerMin]);
+  const acctLayout = useMemo(() => computeLayout(blocks, lanes, minTime, pxPerMin), [blocks, lanes, minTime, pxPerMin]);
+  const storyLayout = useMemo(() => computeStoryLayout(storyItems, sLanes, minTime, pxPerMin), [storyItems, sLanes, minTime, pxPerMin]);
+  // 当前维度实际用的轨道与布局。
+  const lanesEff = dim === 'story' ? sLanes : lanes;
+  const layout = dim === 'story' ? storyLayout : acctLayout;
   // 轨道宽 = 窗口像素宽，但至少铺满视口（③：轨道分割线不会在右侧断掉）。
   const windowPx = ((windowTo - windowFrom) / 60_000) * pxPerMin;
   const trackWidth = Math.max(windowPx, viewW);
@@ -591,6 +655,12 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
     const x = ax(b.time);
     return x >= gxMin - 240 && x <= gxMax;
   });
+  // 剧情条目按时段与窗口相交过滤（横条可能起于窗口外、延伸进窗口）。
+  const storyVisible = storyItems.filter((x) => {
+    if (x.to < windowFrom || x.from > windowTo) return false;
+    const px = ax(x.from);
+    return px <= gxMax && px + itemWidth(x, pxPerMin) >= gxMin - 240;
+  });
 
   // 中轴时间框显示值：编辑中用草稿，否则显示当前中轴（跟随时即 now，实时走）。
   const centerLabel = formatSimTime(center);
@@ -603,6 +673,25 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
       <div className="flex items-center gap-1.5 px-3 py-2 border-b border-(--border) text-xs">
         <i className="ri-time-line text-(--blue)" />
         <span className="font-semibold">时间轴</span>
+        {/* 纵轴维度：账号（帖子与互动）｜剧情（旁白+生活线+意向） */}
+        <select
+          value={dim}
+          onChange={(e) => setDim(e.target.value as 'account' | 'story')}
+          title="纵轴维度：按账号看帖子与互动，或按剧情看旁白与各角色生活线"
+          className="bg-(--chip) border border-(--border) rounded px-1 py-0.5 text-(--text) outline-none cursor-pointer"
+        >
+          <option value="account">按账号</option>
+          <option value="story">剧情</option>
+        </select>
+        {dim === 'story' && (
+          <button
+            onClick={() => setEditingNarrative({ ev: null })}
+            className="px-1.5 py-0.5 rounded border border-(--amber) text-(--amber) cursor-pointer hover:bg-[#2a2418]"
+            title="在当前中轴时间新增一条旁白事件（写回 narrative.yaml）"
+          >
+            <i className="ri-add-line" /> 旁白事件
+          </button>
+        )}
 
         {/* 左偏移 ｜ 中轴时间 ｜ 右偏移 ｜ 单位 */}
         <span className="text-(--dim) ml-1">窗口</span>
@@ -652,7 +741,7 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
         </select>
 
         <span className="text-(--dim) ml-1">
-          {worldId ?? '—'} · {blocks.length} 块{laneFilter ? ` · 轨道 ${lanes.length}/${allLanes.length}` : ''}
+          {worldId ?? '—'} · {dim === 'story' ? `${storyItems.length} 条剧情` : `${blocks.length} 块${laneFilter ? ` · 轨道 ${lanes.length}/${allLanes.length}` : ''}`}
         </span>
         {!following && (
           <button
@@ -691,7 +780,18 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
       )}
       {ready && (
         <div className="flex flex-1 min-h-0">
-          {/* 左：轨道管理面板（常驻；搜索 + 多选只看选中账号的轨道，可扩展到大量账号） */}
+          {/* 左：账号维度=轨道管理面板；剧情维度=图例说明 */}
+          {dim === 'story' ? (
+            <div className="shrink-0 flex flex-col border-r border-(--border) bg-(--panel2) px-3 py-2 gap-2 text-[11px] text-(--dim)" style={{ width: ROSTER_W }}>
+              <div className="text-xs font-semibold text-(--text)">剧情</div>
+              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#3a2f14', border: '1px solid var(--amber)' }} />旁白事件（作者手写；只喂推演）</div>
+              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#173a5c', border: '1px solid var(--blue)' }} />进行中的生活线</div>
+              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2c2340', border: '1px solid #7e6bd6' }} />未公开的私事</div>
+              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2b2f35' }} />已完结（归档）</div>
+              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ border: '1px dashed var(--blue)' }} />发帖意向（她排的计划）</div>
+              <p className="mt-1 leading-relaxed">点旁白块可编辑；生活线运行态手改在「NPC 设计器 → 生活线」。</p>
+            </div>
+          ) : (
           <div className="shrink-0 flex flex-col border-r border-(--border) bg-(--panel2)" style={{ width: ROSTER_W }}>
             <div className="flex items-center gap-1.5 px-3 py-2 border-b border-(--border) text-xs font-semibold text-(--dim)">
               <span>轨道</span>
@@ -745,9 +845,10 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
               )}
             </div>
           </div>
+          )}
 
           {/* 右：时间轴画布；无可见轨道（全部取消）时给提示 */}
-          {lanes.length === 0 ? (
+          {lanesEff.length === 0 ? (
             <div className="flex-1 flex items-center justify-center p-4 text-(--dim) text-sm text-center">
               已隐藏全部轨道——在左侧勾选要查看的账号，或点「全选」。
             </div>
@@ -759,14 +860,23 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
               {/* lane 标签列 */}
               <div className="sticky left-0 z-20 bg-(--panel2) border-r border-(--border) shrink-0" style={{ width: LABEL_W }}>
                 <div style={{ height: RULER_H }} className="border-b border-(--border)" />
-                {lanes.map((l, i) => (
+                {lanesEff.map((l, i) => (
                   <div
                     key={l}
                     style={{ height: layout.laneHeights[i], borderBottom: `1px solid ${LANE_DIV}` }}
                     className="flex items-center gap-1.5 px-2 text-xs text-(--dim) whitespace-nowrap"
                   >
-                    <Avatar handle={l} name={nameOf(l)} size={18} />
-                    <span className="truncate">{nameOf(l)}</span>
+                    {l === NARRATIVE_LANE ? (
+                      <>
+                        <i className="ri-film-line text-(--amber)" />
+                        <span className="truncate text-(--amber)">旁白</span>
+                      </>
+                    ) : (
+                      <>
+                        <Avatar handle={l} name={nameOf(l)} size={18} />
+                        <span className="truncate">{nameOf(l)}</span>
+                      </>
+                    )}
                   </div>
                 ))}
               </div>
@@ -780,7 +890,7 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
                 ))}
 
                 <div style={{ height: RULER_H }} className="border-b border-(--border)" />
-                {lanes.map((l, i) => (
+                {lanesEff.map((l, i) => (
                   <div key={l} style={{ height: layout.laneHeights[i], borderBottom: `1px solid ${LANE_DIV}` }} />
                 ))}
 
@@ -793,7 +903,7 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
                   </div>
                 )}
 
-                {visible.map((b) => {
+                {dim === 'account' && visible.map((b) => {
                   const pl = layout.place.get(b.key);
                   if (!pl) return null;
                   const isSel = selected?.key === b.key;
@@ -835,6 +945,35 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
                     </button>
                   );
                 })}
+
+                {/* 剧情维度：旁白事件（点击编辑）+ 生活线横条 + 意向块（点击看详情） */}
+                {dim === 'story' && storyVisible.map((x) => {
+                  const pl = layout.place.get(x.key);
+                  if (!pl) return null;
+                  const isFuture = x.from > now;
+                  const h = x.kind === 'intent' ? 18 : 24;
+                  const groupTop = (layout.laneHeights[pl.laneIdx]! - layout.laneRowCounts[pl.laneIdx]! * SUBROW_H) / 2;
+                  const top = layout.laneTops[pl.laneIdx]! + groupTop + pl.subRow * SUBROW_H + (SUBROW_H - h) / 2;
+                  const style: React.CSSProperties = {
+                    position: 'absolute',
+                    left: ax(x.from),
+                    top,
+                    height: h,
+                    width: itemWidth(x, pxPerMin),
+                    ...storyItemStyle(x, isFuture),
+                  };
+                  return (
+                    <button
+                      key={x.key}
+                      onClick={() => (x.kind === 'narrative' ? setEditingNarrative({ ev: x.narrative! }) : setStoryDetail(x))}
+                      title={`${storyLaneName(x.lane)} · ${formatSimTime(x.from)}${x.to > x.from ? ` → ${formatSimTime(x.to)}` : ''}`}
+                      style={style}
+                      className="rounded-md px-2 flex items-center text-[11px] whitespace-nowrap overflow-hidden cursor-pointer hover:brightness-110 z-10"
+                    >
+                      {x.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -855,6 +994,20 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
           </div>
           )}
         </div>
+      )}
+
+      {/* 旁白编辑 / 剧情详情对话框（自绘浮层，禁原生弹窗） */}
+      {editingNarrative && (
+        <NarrativeDialog
+          ev={editingNarrative.ev}
+          defaultStart={center}
+          onSave={(next) => void saveNarrative(next, editingNarrative.ev?.id)}
+          onDelete={editingNarrative.ev ? () => void putNarrative(story.narrative.filter((e) => e.id !== editingNarrative.ev!.id)) : undefined}
+          onClose={() => setEditingNarrative(null)}
+        />
+      )}
+      {storyDetail && (
+        <StoryDetailDialog item={storyDetail} laneName={storyLaneName(storyDetail.lane)} onClose={() => setStoryDetail(null)} />
       )}
     </div>
   );

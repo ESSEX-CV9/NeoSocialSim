@@ -37,11 +37,18 @@ const CHAR_TEMPLATE = `人格特质:
 关系: []
 `;
 
-const FEWSHOT_TEMPLATE = `- genre: 出片预告
+// genre=体裁（帖子/回复/引用/私信，例帖按本次任务体裁选取）；ctx=场景说明。
+const FEWSHOT_TEMPLATE = `- genre: 帖子
+  ctx: 出片预告
   examples:
     - 第一条范例…
     - 第二条范例…
-- genre: 日常碎碎念
+- genre: 帖子
+  ctx: 日常碎碎念
+  examples:
+    - …
+- genre: 回复
+  ctx: 回复粉丝
   examples:
     - …
 `;

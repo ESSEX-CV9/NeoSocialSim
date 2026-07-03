@@ -19,7 +19,8 @@ export const PRESETS: Preset[] = [
   // NPC 设计：左列上 NPC 设计器 / 下 提示词预览；右列 下行桥编辑（写材料时拨滑块立刻看提示词变化）。
   { id: 'npc', name: 'NPC 设计', panes: ['npc', 'prompt-preview', 'bridge'], build: buildNpcDesign },
   { id: 'pools', name: '内容池', panes: ['pools', 'pools', 'preview'], build: buildPools },
-  { id: 'llm', name: 'LLM', panes: ['llm'] },
+  // LLM：左配置 | 右 Agent 记录（生活线推演 / RP 回合 / Status 回写的完整回放）。
+  { id: 'llm', name: 'LLM', panes: ['llm', 'agent-runs'] },
   { id: 'lore', name: '设定', panes: ['lore', 'inspector'] },
 ];
 
