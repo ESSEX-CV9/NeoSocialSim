@@ -47,6 +47,25 @@ export class PostsController {
     );
   };
 
+  listInteractionsWith = async (
+    req: FastifyRequest<{
+      Params: { handle: string; other: string };
+      Querystring: PageQuery & { q?: string; from?: number; to?: number };
+    }>,
+    reply: FastifyReply,
+  ) => {
+    reply.send(
+      this.service.listInteractionsWith(
+        req.params.handle,
+        req.params.other,
+        viewerIdOf(req),
+        req.query.cursor,
+        req.query.limit,
+        { q: req.query.q, from: req.query.from, to: req.query.to },
+      ),
+    );
+  };
+
   listMediaByHandle = async (
     req: FastifyRequest<{ Params: { handle: string }; Querystring: PageQuery }>,
     reply: FastifyReply,

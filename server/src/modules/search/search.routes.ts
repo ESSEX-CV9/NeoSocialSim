@@ -14,6 +14,21 @@ const searchQuerySchema = {
   },
 } as const;
 
+/** 帖子搜索独有：可按作者与发帖时间范围收窄（长尾检索用） */
+const searchPostsQuerySchema = {
+  type: 'object',
+  required: ['q'],
+  additionalProperties: false,
+  properties: {
+    q: { type: 'string', minLength: 1, maxLength: 100 },
+    cursor: { type: 'string' },
+    limit: { type: 'integer', minimum: 1, maximum: 50 },
+    author: { type: 'string', description: '只搜该账号（handle）发的帖；查无此人返回空页' },
+    from: { type: 'integer', description: '只取 created_at ≥ from 的帖（模拟时间 ms）' },
+    to: { type: 'integer', description: '只取 created_at ≤ to 的帖（模拟时间 ms）' },
+  },
+} as const;
+
 export interface SearchRoutesDeps {
   searchService: SearchService;
   optionalAuth: preHandlerHookHandler;
@@ -22,16 +37,18 @@ export interface SearchRoutesDeps {
 export function registerSearchRoutes(app: FastifyInstance, deps: SearchRoutesDeps): void {
   const controller = new SearchController(deps.searchService);
 
-  app.get<{ Querystring: { q: string; cursor?: string; limit?: number } }>(
+  app.get<{
+    Querystring: { q: string; cursor?: string; limit?: number; author?: string; from?: number; to?: number };
+  }>(
     '/api/search/posts',
     {
       preHandler: deps.optionalAuth,
       schema: {
         tags: ['search'],
-        summary: '搜索帖子',
+        summary: '搜索帖子（可按作者/时间范围过滤）',
         operationId: 'searchPosts',
         security: OPTIONAL_JWT,
-        querystring: searchQuerySchema,
+        querystring: searchPostsQuerySchema,
         response: { 200: pageOf('PostView') },
       },
     },

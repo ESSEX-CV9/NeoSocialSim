@@ -64,6 +64,18 @@ const userPostsQuerySchema = {
   },
 } as const;
 
+const interactionsQuerySchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    cursor: { type: 'string' },
+    limit: { type: 'integer', minimum: 1, maximum: 50 },
+    q: { type: 'string', minLength: 1, maxLength: 100, description: '关键字（正文子串匹配）' },
+    from: { type: 'integer', description: '只取 created_at ≥ from 的帖（模拟时间 ms）' },
+    to: { type: 'integer', description: '只取 created_at ≤ to 的帖（模拟时间 ms）' },
+  },
+} as const;
+
 export interface PostsRoutesDeps {
   postsService: PostsService;
   requireAuth: preHandlerHookHandler;
@@ -136,6 +148,24 @@ export function registerPostsRoutes(app: FastifyInstance, deps: PostsRoutesDeps)
       },
     },
     controller.listByHandle,
+  );
+  app.get<{
+    Params: { handle: string; other: string };
+    Querystring: { cursor?: string; limit?: number; q?: string; from?: number; to?: number };
+  }>(
+    '/api/users/:handle/interactions-with/:other',
+    {
+      preHandler: deps.optionalAuth,
+      schema: {
+        tags: ['posts'],
+        summary: '两账号之间的历史互动帖（双向回复与引用，可按关键字/时间范围过滤）',
+        operationId: 'listUserInteractions',
+        security: OPTIONAL_JWT,
+        querystring: interactionsQuerySchema,
+        response: { 200: pageOf('PostView') },
+      },
+    },
+    controller.listInteractionsWith,
   );
   app.get<{ Params: { handle: string }; Querystring: { cursor?: string; limit?: number } }>(
     '/api/users/:handle/likes',

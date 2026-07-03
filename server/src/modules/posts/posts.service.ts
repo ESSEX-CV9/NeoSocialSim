@@ -143,6 +143,33 @@ export class PostsService {
     return page;
   }
 
+  /** 两账号之间的历史互动（双向回复与引用），可按关键字/时间范围收窄；回复嵌被回复帖 */
+  listInteractionsWith(
+    handle: string,
+    other: string,
+    viewerId: number | null,
+    cursor?: string,
+    limit?: number,
+    filter?: { q?: string | undefined; from?: number | undefined; to?: number | undefined },
+  ): Page<PostView> {
+    const a = this.usersService.getProfileByHandle(handle);
+    const b = this.usersService.getProfileByHandle(other);
+    const { db } = this.worldManager.current();
+    const pageSize = clampLimit(limit);
+    const rows = postsRepo.listInteractionsBetween(
+      db,
+      a.id,
+      b.id,
+      viewerId,
+      decodeTsIdCursor(cursor),
+      pageSize + 1,
+      filter,
+    );
+    const page = this.toPage(rows, pageSize, viewerId);
+    this.attachParents(page.items, viewerId);
+    return page;
+  }
+
   /** 回复 Tab：给每条回复嵌入一层被回复帖（观察者不可见时只留作者 handle 供降级显示） */
   private attachParents(items: PostView[], viewerId: number | null): void {
     const parentIds = [

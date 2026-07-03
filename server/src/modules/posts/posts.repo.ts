@@ -38,6 +38,11 @@ export const NOT_BLOCKED_AUTHOR =
 export const NOT_HIDDEN =
   'AND p.id NOT IN (SELECT post_id FROM hidden_posts WHERE user_id = @viewerId)';
 
+/** LIKE 通配符转义：让用户输入的 % _ 按字面匹配 */
+export function escapeLike(q: string): string {
+  return q.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
 export interface CountDeltas {
   like?: number;
   repost?: number;
@@ -145,6 +150,53 @@ export const postsRepo = {
         ...(before ? { ts: before.ts, cid: before.id } : {}),
         ...(range?.from != null ? { from: range.from } : {}),
         ...(range?.to != null ? { to: range.to } : {}),
+      }) as PostRow[];
+  },
+
+  /**
+   * 两账号之间的历史互动帖：双向的回复与引用——a 发的帖其父帖（被回复/被引用）作者是 b，或反向。
+   * 可选按关键字与时间范围收窄（CA 长尾检索"查旧恩怨"用），按发布时间倒序、游标分页。
+   */
+  listInteractionsBetween(
+    db: WorldDb,
+    userA: number,
+    userB: number,
+    viewerId: number | null,
+    before: { ts: number; id: number } | null,
+    limit: number,
+    filter?: { q?: string | undefined; from?: number | undefined; to?: number | undefined },
+  ): PostRow[] {
+    const cursorClause = before
+      ? 'AND (p.created_at < @ts OR (p.created_at = @ts AND p.id < @cid))'
+      : '';
+    const viewerClause = viewerId !== null ? `${NOT_BLOCKED_AUTHOR} ${NOT_HIDDEN}` : '';
+    const filterClause =
+      (filter?.q ? "AND p.content LIKE @pattern ESCAPE '\\' " : '') +
+      (filter?.from != null ? 'AND p.created_at >= @from ' : '') +
+      (filter?.to != null ? 'AND p.created_at <= @to' : '');
+    const towards = (author: string, parentAuthor: string) =>
+      `(p.author_id = ${author} AND EXISTS (
+         SELECT 1 FROM posts pp
+         WHERE pp.id IN (p.reply_to_id, p.quote_of_id) AND pp.author_id = ${parentAuthor}
+       ))`;
+    return db
+      .prepare(
+        `${SELECT_POST}
+         WHERE p.deleted = 0
+           AND (${towards('@a', '@b')} OR ${towards('@b', '@a')})
+           ${viewerClause} ${cursorClause} ${filterClause}
+         ORDER BY p.created_at DESC, p.id DESC
+         LIMIT @limit`,
+      )
+      .all({
+        a: userA,
+        b: userB,
+        limit,
+        ...(viewerId !== null ? { viewerId } : {}),
+        ...(before ? { ts: before.ts, cid: before.id } : {}),
+        ...(filter?.q ? { pattern: `%${escapeLike(filter.q)}%` } : {}),
+        ...(filter?.from != null ? { from: filter.from } : {}),
+        ...(filter?.to != null ? { to: filter.to } : {}),
       }) as PostRow[];
   },
 

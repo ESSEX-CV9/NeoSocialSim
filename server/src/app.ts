@@ -103,7 +103,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const followsService = new FollowsService(worldManager, usersService, notificationsService);
   const blocksService = new BlocksService(worldManager, usersService, followsService);
   const timelineService = new TimelineService(worldManager, postsService, usersService);
-  const searchService = new SearchService(worldManager, postsService);
+  const searchService = new SearchService(worldManager, postsService, usersService);
   const messagesService = new MessagesService(worldManager, mediaService, linkCardsService, sseHub);
 
   app.get(

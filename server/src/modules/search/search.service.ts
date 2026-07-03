@@ -4,6 +4,7 @@ import { decodeCursor, encodeCursor } from '../../core/pagination.js';
 import type { WorldManager } from '../../core/world/world-manager.js';
 import { mediaFileUrl } from '../media/media.service.js';
 import { clampLimit, type PostsService } from '../posts/posts.service.js';
+import type { UsersService } from '../users/users.service.js';
 import { searchRepo } from './search.repo.js';
 
 /** 与前端 PostContent 的 #话题 解析口径一致 */
@@ -13,10 +14,18 @@ const TREND_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const DEFAULT_TREND_LIMIT = 10;
 const MAX_TREND_LIMIT = 20;
 
+/** 帖子搜索的可选过滤（author 为 handle，from/to 为模拟时间 ms） */
+export interface PostSearchOptions {
+  author?: string | undefined;
+  from?: number | undefined;
+  to?: number | undefined;
+}
+
 export class SearchService {
   constructor(
     private readonly worldManager: WorldManager,
     private readonly postsService: PostsService,
+    private readonly usersService: UsersService,
   ) {}
 
   /** 近期 #话题 排行：按提及帖子数降序（同帖同话题只计一次） */
@@ -39,11 +48,28 @@ export class SearchService {
       .slice(0, top);
   }
 
-  posts(query: string, viewerId: number | null, cursor?: string, limit?: number): Page<PostView> {
+  posts(
+    query: string,
+    viewerId: number | null,
+    cursor?: string,
+    limit?: number,
+    options?: PostSearchOptions,
+  ): Page<PostView> {
     const q = normalizeQuery(query);
     const { db } = this.worldManager.current();
     const pageSize = clampLimit(limit);
-    const rows = searchRepo.searchPosts(db, q, viewerId, parseIdCursor(cursor), pageSize + 1);
+    // author 按 handle 解析；查无此人按搜索语义返回空页（不抛 404）
+    let authorId: number | undefined;
+    if (options?.author !== undefined) {
+      const id = this.usersService.findIdByHandle(options.author.trim().replace(/^@+/, ''));
+      if (id === null) return { items: [], nextCursor: null };
+      authorId = id;
+    }
+    const rows = searchRepo.searchPosts(db, q, viewerId, parseIdCursor(cursor), pageSize + 1, {
+      authorId,
+      from: options?.from,
+      to: options?.to,
+    });
     const hasMore = rows.length > pageSize;
     const pageRows = hasMore ? rows.slice(0, pageSize) : rows;
     const last = pageRows[pageRows.length - 1];

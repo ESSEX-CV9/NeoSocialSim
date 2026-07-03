@@ -1,5 +1,5 @@
 import type { WorldDb } from '../../core/db/database.js';
-import { NOT_BLOCKED_AUTHOR, NOT_HIDDEN, type PostRow } from '../posts/posts.repo.js';
+import { escapeLike, NOT_BLOCKED_AUTHOR, NOT_HIDDEN, type PostRow } from '../posts/posts.repo.js';
 
 export interface SearchUserRow {
   id: number;
@@ -10,22 +10,29 @@ export interface SearchUserRow {
   verified: string;
 }
 
-/** LIKE 通配符转义：让用户输入的 % _ 按字面匹配 */
-function escapeLike(q: string): string {
-  return q.replace(/[\\%_]/g, (c) => `\\${c}`);
+/** searchPosts 的可选过滤：按作者与发帖时间范围（模拟时间 ms）收窄 */
+export interface PostSearchFilter {
+  authorId?: number | undefined;
+  from?: number | undefined;
+  to?: number | undefined;
 }
 
 export const searchRepo = {
-  /** 帖子按内容子串匹配，新帖在前；M4 之后可平滑替换为 FTS5 */
+  /** 帖子按内容子串匹配，新帖在前，可按作者/时间范围过滤；M4 之后可平滑替换为 FTS5 */
   searchPosts(
     db: WorldDb,
     query: string,
     viewerId: number | null,
     beforeId: number | null,
     limit: number,
+    filter?: PostSearchFilter,
   ): PostRow[] {
     const cursorClause = beforeId !== null ? 'AND p.id < @beforeId' : '';
     const viewerClause = viewerId !== null ? `${NOT_BLOCKED_AUTHOR} ${NOT_HIDDEN}` : '';
+    const filterClause =
+      (filter?.authorId != null ? 'AND p.author_id = @authorId ' : '') +
+      (filter?.from != null ? 'AND p.created_at >= @from ' : '') +
+      (filter?.to != null ? 'AND p.created_at <= @to' : '');
     return db
       .prepare(
         `SELECT p.*,
@@ -37,7 +44,7 @@ export const searchRepo = {
          FROM posts p
          JOIN users u ON u.id = p.author_id
          WHERE p.deleted = 0
-           AND p.content LIKE @pattern ESCAPE '\\' ${viewerClause} ${cursorClause}
+           AND p.content LIKE @pattern ESCAPE '\\' ${viewerClause} ${cursorClause} ${filterClause}
          ORDER BY p.id DESC
          LIMIT @limit`,
       )
@@ -46,6 +53,9 @@ export const searchRepo = {
         limit,
         ...(viewerId !== null ? { viewerId } : {}),
         ...(beforeId !== null ? { beforeId } : {}),
+        ...(filter?.authorId != null ? { authorId: filter.authorId } : {}),
+        ...(filter?.from != null ? { from: filter.from } : {}),
+        ...(filter?.to != null ? { to: filter.to } : {}),
       }) as PostRow[];
   },
 

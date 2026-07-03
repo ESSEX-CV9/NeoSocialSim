@@ -220,6 +220,33 @@ try {
   Assert "admin API rejects no auth" ((Get-StatusCode { Invoke-RestMethod "$api/admin/posts" -Method Post -ContentType $json -Body '{"authorId":1,"content":"x"}' }) -eq 401)
   Assert "admin API rejects bad key" ((Get-StatusCode { Invoke-RestMethod "$api/admin/posts" -Method Post -ContentType $json -Headers @{ Authorization = 'Bearer wrong-key' } -Body '{"authorId":1,"content":"x"}' }) -eq 401)
 
+  # === L3 Retrieval: search filters + interactions endpoint ===
+  Write-Output "`n--- L3 Retrieval ---"
+  $t1 = 1200000000000; $t2 = 1200003600000; $t3 = 1200007200000; $t4 = 1200010800000
+  $pA = Post-Admin "$api/admin/posts" @{ authorId = $aliceId; content = 'naginata prop build log day1'; createdAt = $t1 }
+  $pB = Post-Admin "$api/admin/posts" @{ authorId = $bobId;   content = 'what material is the blade';   createdAt = $t2; replyToId = $pA.id }
+  $pC = Post-Admin "$api/admin/posts" @{ authorId = $aliceId; content = 'pvc pipe wrapped in eva foam'; createdAt = $t3; replyToId = $pB.id }
+  $pD = Post-Admin "$api/admin/posts" @{ authorId = $aliceId; content = 'naginata finished at last';    createdAt = $t4 }
+
+  $sAuthor = (Invoke-RestMethod "$api/search/posts?q=naginata&author=valice").items
+  Assert "search author filter hits valice posts" ((@($sAuthor | Where-Object { $_.id -eq $pA.id }).Count -eq 1) -and (@($sAuthor | Where-Object { $_.id -eq $pD.id }).Count -eq 1))
+  Assert "search author filter excludes others" (@((Invoke-RestMethod "$api/search/posts?q=naginata&author=vbob").items).Count -eq 0)
+  Assert "search unknown author returns empty page" (@((Invoke-RestMethod "$api/search/posts?q=naginata&author=no_such_user").items).Count -eq 0)
+  $sFrom = (Invoke-RestMethod "$api/search/posts?q=naginata&from=$t4").items
+  Assert "search from filter keeps only later post" ((@($sFrom).Count -eq 1) -and ($sFrom[0].id -eq $pD.id))
+  $sTo = (Invoke-RestMethod "$api/search/posts?q=naginata&to=$t1").items
+  Assert "search to filter keeps only earlier post" ((@($sTo).Count -eq 1) -and ($sTo[0].id -eq $pA.id))
+
+  $ix = (Invoke-RestMethod "$api/users/valice/interactions-with/vbob").items
+  Assert "interactions returns both directions" ((@($ix | Where-Object { $_.id -eq $pB.id }).Count -eq 1) -and (@($ix | Where-Object { $_.id -eq $pC.id }).Count -eq 1))
+  Assert "interactions excludes top-level posts" (@($ix | Where-Object { $_.id -eq $pA.id -or $_.id -eq $pD.id }).Count -eq 0)
+  Assert "interactions params reversible" (@((Invoke-RestMethod "$api/users/vbob/interactions-with/valice").items).Count -eq @($ix).Count)
+  $ixQ = (Invoke-RestMethod "$api/users/valice/interactions-with/vbob?q=material").items
+  Assert "interactions keyword filter" ((@($ixQ).Count -eq 1) -and ($ixQ[0].id -eq $pB.id))
+  $ixFrom = (Invoke-RestMethod "$api/users/valice/interactions-with/vbob?from=$t3").items
+  Assert "interactions time filter" ((@($ixFrom).Count -eq 1) -and ($ixFrom[0].id -eq $pC.id))
+  Assert "interactions unknown handle 404" ((Get-StatusCode { Invoke-RestMethod "$api/users/valice/interactions-with/no_such_user" }) -eq 404)
+
   # === Simulator Status ===
   Write-Output "`n--- Simulator Status ---"
   $simStatus = Invoke-RestMethod "$api/simulator/status"
