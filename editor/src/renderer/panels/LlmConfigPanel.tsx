@@ -631,7 +631,7 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
                           )
                         )}
                       </div>
-                      {s.key === 'captionEnabled' && effective && (
+                      {s.key === 'captionEnabled' && (
                         scope === 'global'
                           ? visionSelect(cfg.roles?.vision ?? '', (v) => setRole('vision', v), '默认（Low 档）')
                           : visionSelect(policy?.roles?.vision ?? '', (v) => setPolicyRole('vision', v), `跟随全局（当前：${globalRoleLabel('vision')}）`)
