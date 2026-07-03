@@ -1,14 +1,6 @@
-import type { ReactNode } from 'react';
 import type { MediaView } from '@socialsim/shared';
 
-/** NPC 设计器各页签共享的样式、取数助手、媒体 URL 拼装。 */
-
-export const input =
-  'bg-(--chip) border border-(--border) rounded px-2 py-1 text-xs text-(--text) outline-none focus:border-(--blue)';
-export const btn =
-  'px-2 py-1 text-xs rounded-lg bg-(--chip) border border-(--border) text-(--text) hover:bg-[#2a2e33] cursor-pointer disabled:opacity-50';
-export const btnPrimary =
-  'px-2 py-1 text-xs rounded-lg bg-(--blue) border border-(--blue) text-white cursor-pointer disabled:opacity-50';
+/** NPC 设计器各页签共享的取数助手与媒体 URL 拼装（视觉层的共享控件在 renderer/ui.tsx）。 */
 
 export const base = (): string => window.editor.backendUrl;
 
@@ -38,11 +30,3 @@ export function mediaPreviewUrl(externalUrl: string): string {
   return `${base()}/api/media-preview?url=${encodeURIComponent(externalUrl)}`;
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div>
-      <label className="block text-(--dim) text-[11px] mb-1">{label}</label>
-      {children}
-    </div>
-  );
-}

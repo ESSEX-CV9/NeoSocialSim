@@ -1,6 +1,6 @@
 /**
- * Provider 工厂：按渠道方言造一个 LLMProvider 实例（设计 docs/llm-layer/m5-llm-provider-config.md §1.1）。
- * 方言而非厂牌：openai = chat-completions 兼容协议（DeepSeek 与各类网关/反代都走它，baseUrl 决定连谁）。
+ * Provider 工厂：按渠道协议造一个 LLMProvider 实例（设计 docs/llm-layer/m5-llm-provider-config.md §1.1）。
+ * 协议而非厂牌：openai = chat-completions 兼容协议（DeepSeek 与各类网关/反代都走它，baseUrl 决定连谁）。
  * headers 为供应商级自定义请求头（走网关的鉴权/路由头），随每次请求附带。
  */
 import type { LlmDialect } from '@socialsim/shared';

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, base, btn, btnPrimary, input, mediaFileUrl, mediaPreviewUrl, type MediaItem } from './ui.js';
+import { api, base, mediaFileUrl, mediaPreviewUrl, type MediaItem } from './ui.js';
+import { btn, btnPrimary, input } from '../../ui.js';
 
 /**
  * NPC 媒体库：浏览该账号名下的图（owner=该号），两种加图方式——本地上传 / 关键字搜图存入；

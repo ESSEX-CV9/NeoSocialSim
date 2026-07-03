@@ -22,7 +22,7 @@ interface AgentLogRow {
 const KIND_META: Record<string, { label: string; color: string }> = {
   life: { label: '生活线推演', color: 'var(--amber)' },
   rp_round: { label: 'RP 回合', color: 'var(--blue)' },
-  status_writeback: { label: 'Status 回写', color: '#7e6bd6' },
+  status_writeback: { label: '状态回写', color: '#7e6bd6' },
 };
 const KIND_FILTERS = ['all', 'life', 'rp_round', 'status_writeback'] as const;
 
@@ -35,7 +35,7 @@ const TEXT_FIELDS: Array<[string, string]> = [
   ['trigger', '触发'],
   ['task', '任务'],
   ['eventDesc', '事件'],
-  ['material', 'CA 备料'],
+  ['material', '备料材料'],
   ['userMessage', '用户消息'],
   ['system', '系统提示词'],
   ['summary', '产出总结'],
@@ -107,7 +107,7 @@ export function AgentRunsPanel(_props: IDockviewPanelProps) {
         {error && <p className="px-3 py-2 text-(--pink)">编辑器后端不可达：{error}</p>}
         <div className="flex-1 overflow-y-auto">
           {rows.length === 0 && !error && (
-            <p className="px-3 py-3 text-(--dim)">还没有记录——生活线推演 / RP 回合 / Status 回写发生后会出现在这里。</p>
+            <p className="px-3 py-3 text-(--dim)">还没有记录——生活线推演 / RP 回合 / 状态回写发生后会出现在这里。</p>
           )}
           {rows.map((r) => {
             const meta = KIND_META[r.kind];
@@ -164,7 +164,7 @@ function RunDetail({ row }: { row: AgentLogRow }) {
         <span className="text-(--dim)">模拟时间 {formatSimTime(row.simTime)} · 现实 {new Date(row.at).toLocaleString()}</span>
       </div>
       {row.summary && <p className="text-(--text)">{row.summary}</p>}
-      {!detail && <p className="text-(--dim)">此记录无可回放的 detail。</p>}
+      {!detail && <p className="text-(--dim)">此记录没有可回放的详细过程。</p>}
       {detail &&
         TEXT_FIELDS.map(([field, label]) => {
           const v = detail[field];

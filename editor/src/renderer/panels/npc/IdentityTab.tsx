@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { UserProfile, VerifiedType } from '@socialsim/shared';
-import { api, btn, btnPrimary, Field, input, mediaFileUrl, type MediaItem } from './ui.js';
+import { api, mediaFileUrl, type MediaItem } from './ui.js';
+import { btn, btnPrimary, Field, input } from '../../ui.js';
 import { MediaPickerModal } from './MediaTab.js';
 
 /**
@@ -115,10 +116,10 @@ export function IdentityTab({ userId, handle, worldId }: { userId: number; handl
         </div>
       </div>
 
-      <Field label="昵称（displayName）">
+      <Field label="昵称">
         <input className={`${input} w-full`} value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={50} />
       </Field>
-      <Field label="简介（bio）">
+      <Field label="简介">
         <textarea className={`${input} w-full h-20 resize-y`} value={bio} onChange={(e) => setBio(e.target.value)} maxLength={500} />
       </Field>
       <Field label="认证标">

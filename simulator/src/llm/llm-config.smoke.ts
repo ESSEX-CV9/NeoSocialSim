@@ -8,7 +8,7 @@ import { OpenAICompatProvider } from './provider-openai.js';
 /**
  * L4b 配置系统冒烟（纯本地无网络）：v1→v2 规范化 / 参数合并与注入 / vision 环节两道闸 /
  * 思考映射 / strict schema 变换 / 重试判定与重试环 / gemini 工具 schema 嵌套（修数组错映射）/
- * openai 方言消息与图像转换。跑：npm run smoke:llm-config -w @socialsim/simulator
+ * openai 协议消息与图像转换。跑：npm run smoke:llm-config -w @socialsim/simulator
  */
 
 let passed = 0, failed = 0;
@@ -30,8 +30,8 @@ async function run(): Promise<void> {
     roles: { status: 'low' },
   };
   const n = normalizeLlmConfig(v1);
-  ok(n.providers[0]!.dialect === 'openai' && n.providers[1]!.dialect === 'google', 'v1 source → 方言（deepseek→openai / google 原样）');
-  ok(n.providers[0]!.baseUrl === 'https://api.deepseek.com', 'v1 deepseek 空 baseUrl 落死官方地址（openai 方言空缺省已改指 OpenAI）');
+  ok(n.providers[0]!.dialect === 'openai' && n.providers[1]!.dialect === 'google', 'v1 source → 协议（deepseek→openai / google 原样）');
+  ok(n.providers[0]!.baseUrl === 'https://api.deepseek.com', 'v1 deepseek 空 baseUrl 落死官方地址（openai 协议空缺省已改指 OpenAI）');
   ok(n.providers[2]!.baseUrl === 'https://gw.example/v1', '已填 baseUrl 原样保留');
   ok(n.providers[0]!.models.length === 2 && n.providers[0]!.models[0]!.id === 'deepseek-chat', '裸字符串模型升格为对象');
   ok(n.roles?.status === 'low', 'roles 原样保留');
@@ -152,7 +152,7 @@ async function run(): Promise<void> {
   ok(gp.properties.mode!.enum?.length === 2 && gp.properties.nested!.properties?.deep?.type === 'BOOLEAN', 'gemini schema：enum 与嵌套对象保留');
   ok(gp.required.length === 1, 'gemini schema：required 保留');
 
-  // ---- openai 方言消息转换（图像与工具结果附图）----
+  // ---- openai 协议消息转换（图像与工具结果附图）----
   const oa = new OpenAICompatProvider('k', 'https://x/v1');
   const toMsgs = (m: Parameters<LLMProvider['chat']>[0]['messages'][number]) =>
     (oa as unknown as { toOpenAIMessages: (m: unknown) => Array<Record<string, unknown>> }).toOpenAIMessages(m);

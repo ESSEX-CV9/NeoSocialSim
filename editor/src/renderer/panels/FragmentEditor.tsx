@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Fragment } from '@socialsim/shared';
+import { btn as btnCls, input as inputCls } from '../ui.js';
 
 /**
  * 可复用片段编辑器：编辑一组候选片段（用词/句子），每条 = 文本 + 可选高级标签。
@@ -10,8 +11,6 @@ import type { Fragment } from '@socialsim/shared';
  * 作者可预先标注、数据不丢，待状态机层接上即生效。
  */
 
-const inputCls = 'bg-(--chip) border border-(--border) rounded px-2 py-1 text-xs text-(--text) outline-none focus:border-(--blue)';
-const btnCls = 'px-2 py-1 text-xs rounded-lg bg-(--chip) border border-(--border) text-(--text) hover:bg-[#2a2e33] cursor-pointer';
 
 /** 编辑态片段：派系/话题/alignment 用原始字符串存，避免受控输入的「边打边拆」抖动。 */
 interface EditFrag {
@@ -149,7 +148,7 @@ export function FragmentListEditor({ initial, resetKey, onChange, knownKeys }: {
               <div className="px-2 pb-2 space-y-2 border-t border-[#15171b] pt-2">
                 {/* 生效：腔调偏好（alignment 加权） */}
                 <div>
-                  <div className="text-[11px] text-(--green) mb-1"><i className="ri-checkbox-circle-line" /> 腔调偏好 preferredAlignment（已生效：按说话人 alignment 加权选此片段）</div>
+                  <div className="text-[11px] text-(--green) mb-1"><i className="ri-checkbox-circle-line" /> 腔调偏好（已生效：按说话人性格双轴加权选此片段）</div>
                   <div className="flex items-center gap-2 flex-wrap text-[11px] text-(--dim)">
                     <label className="flex items-center gap-1">守序<input className={`${inputCls} w-16`} type="number" value={ef.law} placeholder="-100~100" onChange={(e) => patch(i, { law: e.target.value })} /></label>
                     <label className="flex items-center gap-1">善恶<input className={`${inputCls} w-16`} type="number" value={ef.mor} placeholder="-100~100" onChange={(e) => patch(i, { mor: e.target.value })} /></label>
@@ -158,7 +157,7 @@ export function FragmentListEditor({ initial, resetKey, onChange, knownKeys }: {
                 </div>
                 {/* 待状态机层消费 */}
                 <div>
-                  <div className="text-[11px] text-(--amber) mb-1"><i className="ri-time-line" /> 以下标签待状态机层消费（现在可预先标注、暂不影响组装）</div>
+                  <div className="text-[11px] text-(--amber) mb-1"><i className="ri-time-line" /> 以下标签暂不生效（可预先标注，对应机制上线后自动生效）</div>
                   <div className="grid grid-cols-2 gap-1.5 text-[11px] text-(--dim)">
                     <label className="flex items-center gap-1">说话人派系<input className={`${inputCls} flex-1`} value={ef.speaker} placeholder="逗号分隔" onChange={(e) => patch(i, { speaker: e.target.value })} /></label>
                     <label className="flex items-center gap-1">对象派系<input className={`${inputCls} flex-1`} value={ef.target} placeholder="逗号分隔" onChange={(e) => patch(i, { target: e.target.value })} /></label>

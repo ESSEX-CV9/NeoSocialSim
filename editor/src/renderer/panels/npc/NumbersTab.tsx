@@ -11,7 +11,8 @@ import {
 } from '@socialsim/shared';
 import { reloadNpcProfiles } from '../../state/npc-bus.js';
 import { usePoolsView, reloadPools } from '../../state/pools-bus.js';
-import { api, btn, btnPrimary, Field, input } from './ui.js';
+import { api } from './ui.js';
+import { btn, btnPrimary, Checkbox, Field, input } from '../../ui.js';
 
 /**
  * 数值页：引擎用的旋钮。善恶/秩序双轴只呈现两个维度本身 + 实时显示「这数会被翻成哪句人话」，
@@ -167,8 +168,8 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
         </Field>
         <Field label="降级策略">
           <select className={`${input} w-44`} value={form.degradePolicy} onChange={(e) => patch({ degradePolicy: e.target.value as DegradePolicy })}>
-            <option value="degrade">degrade（退档继续产出）</option>
-            <option value="silent">silent（跳过本次、宁可不出现）</option>
+            <option value="degrade">降档继续（资源不足时退到更低档照常产出）</option>
+            <option value="silent">宁缺勿滥（资源不足时跳过本次动作）</option>
           </select>
         </Field>
         <Field label="发帖档位">
@@ -182,7 +183,7 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
         </Field>
       </div>
 
-      <Field label="性格定位（拖滑杆；右侧是这数会被翻成、喂给 LLM 的人话）">
+      <Field label="性格定位（右侧实时显示该数值对应的行为描述）">
         <div className="space-y-2 max-w-xl">
           <AxisSlider label="秩序（混乱 ↔ 守序）" value={form.lawfulness} hint={lawText} onChange={(lawfulness) => patch({ lawfulness })} />
           <AxisSlider label="善恶（邪恶 ↔ 善良）" value={form.morality} hint={moralText} onChange={(morality) => patch({ morality })} />
@@ -237,10 +238,9 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
             <option value="balanced">全天（晚高峰）</option>
             <option value="night">夜猫子</option>
           </select>
-          <label className="flex items-center gap-1.5 text-xs cursor-pointer">
-            <input type="checkbox" checked={form.customHours} onChange={(e) => patch({ customHours: e.target.checked })} />
-            自定义活跃小时（覆盖作息型）
-          </label>
+          <Checkbox checked={form.customHours} onChange={(customHours) => patch({ customHours })}>
+            <span className="text-xs">自定义活跃小时（覆盖作息型）</span>
+          </Checkbox>
         </div>
         {form.customHours && (
           <div className="mt-2">

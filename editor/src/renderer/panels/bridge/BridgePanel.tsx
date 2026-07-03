@@ -10,7 +10,8 @@ import {
   type PersonaPromptConfig,
 } from '@socialsim/shared';
 import { useNpcProfiles } from '../../state/npc-bus.js';
-import { api, base, btn, btnPrimary, input } from '../npc/ui.js';
+import { api, base } from '../npc/ui.js';
+import { btn, btnPrimary, input } from '../../ui.js';
 import { BandEditor } from './BandEditor.js';
 import { DefCard } from './DefCard.js';
 import { buildKnownRefs, traitRange, type RefEntry } from './expr-utils.js';
@@ -306,7 +307,7 @@ export function BridgePanel(_props: IDockviewPanelProps) {
             </select>
           )}
           <span className="text-[11px] text-(--dim)">
-            {scope === 'global' ? '改这里影响所有角色（世界的"一般人到了这一档大致会怎样"）' : '只有已覆盖的维度是这个角色专属，其余跟全局'}
+            {scope === 'global' ? '改这里影响所有角色——写的是这个世界的一般人到了各档会怎样' : '只有已覆盖的维度是这个角色专属，其余跟全局'}
           </span>
           <button className={`${btnPrimary} ml-auto`} disabled={busy || ctx === 'follow'} onClick={() => void save()}>
             {ctx === 'global' ? '保存全局' : ctx === 'target' ? '保存关系档' : '保存角色覆盖'}
@@ -647,7 +648,7 @@ function NewParamModal({ onCreated, onClose }: { onCreated: (key: string) => voi
           <input className={`${input} flex-1 font-mono`} placeholder="随名字自动带出，可改成英文" value={key}
             onChange={(e) => { setKey(e.target.value); setKeyTouched(true); }} />
         </div>
-        <div className="text-[11px] text-(--dim) ml-22">ID 落盘进文件和公式、创建后不可改；名字随时可改，公式和面板自动跟着显示新名字。</div>
+        <div className="text-[11px] text-(--dim) ml-22">ID 会写进文件和公式、创建后不可改；名字随时可改，公式和面板自动跟着显示新名字。</div>
         <div className={row}>
           <span className={lab}>取值范围</span>
           <input className={`${input} w-20`} type="number" value={min} onChange={(e) => setMin(Number(e.target.value))} /> ~
@@ -656,10 +657,10 @@ function NewParamModal({ onCreated, onClose }: { onCreated: (key: string) => voi
         <div className={row}>
           <span className={lab}>类型</span>
           <label className="text-xs flex items-center gap-1">
-            <input type="radio" checked={kind === 'cumulative'} onChange={() => setKind('cumulative')} /> 累积型
+            <input type="radio" className="accent-(--blue)" checked={kind === 'cumulative'} onChange={() => setKind('cumulative')} /> 累积型
           </label>
           <label className="text-xs flex items-center gap-1">
-            <input type="radio" checked={kind === 'derived'} onChange={() => setKind('derived')} /> 派生型
+            <input type="radio" className="accent-(--blue)" checked={kind === 'derived'} onChange={() => setKind('derived')} /> 派生型
           </label>
         </div>
         <div className="text-[11px] text-(--dim) ml-22">创建后在「运作设置」里配起始值、公式、大模型刻度，再切分档写提示词材料。</div>

@@ -925,7 +925,7 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
 
   app.post<{ Body: unknown }>(
     '/api/llm-config/test',
-    { schema: { tags: ['llm'], summary: '测试连接：按方言真发一个最小请求（代理 admin）', operationId: 'testLlmConnection' } },
+    { schema: { tags: ['llm'], summary: '测试连接：按协议真发一个最小请求（代理 admin）', operationId: 'testLlmConnection' } },
     (req, reply) => adminFetch('/api/admin/llm-config/test', { method: 'POST', body: req.body ?? {} }, reply),
   );
 

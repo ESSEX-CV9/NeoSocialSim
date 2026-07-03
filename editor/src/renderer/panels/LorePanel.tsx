@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview';
 import ReactMarkdown from 'react-markdown';
 import { useActiveWorld } from '../hooks/useActiveWorld.js';
+import { btn, btnPrimary, input } from '../ui.js';
 
 /**
  * 设定文档面板（Obsidian 范式雏形）：浏览/编辑活动世界 lore/*.md（经编辑器后端代理社交站 admin）。
@@ -11,9 +12,6 @@ import { useActiveWorld } from '../hooks/useActiveWorld.js';
  * 若 Part B 后续要独立反向链接面板再升格为 state/lore-bus.ts（同 pools-bus 范式）。
  */
 
-const input = 'bg-(--chip) border border-(--border) rounded px-2 py-1 text-xs text-(--text) outline-none focus:border-(--blue)';
-const btn = 'px-2 py-1 text-xs rounded-lg bg-(--chip) border border-(--border) text-(--text) hover:bg-[#2a2e33] cursor-pointer';
-const btnPrimary = 'px-2 py-1 text-xs rounded-lg bg-(--blue) border border-(--blue) text-white cursor-pointer';
 /** react-markdown 输出无样式，给基本排版（Tailwind 任意子选择器变体）。 */
 const mdClass =
   'text-sm text-(--text) leading-relaxed break-words ' +

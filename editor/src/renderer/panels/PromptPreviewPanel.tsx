@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview';
-import type { PersonaDim, PersonaDimBand } from '@socialsim/shared';
+import { DRIVING_MODES, type PersonaDim, type PersonaDimBand } from '@socialsim/shared';
 import { useNpcProfiles, reloadNpcProfiles } from '../state/npc-bus.js';
 import { usePromptPreview, runPromptPreview, runPromptForReal, useStatusPreview, runStatusPreview } from '../state/prompt-preview-bus.js';
 
@@ -88,7 +88,11 @@ export function PromptPreviewPanel(_props: IDockviewPanelProps) {
         >
           {!profiles && <option>加载中…</option>}
           {profiles?.length === 0 && <option value="">（无被驱动账号）</option>}
-          {profiles?.map((p) => <option key={p.handle} value={p.handle}>@{p.handle}（{p.drivingMode}）</option>)}
+          {profiles?.map((p) => (
+            <option key={p.handle} value={p.handle}>
+              @{p.handle}（{DRIVING_MODES.find((m) => m.key === p.drivingMode)?.label ?? p.drivingMode}）
+            </option>
+          ))}
         </select>
         <button
           className="px-2 py-1 text-xs rounded-lg bg-(--blue) text-white hover:opacity-90 cursor-pointer disabled:opacity-50"
@@ -186,7 +190,7 @@ function StatusReverseView({ handle, overrides }: { handle: string; overrides: R
   return (
     <div className="border-t border-(--border) pt-3 mt-1">
       <h4 className="text-xs font-semibold text-(--dim) flex items-center gap-1.5 mb-2">
-        <i className="ri-arrow-go-back-line" /> 反向预览：一件事会怎么改参数
+        <i className="ri-arrow-go-back-line" /> 反向预览：一件事会怎么改这个角色的参数
       </h4>
       <div className="flex gap-2 items-end">
         <textarea
@@ -234,7 +238,7 @@ function StatusReverseView({ handle, overrides }: { handle: string; overrides: R
       )}
 
       {ss.applied && ss.applied.length === 0 && !ss.error && (
-        <p className="text-xs text-(--dim) mt-2">Status agent 判断无需调整参数。</p>
+        <p className="text-xs text-(--dim) mt-2">状态回写判断这件事无需调整参数。</p>
       )}
     </div>
   );

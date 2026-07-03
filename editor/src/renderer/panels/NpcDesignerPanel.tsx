@@ -3,7 +3,8 @@ import type { IDockviewPanelProps } from 'dockview';
 import { DRIVING_MODES, type DrivingMode, type NpcProfile } from '@socialsim/shared';
 import { useNpcProfiles, reloadNpcProfiles } from '../state/npc-bus.js';
 import { useActiveWorld } from '../hooks/useActiveWorld.js';
-import { api, btn, btnPrimary, Field, input } from './npc/ui.js';
+import { api } from './npc/ui.js';
+import { btn, btnPrimary, Field, input } from '../ui.js';
 import { IdentityTab } from './npc/IdentityTab.js';
 import { NumbersTab } from './npc/NumbersTab.js';
 import { RpTab } from './npc/RpTab.js';
@@ -100,11 +101,11 @@ function NewAccount({ onCreated }: { onCreated: (userId: number) => void }) {
 
   return (
     <div className="p-3 space-y-3 max-w-md">
-      <p className="text-(--dim) text-xs">建号后即可在四个页签里编身份 / 数值 / 人设 / 媒体。命名要拟真，禁用 sim_/bot/npc/序号后缀等。</p>
-      <Field label="handle（拟真）">
+      <p className="text-(--dim) text-xs">建号后即可在各页签里编身份 / 数值 / 人设 / 生活线 / 媒体。命名要像真实用户——含 bot、npc、sim 等字样或机械的序号后缀会被拒绝。</p>
+      <Field label="handle（@ 用户名）">
         <input className={`${input} w-full`} value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="如 aeri_cos" />
       </Field>
-      <Field label="昵称（displayName）">
+      <Field label="昵称">
         <input className={`${input} w-full`} value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="如 Aeri 艾莉" />
       </Field>
       <div className="flex items-center gap-2">

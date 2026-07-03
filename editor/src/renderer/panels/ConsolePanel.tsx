@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview';
 import type { SimulatorStatus } from '@socialsim/shared';
+import { btn, btnPrimary as btnActive } from '../ui.js';
 
 /** 活动世界时钟锚点：轮询拾取，本地按流速推算当前世界时间。 */
 interface Anchor {
@@ -104,9 +105,6 @@ export function ConsolePanel(_props: IDockviewPanelProps) {
   const a = anchorRef.current;
   const sim = simRef.current;
   const currentSim = simNow();
-  const btn = 'px-2 py-1 text-xs rounded-lg bg-(--chip) border border-(--border) text-(--text) hover:bg-[#2a2e33] cursor-pointer';
-  const btnActive = 'px-2 py-1 text-xs rounded-lg bg-(--blue) border border-(--blue) text-white cursor-pointer';
-
   return (
     <div className="p-3.5">
       {error && <p className="text-(--pink) text-sm mb-3">编辑器后端不可达：{error}</p>}
@@ -164,8 +162,8 @@ export function ConsolePanel(_props: IDockviewPanelProps) {
             </h4>
             <Kv k="绑定世界" v={sim?.boundWorldId ?? '—'} />
             <Kv k="被驱动账号" v={sim?.accountCount ?? 0} />
-            <Kv k="tick" v={`#${sim?.tickNumber ?? 0}`} />
-            <Kv k="上次 flush" v={sim?.lastFlushedWorldId ?? '—'} />
+            <Kv k="tick 数" v={`#${sim?.tickNumber ?? 0}`} />
+            <Kv k="上次收尾的世界" v={sim?.lastFlushedWorldId ?? '—'} />
           </div>
         </div>
       )}

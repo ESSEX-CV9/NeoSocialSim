@@ -4,7 +4,7 @@ import type { LLMProvider, LLMMessage, LLMResponse, ToolDefinition, ContentBlock
 import { anthropicEffort, toStrictSchema } from './provider-util.js';
 
 /**
- * anthropic 方言（设计 docs/llm-layer/m5-llm-provider-config.md §2）。
+ * anthropic 协议（设计 docs/llm-layer/m5-llm-provider-config.md §2）。
  * 能力按调用参数集提供：流式（SDK stream + finalMessage 聚合）、超时/重试（SDK 每请求选项，
  * 缺省 0 不重试）、采样参数、思考强度（adaptive + output_config.effort——budget_tokens 已废弃）、
  * strict 工具（tool.strict + schema 变换，无 beta 头）、图像块（用户消息与 tool_result 原生支持）。

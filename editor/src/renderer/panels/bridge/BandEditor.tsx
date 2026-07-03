@@ -1,5 +1,5 @@
 import type { BandExample, BandExampleGenre, PersonaBand } from '@socialsim/shared';
-import { btn, input } from '../npc/ui.js';
+import { btn, input } from '../../ui.js';
 
 /** 单个档的编辑区：档名 / 行为指导 / 结构化例帖 / 语气·爱聊·底线 / 自由扩展段。受控组件，改动经 onChange 回传。 */
 
@@ -61,7 +61,7 @@ export function BandEditor({
 
       <div>
         <div className="text-[11px] text-(--dim) mb-1 flex items-center">
-          例帖 <span className="opacity-70 ml-1">— 每条标清体裁和场景，模型不用猜语境</span>
+          示例帖 <span className="opacity-70 ml-1">— 每条标清体裁和场景，模型不用猜语境</span>
           <button
             className="ml-auto text-(--blue) text-[11px] cursor-pointer"
             onClick={() => patch({ examples: [...(band.examples ?? []), { genre: '帖子', text: '' }] })}
@@ -108,7 +108,7 @@ export function BandEditor({
             </div>
           ))}
           {!(band.examples ?? []).length && (
-            <div className="text-(--dim) text-[11px]">（这一档还没有例帖——基础示例库 fewshot.yaml 仍会喂给模型，这里只放"此状态下才会说的话"）</div>
+            <div className="text-(--dim) text-[11px]">（这一档还没有示例帖——「人设RP → 示例帖」里的基础库仍会喂给模型，这里只放"此状态下才会说的话"）</div>
           )}
         </div>
       </div>

@@ -10,22 +10,23 @@ import {
   type LlmReasoningEffort,
   type LlmRoleId,
 } from '@socialsim/shared';
+import { btn, btnPrimary, Checkbox, input } from '../ui.js';
 
 /**
  * LLM 接入配置面板（设计 docs/llm-layer/m5-editor-design.md §8）：管理 data/llm-config.json（v2）。
  * 左右两栏照「供应商 → 模型 → 参数」三层：左栏供应商列表，右栏接入信息 + 自定义请求头 +
- * 供应商默认参数 + 模型列表（能看图标记 / 逐模型参数覆盖）；下方档位与调用环节（含视觉描述环节
- * 与媒体两开关）。参数控件一律「启用开关 + 值」——不启用就不发该参数、用服务方默认。
- * 保存经编辑器后端代理 admin（GET key 打码、PUT 保留未改旧 key）；模拟器监听配置文件，保存即热载。
+ * 供应商默认参数 + 模型列表（能看图标记 / 逐模型参数覆盖）；下方档位与调用环节（含图片描述环节
+ * 与看图能力两开关）。参数控件一律「启用开关 + 值」——不启用就不发该参数、用服务方默认。
+ * 保存经编辑器后端代理 admin（GET key 掩码、PUT 保留未改旧 key）；模拟器监听配置文件，保存即生效。
  */
 
 type Provider = LlmProviderEntry;
 type LlmConfig = LlmConfigFile;
 
 const DIALECTS: Array<{ value: LlmDialect; label: string }> = [
-  { value: 'openai', label: 'OpenAI 兼容（DeepSeek/网关）' },
-  { value: 'anthropic', label: 'Anthropic' },
-  { value: 'google', label: 'Google' },
+  { value: 'openai', label: 'OpenAI 兼容协议（DeepSeek、各类中转站）' },
+  { value: 'anthropic', label: 'Anthropic 协议' },
+  { value: 'google', label: 'Google 协议' },
 ];
 
 const EFFORTS: LlmReasoningEffort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
@@ -33,9 +34,7 @@ const EFFORTS: LlmReasoningEffort[] = ['none', 'minimal', 'low', 'medium', 'high
 const base = (): string => window.editor.backendUrl;
 const newId = (): string => (globalThis.crypto?.randomUUID?.() ?? `p${Math.random().toString(36).slice(2, 10)}`);
 
-const inp = 'bg-(--chip) border border-(--border) rounded px-2 py-1 text-xs text-(--text)';
 const lbl = 'text-[11px] text-(--dim)';
-const btn = 'px-2 py-0.5 text-xs rounded bg-(--chip) border border-(--border) cursor-pointer hover:border-(--blue)';
 
 /** 参数集编辑（供应商默认与模型覆盖同一套控件）：每项 = 启用开关 + 值。 */
 function ParamsEditor({ value, onChange }: { value: LlmCallParams | undefined; onChange: (p: LlmCallParams | undefined) => void }) {
@@ -55,21 +54,21 @@ function ParamsEditor({ value, onChange }: { value: LlmCallParams | undefined; o
     const enabled = p[key] !== undefined;
     return (
       <div className="flex items-center gap-2" key={key}>
-        <label className="flex items-center gap-1.5 w-32 shrink-0 cursor-pointer" title={hint}>
-          <input
-            type="checkbox"
-            checked={enabled}
-            onChange={(e) => (e.target.checked ? set({ [key]: defaultVal } as Partial<LlmCallParams>) : set({}, key))}
-          />
+        <Checkbox
+          className="w-32 shrink-0"
+          checked={enabled}
+          title={hint}
+          onChange={(on) => (on ? set({ [key]: defaultVal } as Partial<LlmCallParams>) : set({}, key))}
+        >
           <span className={lbl}>{label}</span>
-        </label>
-        {enabled ? control : <span className="text-[11px] text-(--dim) opacity-60">用服务方默认</span>}
+        </Checkbox>
+        {enabled ? control : <span className="text-[11px] text-(--dim) opacity-60">使用服务方默认值</span>}
       </div>
     );
   };
   const num = (key: keyof LlmCallParams, step: number, min?: number, max?: number) => (
     <input
-      className={`${inp} w-28`}
+      className={`${input} w-28`}
       type="number"
       step={step}
       {...(min !== undefined ? { min } : {})}
@@ -80,27 +79,27 @@ function ParamsEditor({ value, onChange }: { value: LlmCallParams | undefined; o
   );
   return (
     <div className="space-y-1.5">
-      {row('stream', '流式输出', <span className={lbl}>开（长产出不被网关掐断）</span>, true, '流式接收再聚合，结果与非流式相同')}
+      {row('stream', '流式输出', <span className={lbl}>已开启：以流式接收，长回复更不容易被网关中断</span>, true, '流式接收后聚合，结果与非流式相同')}
       {row('timeoutMs', '超时 (ms)', num('timeoutMs', 1000, 1000), 120000)}
-      {row('maxRetries', '自动重试', num('maxRetries', 1, 0, 5), 2, '仅 429/5xx/网络错误，指数退避；不启用=不重试')}
+      {row('maxRetries', '自动重试', num('maxRetries', 1, 0, 5), 2, '仅对限流、服务端故障与网络错误重试；不启用 = 不重试')}
       {row('temperature', '温度', num('temperature', 0.1, 0, 2), 1)}
       {row('topP', 'Top-P', num('topP', 0.05, 0, 1), 1)}
-      {row('maxOutputTokens', '最大输出', num('maxOutputTokens', 256, 1), 4096, '输出上限缺省；各环节的业务上限仍优先')}
+      {row('maxOutputTokens', '最大输出', num('maxOutputTokens', 256, 1), 4096, '输出上限的默认值；各调用环节自带的上限优先')}
       {row(
         'reasoningEffort',
         '思考强度',
-        <select className={inp} value={p.reasoningEffort ?? 'medium'} onChange={(e) => set({ reasoningEffort: e.target.value as LlmReasoningEffort })}>
+        <select className={input} value={p.reasoningEffort ?? 'medium'} onChange={(e) => set({ reasoningEffort: e.target.value as LlmReasoningEffort })}>
           {EFFORTS.map((v) => <option key={v} value={v}>{v}</option>)}
         </select>,
         'medium',
-        '支持推理的模型才生效；none=关闭思考',
+        '支持推理的模型才生效；none = 关闭思考',
       )}
-      {row('strictTools', '严格工具模式', <span className={lbl}>开（API 端强制工具入参合 schema；Google 不支持则忽略）</span>, true)}
+      {row('strictTools', '严格工具模式', <span className={lbl}>已开启：要求 API 严格校验工具参数格式（Google 协议不支持，忽略）</span>, true)}
     </div>
   );
 }
 
-/** 自定义请求头编辑（走网关/反代的鉴权与路由头）。 */
+/** 自定义请求头编辑（走网关/中转时附带的额外请求头）。 */
 function HeadersEditor({ value, onChange }: { value: Record<string, string> | undefined; onChange: (h: Record<string, string> | undefined) => void }) {
   const entries = Object.entries(value ?? {});
   const apply = (list: Array<[string, string]>) => {
@@ -111,8 +110,8 @@ function HeadersEditor({ value, onChange }: { value: Record<string, string> | un
     <div className="space-y-1">
       {entries.map(([k, v], i) => (
         <div key={i} className="flex items-center gap-1.5">
-          <input className={`${inp} w-40`} value={k} placeholder="Header 名" onChange={(e) => apply(entries.map((kv, j) => (j === i ? [e.target.value, kv[1]] : kv)))} />
-          <input className={`${inp} flex-1`} value={v} placeholder="值" onChange={(e) => apply(entries.map((kv, j) => (j === i ? [kv[0], e.target.value] : kv)))} />
+          <input className={`${input} w-40`} value={k} placeholder="请求头名" onChange={(e) => apply(entries.map((kv, j) => (j === i ? [e.target.value, kv[1]] : kv)))} />
+          <input className={`${input} flex-1`} value={v} placeholder="值" onChange={(e) => apply(entries.map((kv, j) => (j === i ? [kv[0], e.target.value] : kv)))} />
           <button className="text-(--pink) text-xs cursor-pointer" onClick={() => apply(entries.filter((_, j) => j !== i))}>✕</button>
         </div>
       ))}
@@ -173,7 +172,7 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
     const id = newId();
     mutate((c) => ({
       ...c,
-      providers: [...c.providers, { id, name: '新提供商', dialect: 'openai', baseUrl: '', apiKey: '', models: [] }],
+      providers: [...c.providers, { id, name: '新供应商', dialect: 'openai', baseUrl: '', apiKey: '', models: [] }],
     }));
     setSelectedId(id);
     setTestResult(null);
@@ -189,7 +188,7 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
       const res = await fetch(`${base()}/api/llm-config/fetch-models`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        // v1 兼容的 source 参数：openai 方言按 baseUrl 是否 deepseek 报 source，服务端只用它定缺省地址
+        // v1 兼容的 source 参数：openai 协议按 baseUrl 是否 deepseek 报 source，服务端只用它定缺省地址
         body: JSON.stringify({ source: p.dialect === 'openai' && p.baseUrl.includes('deepseek') ? 'deepseek' : p.dialect, apiKey: p.apiKey, baseUrl: p.baseUrl || undefined, providerId: p.id }),
       });
       const data = (await res.json()) as { models?: string[]; error?: string };
@@ -247,7 +246,7 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
       setDirty(false);
-      setNotice({ kind: 'ok', text: '已保存。模拟器监听配置文件，约 1 秒内自动热载，无须重启。' });
+      setNotice({ kind: 'ok', text: '已保存，模拟器约 1 秒内自动加载新配置，无需重启。' });
     } catch (e) {
       setNotice({ kind: 'error', text: `保存失败：${String(e)}` });
     } finally {
@@ -255,7 +254,7 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
     }
   };
 
-  const modelOptions = cfg.providers.flatMap((p) => p.models.map((m) => ({ ref: `${p.id}|${m.id}`, label: `${p.name} / ${m.label || m.id}${m.vision ? ' 👁' : ''}` })));
+  const modelOptions = cfg.providers.flatMap((p) => p.models.map((m) => ({ ref: `${p.id}|${m.id}`, label: `${p.name} / ${m.label || m.id}${m.vision ? '（能看图）' : ''}` })));
   const setRole = (id: LlmRoleId, v: string) =>
     mutate((c) => {
       const roles = { ...(c.roles ?? {}) };
@@ -277,7 +276,7 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
       <div className="px-3 py-2 border-b border-(--border) text-xs flex items-center gap-2">
         <i className="ri-key-2-line" /> LLM 接入配置
         {dirty && <span className="text-(--pink) text-[11px]">● 未保存</span>}
-        <span className={`${lbl} ml-auto`}>data/llm-config.json · 保存即热载</span>
+        <span className={`${lbl} ml-auto`}>保存后立即生效，无需重启模拟器</span>
       </div>
 
       {notice && (
@@ -316,38 +315,40 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
           {provider && (
             <div className="rounded-lg border border-(--border) bg-(--panel) p-2.5 space-y-2.5">
               <div className="flex items-center gap-2">
-                <input className={`${inp} flex-1`} value={provider.name} placeholder="显示名" onChange={(e) => setProvider(provider.id, { name: e.target.value })} />
-                <select className={inp} value={provider.dialect} onChange={(e) => setProvider(provider.id, { dialect: e.target.value as LlmDialect })}>
+                <input className={`${input} flex-1`} value={provider.name} placeholder="显示名" onChange={(e) => setProvider(provider.id, { name: e.target.value })} />
+                <span className={`${lbl} shrink-0`}>API 协议</span>
+                <select className={input} value={provider.dialect} onChange={(e) => setProvider(provider.id, { dialect: e.target.value as LlmDialect })}>
                   {DIALECTS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
                 </select>
                 <button className="text-(--pink) text-xs cursor-pointer" title="删除该供应商" onClick={() => removeProvider(provider.id)}>✕ 删除</button>
               </div>
               <div className="flex items-center gap-2">
                 <span className={`${lbl} w-16 shrink-0`}>Base URL</span>
-                <input className={`${inp} flex-1`} value={provider.baseUrl} placeholder="留空=该方言官方默认" onChange={(e) => setProvider(provider.id, { baseUrl: e.target.value })} />
+                <input className={`${input} flex-1`} value={provider.baseUrl} placeholder="留空 = 用该协议的官方地址" onChange={(e) => setProvider(provider.id, { baseUrl: e.target.value })} />
               </div>
               <div className="flex items-center gap-2">
                 <span className={`${lbl} w-16 shrink-0`}>API Key</span>
                 <input
-                  className={`${inp} flex-1`}
+                  className={`${input} flex-1`}
                   type={showKey ? 'text' : 'password'}
                   value={provider.apiKey}
-                  placeholder="sk-…（打码即未改、保留原 key）"
+                  placeholder="sk-…"
+                  title="已保存的 Key 以掩码回显；不修改则保存时保留原 Key"
                   onChange={(e) => setProvider(provider.id, { apiKey: e.target.value })}
                 />
                 <button className={btn} onClick={() => setShowKey((v) => !v)}>{showKey ? '隐藏' : '显示'}</button>
               </div>
 
               <details>
-                <summary className={`${lbl} cursor-pointer`}>自定义请求头（走网关/反代时用）{provider.headers && Object.keys(provider.headers).length ? ` · ${Object.keys(provider.headers).length} 条` : ''}</summary>
-                <div className="mt-1.5">
+                <summary className={`${lbl} cursor-pointer`}>自定义请求头（走网关/中转需要额外请求头时用）{provider.headers && Object.keys(provider.headers).length ? ` · ${Object.keys(provider.headers).length} 条` : ''}</summary>
+                <div className="mt-1.5 rounded-lg bg-(--panel2) border border-(--border) p-2">
                   <HeadersEditor value={provider.headers} onChange={(h) => setProvider(provider.id, { headers: h })} />
                 </div>
               </details>
 
               <details open={showDefaults} onToggle={(e) => setShowDefaults((e.target as HTMLDetailsElement).open)}>
-                <summary className={`${lbl} cursor-pointer`}>供应商默认参数（该供应商全部模型的缺省，模型级可覆盖）</summary>
-                <div className="mt-1.5">
+                <summary className={`${lbl} cursor-pointer`}>供应商默认参数（该供应商全部模型的默认，模型级可覆盖）</summary>
+                <div className="mt-1.5 rounded-lg bg-(--panel2) border border-(--border) p-2">
                   <ParamsEditor value={provider.defaults} onChange={(d) => setProvider(provider.id, { defaults: d })} />
                 </div>
               </details>
@@ -357,7 +358,7 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
                 <div className="flex items-center gap-2">
                   <span className={lbl}>模型（{provider.models.length}）</span>
                   <button className={btn} onClick={() => void fetchModels(provider)}>拉取模型</button>
-                  <button className={btn} onClick={() => setProvider(provider.id, { models: [...provider.models, { id: '' }] })}>+ 手填模型</button>
+                  <button className={btn} onClick={() => setProvider(provider.id, { models: [...provider.models, { id: '' }] })}>+ 手动添加</button>
                   <span className="ml-auto" />
                   <button className={btn} disabled={testing} onClick={() => void testConnection(provider)}>
                     {testing ? '测试中…' : '测试连接'}
@@ -368,20 +369,33 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
                 )}
                 {provider.models.map((m, i) => {
                   const key = `${provider.id}:${i}`;
+                  const open = openModels.has(key);
+                  const paramCount = m.params ? Object.keys(m.params).length : 0;
                   return (
                     <div key={key} className="rounded border border-(--border) px-2 py-1.5 space-y-1.5">
                       <div className="flex items-center gap-2">
-                        <input className={`${inp} flex-1 font-mono`} value={m.id} placeholder="模型 id" onChange={(e) => setModel(provider.id, i, { id: e.target.value })} />
-                        <input className={`${inp} w-28`} value={m.label ?? ''} placeholder="显示名" onChange={(e) => setModel(provider.id, i, { label: e.target.value || undefined })} />
-                        <label className="flex items-center gap-1 cursor-pointer" title="能力标记：这个模型能看图（视觉环节与直传的前提）">
-                          <input type="checkbox" checked={m.vision === true} onChange={(e) => setModel(provider.id, i, { vision: e.target.checked || undefined })} />
+                        <input className={`${input} flex-1 font-mono`} value={m.id} placeholder="模型 id" onChange={(e) => setModel(provider.id, i, { id: e.target.value })} />
+                        <input className={`${input} w-28`} value={m.label ?? ''} placeholder="显示名" onChange={(e) => setModel(provider.id, i, { label: e.target.value || undefined })} />
+                        <Checkbox
+                          checked={m.vision === true}
+                          title="能力标记：这个模型能接收图片输入（图片描述环节与「内容生成模型直接看图」的前提）"
+                          onChange={(on) => setModel(provider.id, i, { vision: on || undefined })}
+                        >
                           <span className={lbl}>能看图</span>
-                        </label>
-                        <button className={btn} onClick={() => toggleModelOpen(key)} title="逐模型参数覆盖">{openModels.has(key) ? '收起参数' : '参数'}{m.params && Object.keys(m.params).length ? `·${Object.keys(m.params).length}` : ''}</button>
+                        </Checkbox>
+                        <button
+                          className={`${btn} w-24 inline-flex items-center justify-center gap-1`}
+                          onClick={() => toggleModelOpen(key)}
+                          title="该模型专属的参数覆盖"
+                        >
+                          <i className={open ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} />
+                          参数
+                          {paramCount > 0 && <span className="text-[10px] text-(--blue)">{paramCount}</span>}
+                        </button>
                         <button className="text-(--pink) text-xs cursor-pointer" onClick={() => setProvider(provider.id, { models: provider.models.filter((_, j) => j !== i) })}>✕</button>
                       </div>
-                      {openModels.has(key) && (
-                        <div className="pl-2 border-l border-(--border)">
+                      {open && (
+                        <div className="rounded-lg bg-(--panel2) border border-(--border) p-2">
                           <ParamsEditor value={m.params} onChange={(pp) => setModel(provider.id, i, { params: pp })} />
                         </div>
                       )}
@@ -395,11 +409,11 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
 
           {/* 档位区 */}
           <div className="rounded-lg border border-(--border) bg-(--panel) p-2.5 space-y-2">
-            <div className={lbl}>档位选择（环节不单独指定时用：High=贵而强，Low=便宜跑量）</div>
+            <div className={lbl}>模型档位：High 给重要任务、Low 给高频的轻量任务；下方调用环节未单独指定时按档位取模型</div>
             {(['highModel', 'lowModel'] as const).map((k) => (
               <div key={k} className="flex items-center gap-2">
                 <span className={`${lbl} w-10`}>{k === 'highModel' ? 'High' : 'Low'}</span>
-                <select className={`${inp} flex-1`} value={cfg[k]} onChange={(e) => mutate((c) => ({ ...c, [k]: e.target.value }))}>
+                <select className={`${input} flex-1`} value={cfg[k]} onChange={(e) => mutate((c) => ({ ...c, [k]: e.target.value }))}>
                   <option value="">（未选）</option>
                   {modelOptions.map((o) => <option key={o.ref} value={o.ref}>{o.label}</option>)}
                 </select>
@@ -407,13 +421,13 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
             ))}
           </div>
 
-          {/* 环节区 + 媒体开关 */}
+          {/* 环节区 + 看图能力 */}
           <div className="rounded-lg border border-(--border) bg-(--panel) p-2.5 space-y-2">
-            <div className={lbl}>调用环节（每个环节各用哪档、或直指某个模型；不选 = 推荐默认）</div>
+            <div className={lbl}>调用环节：模拟器里每一类用到大模型的工作。每个环节可选档位或指定具体模型，留空用默认</div>
             {LLM_ROLES.map((r) => (
               <div key={r.id} className="flex items-center gap-2">
                 <span className={`${lbl} w-16 shrink-0`} title={r.description}>{r.name}</span>
-                <select className={`${inp} flex-1`} value={cfg.roles?.[r.id] ?? ''} onChange={(e) => setRole(r.id, e.target.value)}>
+                <select className={`${input} flex-1`} value={cfg.roles?.[r.id] ?? ''} onChange={(e) => setRole(r.id, e.target.value)}>
                   <option value="">默认（{r.defaultChoice === 'high' ? 'High 档' : 'Low 档'}）</option>
                   <option value="high">High 档</option>
                   <option value="low">Low 档</option>
@@ -421,36 +435,30 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
                 </select>
               </div>
             ))}
-            <div className={`${lbl} pt-1 border-t border-(--border)`}>媒体视觉（默认都关，开不开由你定）</div>
-            <label className="flex items-start gap-1.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={cfg.media?.captionEnabled === true}
-                onChange={(e) => mutate((c) => ({ ...c, media: { ...(c.media ?? {}), captionEnabled: e.target.checked } }))}
-              />
-              <span className="text-xs">视觉补齐<span className={lbl}>——给看不见图的写手配眼睛：选图前用「视觉描述」环节的模型把候选图看一遍、产文字描述（该环节须选带「能看图」标记的模型）</span></span>
-            </label>
-            <label className="flex items-start gap-1.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={cfg.media?.directVision === true}
-                onChange={(e) => mutate((c) => ({ ...c, media: { ...(c.media ?? {}), directVision: e.target.checked } }))}
-              />
-              <span className="text-xs">写手直接看图<span className={lbl}>——内容生成环节的模型带「能看图」标记时，把候选图直接递给它自己看</span></span>
-            </label>
+            <div className={`${lbl} pt-1 border-t border-(--border)`}>看图能力（两项默认关闭）</div>
+            <Checkbox
+              className="items-start"
+              checked={cfg.media?.captionEnabled === true}
+              onChange={(on) => mutate((c) => ({ ...c, media: { ...(c.media ?? {}), captionEnabled: on } }))}
+            >
+              <span className="text-xs">选图前生成图片描述<span className={lbl}>——由「图片描述」环节的模型给候选图生成文字说明，供不能看图的模型选图时参考。该环节须选一个勾了「能看图」的模型</span></span>
+            </Checkbox>
+            <Checkbox
+              className="items-start"
+              checked={cfg.media?.directVision === true}
+              onChange={(on) => mutate((c) => ({ ...c, media: { ...(c.media ?? {}), directVision: on } }))}
+            >
+              <span className="text-xs">内容生成模型直接看图<span className={lbl}>——内容生成环节所用模型勾了「能看图」时，候选图直接以图片发给它，由它亲自看图选图</span></span>
+            </Checkbox>
           </div>
         </div>
       </div>
 
       <div className="flex items-center gap-3 px-3 py-2 border-t border-(--border)">
-        <button
-          className="px-3 py-1 text-xs rounded-lg bg-(--blue) border border-(--blue) text-white cursor-pointer disabled:opacity-50"
-          disabled={busy || !dirty}
-          onClick={() => void onSave()}
-        >
+        <button className={btnPrimary} disabled={busy || !dirty} onClick={() => void onSave()}>
           {busy ? '保存中…' : dirty ? '保存配置' : '已保存 ✓'}
         </button>
-        <span className={lbl}>保存写入 data/llm-config.json，模拟器自动热载</span>
+        <span className={lbl}>保存后模拟器自动加载新配置，无需重启</span>
       </div>
     </div>
   );

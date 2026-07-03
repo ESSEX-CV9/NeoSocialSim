@@ -4,7 +4,7 @@ import type { LLMProvider, LLMMessage, LLMResponse, ToolDefinition, ContentBlock
 import { toDataUrl, toStrictSchema } from './provider-util.js';
 
 /**
- * openai 方言（chat-completions 兼容协议；DeepSeek 与各类网关/反代都走它）。
+ * openai 协议（chat-completions 兼容协议；DeepSeek 与各类网关/反代都走它）。
  * 能力按调用参数集提供：流式（增量聚合为完整响应，usage 经 stream_options.include_usage）、
  * 超时/重试（SDK 每请求选项，缺省 0 不重试）、采样参数、思考强度（reasoning_effort，枚举同形直传）、
  * strict 工具（function.strict + schema 变换）、图像（用户消息 image_url；工具结果附图转紧随其后的用户消息）。

@@ -3,6 +3,7 @@ import type { IDockviewPanelProps } from 'dockview';
 import { DRIVING_MODES, POOL_DIM_SHAPE, POOL_DIM_LENGTH, type GrammarSlot, type Fragment, type PoolGrammarRef } from '@socialsim/shared';
 import { runPreview, setPreviewSource, type PreviewReq } from '../state/preview-bus.js';
 import { usePoolsView, reloadPools, type PoolsView, type Scope } from '../state/pools-bus.js';
+import { btn, btnPrimary, Checkbox, Field, input } from '../ui.js';
 import { FragmentListEditor } from './FragmentEditor.js';
 
 /**
@@ -21,9 +22,6 @@ type Tab = 'pool' | 'grammar' | 'component';
  *  半 LLM / 纯 LLM 内容由 LLM 生成、不碰池子，故池子准用门槛里不列它们。 */
 const POOL_MODE_OPTIONS = DRIVING_MODES.filter((m) => m.consumesPools);
 const NEW = ' new';
-const input = 'bg-(--chip) border border-(--border) rounded px-2 py-1 text-xs text-(--text) outline-none focus:border-(--blue)';
-const btn = 'px-2 py-1 text-xs rounded-lg bg-(--chip) border border-(--border) text-(--text) hover:bg-[#2a2e33] cursor-pointer';
-const btnPrimary = 'px-2 py-1 text-xs rounded-lg bg-(--blue) border border-(--blue) text-white cursor-pointer';
 const DND_COMPONENT = 'application/x-pool-component';
 
 /** 约定维度的固定取值（形态 / 篇幅）：给下拉，防自由文本打错导致池静默选不中。其余维度键自由填。 */
@@ -241,7 +239,7 @@ async function updateGrammarRefs(view: PoolsView, oldName: string, newName: stri
 /** scope 选择器（新建可选层；编辑现有时改 = 移层）。 */
 function ScopeField({ value, onChange }: { value: Scope; onChange: (s: Scope) => void }) {
   return (
-    <Field label="所在层（全局=入 git 跨世界共享；世界=仅本世界）">
+    <Field label="所在层（全局=所有世界共享；世界=仅本世界）">
       <select className={`${input} w-28`} value={value} onChange={(e) => onChange(e.target.value as Scope)}>
         <option value="world">世界</option>
         <option value="global">全局</option>
@@ -250,9 +248,6 @@ function ScopeField({ value, onChange }: { value: Scope; onChange: (s: Scope) =>
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div><label className="block text-(--dim) text-[11px] mb-1">{label}</label>{children}</div>;
-}
 function GroupField({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: string[] }) {
   return (
     <Field label="分组（留空=未分组；输入新名=新建分组）">
@@ -315,7 +310,7 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
     if (!res.ok) { setMsg(`保存失败：${res.status}`); return; }
     if (existing && (existing.id !== pid || existing.scope !== scope || existing.group !== group))
       await api('/api/content-pools/delete', { layer: 'pool', key: existing.id, scope: existing.scope, group: existing.group });
-    setMsg('已保存（模拟器热重载即生效）。'); await onSaved(); onSelect(pid);
+    setMsg('已保存，模拟器端立即生效。'); await onSaved(); onSelect(pid);
   }
   async function remove() {
     if (!existing) return;
@@ -325,7 +320,7 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
 
   return (
     <div className="space-y-3 p-3">
-      {!existing && <p className="text-(--dim) text-xs">新池：① 设维度（形态必填，决定顶层/回复/引用）② 勾准用驱动模式（没勾谁都不能用）③ 加至少一个语法。对象池另在「片段覆盖」写 主体/卖点/黑点。</p>}
+      {!existing && <p className="text-(--dim) text-xs">新池：① 设维度（形态必填，决定顶层/回复/引用）② 勾选可用本池的驱动模式 ③ 加至少一个语法。对象池另在「片段覆盖」写 主体/卖点/黑点。</p>}
       <div className="flex gap-3 flex-wrap">
         <Field label="池子名（可改名）"><input className={`${input} w-60`} value={id} onChange={(e) => setId(e.target.value)} placeholder="池子名（建议 类型-语气-篇幅）" /></Field>
         <ScopeField value={scope} onChange={setScope} />
@@ -350,13 +345,16 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
         })}
         <button className={btn} onClick={() => setDims([...dims, ['', '']])}><i className="ri-add-line" /> 加维度</button>
       </Field>
-      <Field label="准用驱动模式（没勾 = 谁都不能用）">
+      <Field label="准用驱动模式（一个不勾则本池停用）">
         <div className="flex gap-3">
           {POOL_MODE_OPTIONS.map((m) => (
-            <label key={m.key} className="flex items-center gap-1.5 text-xs cursor-pointer">
-              <input type="checkbox" checked={allowedModes.includes(m.key)} onChange={(e) => setAllowedModes(e.target.checked ? [...allowedModes, m.key] : allowedModes.filter((x) => x !== m.key))} />
-              {m.label}
-            </label>
+            <Checkbox
+              key={m.key}
+              checked={allowedModes.includes(m.key)}
+              onChange={(on) => setAllowedModes(on ? [...allowedModes, m.key] : allowedModes.filter((x) => x !== m.key))}
+            >
+              <span className="text-xs">{m.label}</span>
+            </Checkbox>
           ))}
         </div>
       </Field>
@@ -683,7 +681,7 @@ function ComponentEditor({ view, sel, onSaved, onSelect }: EditorProps) {
       if (renamed || existing.scope !== scope || existing.group !== group)
         await api('/api/content-pools/delete', { layer: 'component', key: existing.name, scope: existing.scope, group: existing.group });
     }
-    setMsg(`已保存（模拟器热重载即生效）${extra}。`); await onSaved(); onSelect(nm);
+    setMsg(`已保存，模拟器端立即生效${extra}。`); await onSaved(); onSelect(nm);
   }
   async function remove() {
     if (!existing) return;

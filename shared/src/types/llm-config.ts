@@ -27,10 +27,10 @@ export const LLM_ROLES: LlmRoleMeta[] = [
   { id: 'rp', name: '内容生成', description: '扮演角色写出帖子/回复（提示词预览的「真跑一次」也走这一环节）', defaultChoice: 'high' },
   { id: 'status', name: '状态回写', description: '判断发生的事对角色心理的影响，产出参数调整', defaultChoice: 'low' },
   { id: 'life', name: '生活线推演', description: '按模拟时间推进角色的线下生活叙事，并排当天的发帖意向', defaultChoice: 'high' },
-  { id: 'vision', name: '视觉描述', description: '给看不见图的写手描述候选图、给入库媒体沉淀替代文字（须选带「能看图」标记的模型）', defaultChoice: 'low' },
+  { id: 'vision', name: '图片描述', description: '给不能看图的模型描述候选图、给入库媒体沉淀替代文字（须选带「能看图」标记的模型）', defaultChoice: 'low' },
 ];
 
-/** 渠道类型（API 方言）：决定请求怎么发的是协议不是厂牌。DeepSeek 与各类兼容网关都走 openai。 */
+/** 渠道类型（API 协议）：决定请求怎么发的是协议不是厂牌。DeepSeek 与各类兼容网关都走 openai。 */
 export type LlmDialect = 'openai' | 'anthropic' | 'google';
 
 export type LlmReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
@@ -50,7 +50,7 @@ export interface LlmCallParams {
   topP?: number;
   /** 输出上限缺省。调用环节传入的业务上限优先，此值不得放大它。 */
   maxOutputTokens?: number;
-  /** 思考强度（支持推理的模型才生效；不支持的方言/模型忽略）。 */
+  /** 思考强度（支持推理的模型才生效；不支持的协议/模型忽略）。 */
   reasoningEffort?: LlmReasoningEffort;
   /** 严格工具模式：API 端强制工具入参符合 schema（openai/anthropic 支持；google 忽略）。 */
   strictTools?: boolean;
@@ -71,7 +71,7 @@ export interface LlmModelEntry {
 export interface LlmProviderEntry {
   id: string;
   name: string;
-  /** 渠道类型（API 方言）。 */
+  /** 渠道类型（API 协议）。 */
   dialect: LlmDialect;
   baseUrl: string;
   apiKey: string;
@@ -82,11 +82,11 @@ export interface LlmProviderEntry {
   models: LlmModelEntry[];
 }
 
-/** 媒体视觉两开关（作者显式开启，默认都关）。消费方为选图链路（设计 m5-context-assembly §6.4）。 */
+/** 看图能力两开关（作者显式开启，默认都关）。消费方为选图链路（设计 m5-context-assembly §6.4）。 */
 export interface LlmMediaSwitches {
-  /** 视觉补齐：选图前用 vision 环节给候选图产文字描述（给无视觉写手）。 */
+  /** 选图前生成图片描述：用 vision 环节给候选图产文字描述，供不能看图的写手选图。 */
   captionEnabled?: boolean;
-  /** 直传：写手模型带 vision 标记时，媒体工具结果直接携带候选图。 */
+  /** 直接看图：写手模型带 vision 标记时，媒体工具结果直接携带候选图。 */
   directVision?: boolean;
 }
 
@@ -117,10 +117,10 @@ export function normalizeLlmConfig(raw: unknown): LlmConfigFile {
 }
 
 function normalizeProvider(p: Record<string, unknown>): LlmProviderEntry {
-  // v1 的 source（anthropic|google|openai|deepseek）→ 方言：deepseek 是 OpenAI 兼容协议。
+  // v1 的 source（anthropic|google|openai|deepseek）→ 协议：deepseek 是 OpenAI 兼容协议。
   const rawDialect = (p.dialect ?? p.source ?? 'openai') as string;
   const dialect: LlmDialect = rawDialect === 'anthropic' ? 'anthropic' : rawDialect === 'google' ? 'google' : 'openai';
-  // v1 的 deepseek 来源留空 baseUrl 表示官方缺省；openai 方言的空缺省指 OpenAI 官方，迁移时落死原意
+  // v1 的 deepseek 来源留空 baseUrl 表示官方缺省；openai 协议的空缺省指 OpenAI 官方，迁移时落死原意
   let baseUrl = typeof p.baseUrl === 'string' ? p.baseUrl : '';
   if (!baseUrl && rawDialect === 'deepseek') baseUrl = 'https://api.deepseek.com';
   const models = (Array.isArray(p.models) ? p.models : []).map((m): LlmModelEntry => {

@@ -223,7 +223,7 @@ export function NarrativeDialog({
         <div className="flex items-center gap-2 mb-3">
           <i className="ri-film-line text-(--amber)" />
           <span className="font-semibold text-sm">{ev ? '编辑旁白事件' : '新增旁白事件'}</span>
-          <span className="text-(--dim)">世界正在发生的事——只喂给生活线推演，角色以自己的视角"听说"它</span>
+          <span className="text-(--dim)">世界正在发生的事——角色不会直接读到原文，只会经生活线推演以自己的视角"听说"它</span>
         </div>
         <div className="grid grid-cols-2 gap-2 mb-2">
           <label className="col-span-1">
@@ -296,9 +296,9 @@ export function StoryDetailDialog({ item, laneName, onClose }: { item: StoryItem
         )}
         {i && (
           <div className="space-y-2">
-            <p className="text-(--dim)">她排的待发计划 · 预计 {formatSimTime(i.dueAt)}{i.lineId ? ` · 关于「${i.lineId}」` : ''}</p>
+            <p className="text-(--dim)">角色自排的待发计划 · 预计 {formatSimTime(i.dueAt)}{i.lineId ? ` · 关于「${i.lineId}」` : ''}</p>
             <p className="whitespace-pre-wrap">{i.note}</p>
-            <p className="text-(--dim)">到点由引擎唤起她的回合；发不发、怎么发由她当场决定。</p>
+            <p className="text-(--dim)">到点会唤起该角色的发帖回合；是否发、怎么发由角色当场决定。</p>
           </div>
         )}
         <div className="mt-3">

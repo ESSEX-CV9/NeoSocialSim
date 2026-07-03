@@ -421,7 +421,7 @@ export class AdminService {
   }
 
   /**
-   * 测试连接：按方言真发一个最小 chat 请求，验证 Key / 地址 / 方言选没选对（比拉模型列表更贴近真实调用路径）。
+   * 测试连接：按协议真发一个最小 chat 请求，验证 Key / 地址 / 协议选没选对（比拉模型列表更贴近真实调用路径）。
    * providerId 给出且 key 打码/为空时用服务端已存配置补齐。model 缺省取该供应商第一个模型。
    */
   async testLlmConnection(input: {
@@ -467,7 +467,7 @@ export class AdminService {
           body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'hi' }] }], generationConfig: { maxOutputTokens: 8 } }),
         };
       } else {
-        // openai 兼容方言（DeepSeek/网关都走它）
+        // openai 兼容协议（DeepSeek/网关都走它）
         url = `${baseUrl || 'https://api.openai.com/v1'}/chat/completions`;
         init = {
           method: 'POST',

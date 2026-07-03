@@ -4,6 +4,7 @@ import type { PostView, InteractionEvent, UserSummary, NarrativeEvent } from '@s
 import { useSelectedBlock, setSelectedBlock } from '../state/selection.js';
 import { ACTION_COLOR, formatSimTime } from './trace-meta.js';
 import { Avatar } from './Avatar.js';
+import { CheckGlyph } from '../ui.js';
 import { type TimelineBlock, interactionKey, interactionToBlock, postToBlock, blockLabel } from './timeline-model.js';
 import {
   NARRATIVE_LANE,
@@ -687,14 +688,14 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
           <button
             onClick={() => setEditingNarrative({ ev: null })}
             className="px-1.5 py-0.5 rounded border border-(--amber) text-(--amber) cursor-pointer hover:bg-[#2a2418]"
-            title="在当前中轴时间新增一条旁白事件（写回 narrative.yaml）"
+            title="在当前中轴时间新增一条旁白事件"
           >
             <i className="ri-add-line" /> 旁白事件
           </button>
         )}
 
         {/* 左偏移 ｜ 中轴时间 ｜ 右偏移 ｜ 单位 */}
-        <span className="text-(--dim) ml-1">窗口</span>
+        <span className="text-(--dim) ml-1">时间窗</span>
         <input
           type="number"
           min={0}
@@ -784,11 +785,11 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
           {dim === 'story' ? (
             <div className="shrink-0 flex flex-col border-r border-(--border) bg-(--panel2) px-3 py-2 gap-2 text-[11px] text-(--dim)" style={{ width: ROSTER_W }}>
               <div className="text-xs font-semibold text-(--text)">剧情</div>
-              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#3a2f14', border: '1px solid var(--amber)' }} />旁白事件（作者手写；只喂推演）</div>
+              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#3a2f14', border: '1px solid var(--amber)' }} />旁白事件（作者手写，角色不会直接读到）</div>
               <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#173a5c', border: '1px solid var(--blue)' }} />进行中的生活线</div>
               <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2c2340', border: '1px solid #7e6bd6' }} />未公开的私事</div>
               <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2b2f35' }} />已完结（归档）</div>
-              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ border: '1px dashed var(--blue)' }} />发帖意向（她排的计划）</div>
+              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ border: '1px dashed var(--blue)' }} />发帖意向（角色自排的计划）</div>
               <p className="mt-1 leading-relaxed">点旁白块可编辑；生活线运行态手改在「NPC 设计器 → 生活线」。</p>
             </div>
           ) : (
@@ -1035,7 +1036,7 @@ function LaneRow({
       }`}
       title={on ? '点击隐藏此账号轨道' : '点击显示此账号轨道'}
     >
-      <i className={on ? 'ri-checkbox-fill text-(--blue)' : 'ri-checkbox-blank-line text-(--dim)'} />
+      <CheckGlyph checked={on} />
       <Avatar handle={handle} name={name} size={22} />
       <div className="min-w-0 leading-tight">
         <div className={`truncate text-xs ${muted ? 'text-(--dim)' : 'font-semibold'}`}>{name}</div>

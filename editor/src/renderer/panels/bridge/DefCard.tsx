@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { btn, btnPrimary, input, api } from '../npc/ui.js';
+import { api } from '../npc/ui.js';
+import { btn, btnPrimary, Checkbox, input } from '../../ui.js';
 import { checkExpr, unwrapRate, wrapRate, type RateUnit, type RefEntry } from './expr-utils.js';
 
 /**
@@ -180,7 +181,7 @@ export function DefCard({
         <span>{open ? '▾' : '▸'}</span>
         <span className="tracking-wide">运作设置（这个参数怎么算）</span>
         {!open && <span className="opacity-80">{digest}</span>}
-        <span className="ml-auto font-mono" title="稳定键：落盘进文件和公式，创建后不可改">ID: {paramKey} 🔒</span>
+        <span className="ml-auto font-mono" title="稳定键：会写进文件和公式，创建后不可改">ID: {paramKey} 🔒</span>
         {!isCustom && <span>内置参数：改动存为这个世界的覆盖</span>}
       </div>
       {open && (
@@ -194,10 +195,10 @@ export function DefCard({
           <div className={row}>
             <span className={lab}>类型</span>
             <label className="text-xs flex items-center gap-1">
-              <input type="radio" checked={!derived} onChange={() => set({ kind: 'cumulative' })} /> 累积型（有自己存着的值）
+              <input type="radio" className="accent-(--blue)" checked={!derived} onChange={() => set({ kind: 'cumulative' })} /> 累积型（有自己存着的值）
             </label>
             <label className="text-xs flex items-center gap-1">
-              <input type="radio" checked={derived} onChange={() => set({ kind: 'derived' })} /> 派生型（每拍现算，不存值）
+              <input type="radio" className="accent-(--blue)" checked={derived} onChange={() => set({ kind: 'derived' })} /> 派生型（每拍现算，不存值）
             </label>
           </div>
 
@@ -217,7 +218,7 @@ export function DefCard({
               <div className={row}>
                 <span className={lab}>起始值 / 基线</span>
                 {s.baselineRule ? (
-                  <span className="text-xs text-(--dim)">（线性规则 base+Σ系数×性格，暂在 params.json 文件中编辑）</span>
+                  <span className="text-xs text-(--dim)">（这是"基准 + 系数×性格"式的线性规则，暂不支持面板编辑，需直接改 params.json）</span>
                 ) : (
                   <>
                     <input className={`${input} flex-1 font-mono`} placeholder="固定数（如 20）或算式（如 {自我评价} * 0.8）"
@@ -262,9 +263,9 @@ export function DefCard({
               <div className="text-[11px] text-(--dim) ml-26">写的是速率：此参数按这个速度累积（与自衰减叠加）。存盘统一换算成每模拟分钟。</div>
               <div className={row}>
                 <span className={lab}>大模型可调</span>
-                <label className="text-xs flex items-center gap-1">
-                  <input type="checkbox" checked={s.llm} onChange={(e) => set({ llm: e.target.checked })} /> 回写 agent 可按下面的刻度调它
-                </label>
+                <Checkbox checked={s.llm} onChange={(llm) => set({ llm })}>
+                  <span className="text-xs">回写 agent 可按下面的刻度调它</span>
+                </Checkbox>
               </div>
               {s.llm && (
                 <>
@@ -294,7 +295,7 @@ export function DefCard({
                         </div>
                       ))}
                       <button className={btn} onClick={() => set({ anchors: [...s.anchors, ['', 0]] })}>+ 加一个状态档</button>
-                      <div className="text-[11px] text-(--dim)">回写 agent 说「拽到某档」用的就是这里的档名和数值——闭集，说不出列表外的档。</div>
+                      <div className="text-[11px] text-(--dim)">回写 agent 说「拽到某档」用的就是这里的档名和数值；它只能从这些档里选，说不出列表之外的值。</div>
                     </div>
                   </div>
                 </>

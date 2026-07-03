@@ -78,7 +78,7 @@ export class LlmRegistry implements LlmResolver {
     return LLM_ROLES.some((r) => this.resolve(r.id) !== null);
   }
 
-  /** 媒体视觉两开关（作者显式开启，默认关；消费方为选图链路）。 */
+  /** 看图能力两开关（作者显式开启，默认关；消费方为选图链路）。 */
   media(): Required<LlmMediaSwitches> {
     return {
       captionEnabled: this.file.media?.captionEnabled === true,
@@ -95,7 +95,7 @@ export class LlmRegistry implements LlmResolver {
     else r = this.resolveRef(choice) ?? this.resolveRef(this.file.highModel);
     if (role === 'vision' && r) {
       if (!r.vision) return null; // 绑的模型没标「能看图」，视为不可用
-      if (!this.media().captionEnabled) return null; // 视觉补齐未开启（作者显式开关）
+      if (!this.media().captionEnabled) return null; // 图片描述未开启（作者显式开关）
     }
     return r;
   }
@@ -104,7 +104,7 @@ export class LlmRegistry implements LlmResolver {
   describe(role: LlmRoleId): string {
     const r = this.resolve(role);
     if (r) return `${role}=${r.model}(${this.choiceOf(role)})${r.vision ? '·可看图' : ''}`;
-    if (role === 'vision' && !this.media().captionEnabled) return 'vision=关闭（视觉补齐未开启）';
+    if (role === 'vision' && !this.media().captionEnabled) return 'vision=关闭（图片描述未开启）';
     return `${role}=不可用(${this.choiceOf(role)})`;
   }
 

@@ -3,7 +3,8 @@ import yaml from 'js-yaml';
 import Editor from 'react-simple-code-editor';
 import Prism from 'prismjs';
 import 'prismjs/components/prism-yaml';
-import { api, btn, btnPrimary, input } from './ui.js';
+import { api } from './ui.js';
+import { btn, btnPrimary, input } from '../../ui.js';
 
 /**
  * 人设RP 页：编辑该 NPC 的人设与示例帖（喂 LLM 演她的主料）。结构化 YAML——字段分明、模型好读。
@@ -313,7 +314,7 @@ function renderLeaf(v: unknown, expand: (s: string) => string): ReactNode {
 
 function CharacterCard({ data, expand }: { data: unknown; expand: (s: string) => string }) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    return <p className="text-(--dim) text-xs">（顶层应是字段对象，如 name / outer / inner …）</p>;
+    return <p className="text-(--dim) text-xs">（顶层应是字段对象，结构可参考「插入模板」）</p>;
   }
   const entries = Object.entries(data as Record<string, unknown>);
   if (!entries.length) return <p className="text-(--dim) text-xs">（空，点「插入模板」起步）</p>;

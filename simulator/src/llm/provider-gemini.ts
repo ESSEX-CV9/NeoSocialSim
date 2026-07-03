@@ -4,7 +4,7 @@ import type { LLMProvider, LLMMessage, LLMResponse, ToolDefinition, ContentBlock
 import { fetchImageAsBase64, googleThinkingLevel, withRetry } from './provider-util.js';
 
 /**
- * google 方言（Gemini generateContent）。
+ * google 协议（Gemini generateContent）。
  * 能力按调用参数集提供：流式（generateContentStream 聚合）、超时（AbortSignal.timeout）/
  * 重试（SDK 无内置，走手动重试环）、采样参数、思考强度（thinkingConfig：none=预算 0，其余 thinkingLevel，
  * xhigh 封顶 HIGH）、图像（inlineData——URL 图先取回转 base64）。strict 工具 google 不支持，配置忽略。
@@ -133,7 +133,7 @@ export class GeminiProvider implements LLMProvider {
           if (p) parts.push(p);
         }
       }
-      // passthrough 为其他方言私有块，忽略
+      // passthrough 为其他协议私有块，忽略
     }
     return { role, parts };
   }

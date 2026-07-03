@@ -3,7 +3,8 @@ import Editor from 'react-simple-code-editor';
 import Prism from 'prismjs';
 import 'prismjs/components/prism-yaml';
 import type { LifeIntent, LifeLineEntry } from '@socialsim/shared';
-import { api, btn, btnPrimary, input } from './ui.js';
+import { api } from './ui.js';
+import { btn, btnPrimary, Checkbox, input } from '../../ui.js';
 import { formatSimTime } from '../trace-meta.js';
 
 /**
@@ -75,7 +76,7 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
       const res = await api(`/api/npc-doc/${encodeURIComponent(handle)}/lifeline`, 'PUT', { content: baseline });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setSavedBaseline(baseline);
-      setMsg('已保存（开世界时灌库；该角色已有运行态则不会覆盖）');
+      setMsg('已保存。开世界时导入；该角色已有运行数据则不覆盖。');
     } catch (e) {
       setMsg(`保存失败：${String(e)}`);
     } finally {
@@ -89,7 +90,7 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
     setRunMsg(null);
     try {
       const res = await api('/api/lifeline/runtime', 'PUT', { handle, entry });
-      if (res.status === 503) { setRunMsg('模拟器不在跑——运行态只能由模拟器落库；先启动模拟器，或改上方基线文件'); return; }
+      if (res.status === 503) { setRunMsg('模拟器不在运行——运行态只能经模拟器写入；先启动模拟器，或改上方基线文件'); return; }
       const j = (await res.json()) as { ok?: boolean; error?: string };
       if (!j.ok) { setRunMsg(j.error ?? '写入失败'); return; }
       setEditing(null);
@@ -127,7 +128,7 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
       <section>
         <div className="flex items-center gap-2 mb-1.5">
           <span className="text-sm font-semibold">作者基线（lifeline.yaml）</span>
-          <span className="text-(--dim)">初始生活线 + 剧情引导；开世界灌库，此后运行态以库为准</span>
+          <span className="text-(--dim)">初始生活线 + 剧情引导；开世界时导入，此后以下方运行态为准</span>
           <button className={`${btnPrimary} ml-auto`} disabled={busy || baseline === savedBaseline} onClick={() => void saveBaseline()}>
             <i className="ri-save-line" /> 保存
           </button>
@@ -161,14 +162,14 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
         </div>
         {runMsg && <p className="text-(--amber) mb-2">{runMsg}</p>}
 
-        {active.length === 0 && <p className="text-(--dim)">还没有进行中的生活线（模拟器开世界灌基线，或推演首轮反推）。</p>}
+        {active.length === 0 && <p className="text-(--dim)">还没有进行中的生活线（模拟器开世界时导入基线，或由首轮推演生成）。</p>}
         {active.map((l) => (
           <LineCard key={l.id} entry={l} onEdit={() => setEditing({ ...l })} />
         ))}
 
         {pending.length > 0 && (
           <div className="mt-2 border border-dashed border-(--blue) rounded-md p-2">
-            <div className="text-(--blue) font-semibold mb-1"><i className="ri-alarm-line" /> 她排的待发计划</div>
+            <div className="text-(--blue) font-semibold mb-1"><i className="ri-alarm-line" /> 待发计划（角色自己排的）</div>
             {pending.map((i) => (
               <div key={i.id} className="text-(--dim)">· {formatSimTime(i.dueAt)}：{i.note}{i.lineId ? `（关于 ${i.lineId}）` : ''}</div>
             ))}
@@ -188,7 +189,7 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
       {/* 手改运行态（就地小表单） */}
       {editing && (
         <section className="border border-(--blue) rounded-md p-2 space-y-2 bg-(--panel)">
-          <div className="font-semibold text-(--blue)">手改「{editing.title}」（GM 式直改运行态，不动作者基线）</div>
+          <div className="font-semibold text-(--blue)">手改「{editing.title}」（直接改运行态，不动作者基线）</div>
           <label className="block">
             <div className="text-(--dim) mb-0.5">标题</div>
             <input className={`${input} w-full`} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
@@ -202,35 +203,26 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
             />
           </label>
           <div className="flex items-center gap-3">
-            <label className="flex items-center gap-1 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={editing.visibility === 'private'}
-                onChange={(e) => setEditing({ ...editing, visibility: e.target.checked ? 'private' : 'public' })}
-              />
+            <Checkbox
+              checked={editing.visibility === 'private'}
+              onChange={(v) => setEditing({ ...editing, visibility: v ? 'private' : 'public' })}
+            >
               未公开的私事
-            </label>
+            </Checkbox>
             {editing.visibility === 'private' && (
-              <label className="flex items-center gap-1 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={!!editing.affectsMood}
-                  onChange={(e) => setEditing({ ...editing, affectsMood: e.target.checked })}
-                />
-                当前正影响她的情绪表达
-              </label>
+              <Checkbox checked={!!editing.affectsMood} onChange={(affectsMood) => setEditing({ ...editing, affectsMood })}>
+                当前正影响角色的情绪表达
+              </Checkbox>
             )}
-            <label className="flex items-center gap-1 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={!!editing.archived}
-                onChange={(e) => {
-                  const { archivedAt: _drop, ...restEntry } = editing;
-                  setEditing(e.target.checked ? { ...restEntry, archived: true, archivedAt: editing.updatedAt } : { ...restEntry, archived: false });
-                }}
-              />
+            <Checkbox
+              checked={!!editing.archived}
+              onChange={(v) => {
+                const { archivedAt: _drop, ...restEntry } = editing;
+                setEditing(v ? { ...restEntry, archived: true, archivedAt: editing.updatedAt } : { ...restEntry, archived: false });
+              }}
+            >
               标记完结
-            </label>
+            </Checkbox>
           </div>
           {editing.archived && (
             <label className="block">

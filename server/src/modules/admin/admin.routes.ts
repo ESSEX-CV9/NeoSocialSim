@@ -408,7 +408,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRoutesDeps)
   );
   app.post<{ Body: { providerId?: string; dialect?: string; apiKey?: string; baseUrl?: string; headers?: Record<string, string>; model?: string } }>(
     '/api/admin/llm-config/test',
-    admin('测试连接（按方言真发一个最小请求）', 'testLlmConnection', { body: testLlmBodySchema }),
+    admin('测试连接（按协议真发一个最小请求）', 'testLlmConnection', { body: testLlmBodySchema }),
     controller.testLlm,
   );
 

@@ -18,7 +18,7 @@ export function isRetryableError(err: unknown): boolean {
 }
 
 /**
- * 手动重试环（google 方言用；anthropic/openai 走 SDK 自带的每请求 maxRetries）。
+ * 手动重试环（google 协议用；anthropic/openai 走 SDK 自带的每请求 maxRetries）。
  * 指数退避 1s/2s/4s…；不可重试错误立抛。
  */
 export async function withRetry<T>(fn: () => Promise<T>, maxRetries: number): Promise<T> {
@@ -35,7 +35,7 @@ export async function withRetry<T>(fn: () => Promise<T>, maxRetries: number): Pr
   throw lastErr;
 }
 
-/** anthropic 方言的思考映射：adaptive + output_config.effort（budget_tokens 已废弃，不用）。 */
+/** anthropic 协议的思考映射：adaptive + output_config.effort（budget_tokens 已废弃，不用）。 */
 export function anthropicEffort(effort: LlmReasoningEffort): 'low' | 'medium' | 'high' | 'xhigh' | null {
   switch (effort) {
     case 'none': return null;
@@ -47,7 +47,7 @@ export function anthropicEffort(effort: LlmReasoningEffort): 'low' | 'medium' | 
   }
 }
 
-/** google 方言的思考映射：thinkingLevel（none 用 thinkingBudget:0 关闭；xhigh 封顶 HIGH）。 */
+/** google 协议的思考映射：thinkingLevel（none 用 thinkingBudget:0 关闭；xhigh 封顶 HIGH）。 */
 export function googleThinkingLevel(effort: LlmReasoningEffort): 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH' | null {
   switch (effort) {
     case 'none': return null;
@@ -83,7 +83,7 @@ export function toStrictSchema(schema: Record<string, unknown>): Record<string, 
   return walk(schema) as Record<string, unknown>;
 }
 
-/** URL 图像取回转 base64（google 方言不吃 URL；本地媒体 URL 由调用方先补成绝对地址）。 */
+/** URL 图像取回转 base64（google 协议不吃 URL；本地媒体 URL 由调用方先补成绝对地址）。 */
 export async function fetchImageAsBase64(url: string): Promise<{ mimeType: string; data: string }> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`取图失败 ${res.status}: ${url.slice(0, 120)}`);
@@ -91,7 +91,7 @@ export async function fetchImageAsBase64(url: string): Promise<{ mimeType: strin
   return { mimeType: res.headers.get('content-type')?.split(';')[0] ?? 'image/jpeg', data: buf.toString('base64') };
 }
 
-/** 图像转 data URL（openai 方言的 image_url 载体）。 */
+/** 图像转 data URL（openai 协议的 image_url 载体）。 */
 export function toDataUrl(img: LlmImage): string | null {
   if (img.url) return img.url;
   if (img.data) return `data:${img.mimeType ?? 'image/jpeg'};base64,${img.data}`;
