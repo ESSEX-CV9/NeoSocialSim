@@ -112,6 +112,8 @@ export class LlmRegistry implements LlmResolver {
 
   /** 解析某环节该用的（提供商实例, 模型, 能力）。vision 环节按设计加两道闸：能力标记 + captionEnabled。 */
   resolve(role: LlmRoleId): ResolvedLlm | null {
+    // 看图模型必须显式选定（面板上是独立的模型列表，不走档位）——未选不回落默认档
+    if (role === 'vision' && !(this.policy.roles?.vision ?? this.file.roles?.vision)) return null;
     const choice = this.choiceOf(role);
     const high = this.policy.highModel ?? this.file.highModel;
     const low = this.policy.lowModel ?? this.file.lowModel;
@@ -131,6 +133,7 @@ export class LlmRegistry implements LlmResolver {
     const r = this.resolve(role);
     if (r) return `${role}=${r.model}(${this.choiceOf(role)})${r.vision ? '·可看图' : ''}`;
     if (role === 'vision' && !this.media().captionEnabled) return 'vision=关闭（图片描述未开启）';
+    if (role === 'vision' && !(this.policy.roles?.vision ?? this.file.roles?.vision)) return 'vision=未选择看图模型';
     return `${role}=不可用(${this.choiceOf(role)})`;
   }
 

@@ -382,6 +382,10 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
       return n;
     });
 
+  /** 全局层看图模型的一句话（本世界作用域「跟随全局」的说明用）。 */
+  const gv = cfg.roles?.vision;
+  const globalVisionLabel = gv && gv !== 'high' && gv !== 'low' ? modelLabel(gv) : '未选择';
+
   /** 作用域切换（全局设定 / 本世界），策略卡与看图能力卡共用同一控件样式。 */
   const scopeToggle = (value: 'global' | 'world', onChange: (s: 'global' | 'world') => void) => (
     <div className="flex rounded-lg overflow-hidden border border-(--border)">
@@ -412,9 +416,9 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
     <div className="text-[11px]" style={{ color: policyMsg.startsWith('保存失败') || policyMsg.startsWith('读取') ? 'var(--pink)' : 'var(--green)' }}>{policyMsg}</div>
   );
 
-  /** 看图模型下拉（= 调用环节「图片描述」行，双向同步）：只列勾了「能看图」的模型。 */
+  /** 看图模型下拉：不走档位，只列勾了「能看图」的模型，直接选具体哪一个。 */
   const visionSelect = (value: string, onChange: (v: string) => void, emptyLabel: string) => {
-    const listed = ['high', 'low', ...visionOptions.map((o) => o.ref)];
+    const listed = visionOptions.map((o) => o.ref);
     return (
       <div className="flex items-center gap-2 pl-5">
         <span className={`${lbl} shrink-0`}>看图用的模型</span>
@@ -423,10 +427,14 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
         ) : (
           <select className={`${input} flex-1`} value={value} onChange={(e) => onChange(e.target.value)}>
             <option value="">{emptyLabel}</option>
-            <option value="high">High 档</option>
-            <option value="low">Low 档</option>
             {visionOptions.map((o) => <option key={o.ref} value={o.ref}>{o.label}</option>)}
-            {value && !listed.includes(value) && <option value={value}>{modelLabel(value)}（未勾能看图，将不可用）</option>}
+            {value && !listed.includes(value) && (
+              <option value={value}>
+                {value === 'high' || value === 'low'
+                  ? `${value === 'high' ? 'High' : 'Low'} 档（旧设置，请改选具体模型）`
+                  : `${modelLabel(value)}（未勾能看图，将不可用）`}
+              </option>
+            )}
           </select>
         )}
       </div>
@@ -596,8 +604,8 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
                     </select>
                   </div>
                 ))}
-                <div className={`${lbl} pt-1 border-t border-(--border)`}>调用环节：模拟器里每一类用到大模型的工作，各选档位或指定具体模型</div>
-                {LLM_ROLES.map((r) => (
+                <div className={`${lbl} pt-1 border-t border-(--border)`}>调用环节：模拟器里每一类用到大模型的工作，各选档位或指定具体模型（看图模型在下方「看图能力」卡单独选）</div>
+                {LLM_ROLES.filter((r) => r.id !== 'vision').map((r) => (
                   <div key={r.id} className="flex items-center gap-2">
                     <span className={`${lbl} w-16 shrink-0`} title={r.description}>{r.name}</span>
                     <select
@@ -660,8 +668,8 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
                     </div>
                     {s.key === 'captionEnabled' && (
                       visionScope === 'global'
-                        ? visionSelect(cfg.roles?.vision ?? '', (v) => setRole('vision', v), '默认（Low 档）')
-                        : visionSelect(policy?.roles?.vision ?? '', (v) => setPolicyRole('vision', v), `跟随全局（当前：${globalRoleLabel('vision')}）`)
+                        ? visionSelect(cfg.roles?.vision ?? '', (v) => setRole('vision', v), '（未选择）')
+                        : visionSelect(policy?.roles?.vision ?? '', (v) => setPolicyRole('vision', v), `跟随全局（当前：${globalVisionLabel}）`)
                     )}
                   </div>
                 );

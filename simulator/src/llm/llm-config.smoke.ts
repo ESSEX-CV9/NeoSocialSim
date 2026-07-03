@@ -121,6 +121,14 @@ async function run(): Promise<void> {
   const regPolEmpty = LlmRegistry.fromConfig(polCfg, () => fake, {});
   ok(regPolEmpty.resolve('rp')?.model === 'big' && regPolEmpty.media().captionEnabled === true, '空策略：全跟随实例级');
 
+  // vision 必须显式选定：未选不回落默认档（即便 low 档模型恰好能看图）
+  const regNoVision = LlmRegistry.fromConfig(
+    { providers: [{ id: 'p', name: 'P', dialect: 'openai', baseUrl: 'https://x/v1', apiKey: 'k', models: [{ id: 'eyes', vision: true }] }], highModel: 'p|eyes', lowModel: 'p|eyes', media: { captionEnabled: true } },
+    () => fake,
+  );
+  ok(regNoVision.resolve('vision') === null, 'vision 未显式选定 → 不可用（不回落 low 档）');
+  ok(regNoVision.describe('vision').includes('未选择'), 'describe 说明 vision 未选择看图模型');
+
   // ---- 思考映射 ----
   ok(anthropicEffort('none') === null && anthropicEffort('minimal') === 'low' && anthropicEffort('xhigh') === 'xhigh', 'anthropic 映射：none=关 / minimal 归 low / xhigh 直传');
   ok(googleThinkingLevel('none') === null && googleThinkingLevel('minimal') === 'MINIMAL' && googleThinkingLevel('xhigh') === 'HIGH', 'google 映射：none=预算0 / xhigh 封顶 HIGH');
