@@ -24,17 +24,37 @@ export interface CommitSpec {
   poolId?: string;
   grammar?: string;
   source?: 'pool' | 'llm' | 'inventory';
+  /** 已入库的附件媒体 id。挂载失败降级纯文本照发（设计 §6.3，降级只在此处实现、各来源共用）。 */
+  mediaIds?: string[];
 }
 
-export async function commitPost(entity: Entity, spec: CommitSpec, ctx: EngineCtx): Promise<{ id: string; rootId: string } | null> {
+export async function commitPost(
+  entity: Entity,
+  spec: CommitSpec,
+  ctx: EngineCtx,
+): Promise<{ id: string; rootId: string; mediaAttached: boolean } | null> {
   const token = entity.auth?.token;
   if (!token) return null;
   // 出生即定该场景当前热度（加热前捕获 = 它入场时的环境热度），供注水话题倍率用。
   const birthSceneHeat = ctx.runtime.sceneHeatOf(spec.scene);
   let id: string;
+  let mediaAttached = false;
   try {
-    const res = await ctx.api.createPost(token, spec.text, spec.replyToId, spec.quoteOfId);
-    id = res.id;
+    if (spec.mediaIds?.length) {
+      try {
+        const res = await ctx.api.createPost(token, spec.text, spec.replyToId, spec.quoteOfId, spec.mediaIds);
+        id = res.id;
+        mediaAttached = true;
+      } catch (err) {
+        // 媒体挂载失败降级纯文本照发，不阻塞发布（设计 §6.3）
+        ctx.log(`带图发帖失败 @${entity.profile.handle}（降级纯文本重发）: ${String(err)}`);
+        const res = await ctx.api.createPost(token, spec.text, spec.replyToId, spec.quoteOfId);
+        id = res.id;
+      }
+    } else {
+      const res = await ctx.api.createPost(token, spec.text, spec.replyToId, spec.quoteOfId);
+      id = res.id;
+    }
   } catch (err) {
     ctx.log(`发帖失败 @${entity.profile.handle}: ${String(err)}`);
     return null;
@@ -68,11 +88,12 @@ export async function commitPost(entity: Entity, spec: CommitSpec, ctx: EngineCt
     shape: spec.shape,
     postId: id,
     ...(spec.intent !== undefined ? { intent: spec.intent } : {}),
+    ...(mediaAttached ? { mediaAttached: true } : {}),
     ...(spec.poolId !== undefined ? { poolId: spec.poolId } : {}),
     ...(spec.grammar !== undefined ? { entryId: `${spec.grammar}｜${spec.mode ?? ''}` } : {}),
     ...(spec.replyToId !== undefined ? { targetPostId: spec.replyToId } : {}),
     ...(spec.quoteOfId !== undefined ? { targetPostId: spec.quoteOfId } : {}),
   });
 
-  return { id, rootId };
+  return { id, rootId, mediaAttached };
 }

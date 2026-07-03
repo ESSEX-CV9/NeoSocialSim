@@ -5,7 +5,7 @@ import type { LifeLineEntry } from '@socialsim/shared';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { NpcStateStore } from '../state/npc-state-store.js';
 import { AgentRuntime } from '../llm/agent-runtime.js';
-import { createReadToolExecutor, fmtSimDateTime, type ToolExecutor } from '../llm/tools.js';
+import { createReadToolExecutor, fmtSimDateTime, type ToolExecutor, type ToolExecutorOptions } from '../llm/tools.js';
 import { searchArchivedLifelines } from '../llm/tool-defs.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
 import { renderLifeLines, renderRecentEvents, renderSelfTimeline, type PromptLiveContext } from '../prompt/live-context.js';
@@ -112,7 +112,7 @@ export function createCaToolExecutor(
   api: ApiClient,
   store: NpcStateStore,
   userId: string,
-  options?: { timelineLimit?: number },
+  options?: ToolExecutorOptions,
 ): ToolExecutor {
   const base = createReadToolExecutor(api, options);
   return {
@@ -162,7 +162,11 @@ export async function runContextAssembly(
   }
   const runtime = new AgentRuntime(
     provider,
-    createCaToolExecutor(api, store, entity.profile.userId, { timelineLimit }),
+    createCaToolExecutor(api, store, entity.profile.userId, {
+      timelineLimit,
+      mediaLimit: req<number>(tuning, 'media.searchLimit'),
+      mediaRating: req<string>(tuning, 'media.searchRating'),
+    }),
   );
   const res = await scheduler.enqueue('normal', `CA:${entity.profile.handle}`, () =>
     runtime.run({

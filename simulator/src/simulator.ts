@@ -392,8 +392,8 @@ export class Simulator {
     const prompt = buildPersonaPrompt(this.config.dataDir, worldId, e, this.previewTask(preq), this.tuning, undefined, { live });
     try {
       const maxTokens = req<number>(this.tuning, 'context.rp.maxOutputTokens');
-      const text = await runRpGeneration(rp.provider, rp.model, this.llmScheduler, prompt.system, '', maxTokens);
-      return text ? { text } : { text: null, message: '大模型未产出内容' };
+      const gen = await runRpGeneration(rp.provider, rp.model, this.llmScheduler, prompt.system, '', maxTokens);
+      return gen ? { text: gen.text } : { text: null, message: '大模型未产出内容' };
     } catch (err) {
       return { text: null, message: `大模型调用失败：${String(err)}` };
     }

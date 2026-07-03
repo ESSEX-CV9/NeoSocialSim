@@ -1,5 +1,6 @@
 import type { ToolDefinition } from './types.js';
 import { LIVE_TOOL_DEFS } from './tool-defs.js';
+import { shapeSearchResults } from './media-tools.js';
 import type { ApiClient } from '../api-client.js';
 
 export interface ToolExecutor {
@@ -14,10 +15,14 @@ export interface ToolContext {
   handle: string;
 }
 
-/** 工具执行的可调项（微型截断禁令：帖子正文不截；列表默认条数从 tuning context.* 传入）。 */
+/** 工具执行的可调项（微型截断禁令：帖子正文不截；列表默认条数从 tuning context.* / media.* 传入）。 */
 export interface ToolExecutorOptions {
   /** browse_timeline / search 类列表工具的默认条数（LLM 传 limit 可覆盖）。 */
   timelineLimit?: number;
+  /** search_media 整形后返回的候选条数上限（tuning media.searchLimit）。 */
+  mediaLimit?: number;
+  /** search_media 的分级参数（tuning media.searchRating，作者的设置非审查闸）。 */
+  mediaRating?: string;
 }
 
 /**
@@ -133,10 +138,13 @@ export function createToolExecutor(api: ApiClient, options?: ToolExecutorOptions
           return JSON.stringify({ success: true });
         }
         case 'search_media': {
-          const params = new URLSearchParams({ q: input.query as string });
-          if (input.source) params.set('source', input.source as string);
-          const data = await api.get(`/api/media-search?${params}`, ctx.token);
-          return JSON.stringify(data);
+          // 整形编号候选（CA 备料的图候选是参考素材：编号+描述即可，原始 URL 不进上下文）
+          const { results } = await api.searchMedia(ctx.token, input.query as string, {
+            ...(input.source ? { source: input.source as string } : {}),
+            ...(options?.mediaRating ? { rating: options.mediaRating } : {}),
+          });
+          if (!results.length) return JSON.stringify({ results: [], note: '没搜到，可换关键词或换图源再试' });
+          return JSON.stringify(shapeSearchResults(results, options?.mediaLimit ?? 12));
         }
         default:
           return JSON.stringify({ error: `Unknown tool: ${name}` });

@@ -6,7 +6,8 @@ import type { EngineCtx } from '../systems/sm/engine-ctx.js';
 import type { ReplyIntent } from '../state/inner-state.js';
 import type { ContentRequest, ContentSource, RenderedContent } from './types.js';
 import { runContextAssembly } from '../agents/ca.js';
-import { runRpGeneration } from '../agents/rp.js';
+import { runRpGeneration, type RpMediaTools } from '../agents/rp.js';
+import { MediaSession, createMediaToolExecutor } from '../llm/media-tools.js';
 import { buildPersonaPrompt, readCharacterProfile, type PromptTarget } from '../prompt/persona-prompt.js';
 import { assembleLiveContext } from '../prompt/live-context.js';
 import { req } from '../systems/sm/util.js';
@@ -46,6 +47,10 @@ export function buildTask(request: ContentRequest, target?: PromptTarget): strin
   if (request.topic) {
     const bound = Object.values(request.topic.bindings);
     parts.push(`话题：${request.topic.scene}${bound.length ? `，围绕 ${bound.join('、')}` : ''}`);
+  }
+  // 配图张数是引擎的形态决定（§6.2）；执行靠注入的媒体工具，任务块只交代要求。不配图时无此行也无工具。
+  if (request.media) {
+    parts.push(`本帖配图，找 ${request.media.count} 张左右——先用媒体工具选定（attach_media 按编号），再写正文；找不到相称的可少配`);
   }
   return `${parts.join('。')}。`;
 }
@@ -115,11 +120,22 @@ export class LlmContentSource implements ContentSource {
       const genre: BandExampleGenre = request.shape === 'reply' ? '回复' : request.shape === 'quote' ? '引用' : '帖子';
       const prompt = buildPersonaPrompt(this.dataDir, worldId, entity, task, ctx.tuning, target, { live, genre, rng });
 
-      // 4) RP 生成
+      // 4) RP 生成。媒体工具注入闸（§6.2）：纯 LLM 恒注入（配不配归她）；
+      //    半 LLM 仅当引擎的动作请求带 media 字段时注入——不注入则无从配图，不写"不要配图"式叮嘱。
       const maxTokens = req<number>(ctx.tuning, 'context.rp.maxOutputTokens');
-      const text = await runRpGeneration(rp.provider, rp.model, this.scheduler, prompt.system, material, maxTokens);
-      if (!text) return null;
-      return { text, source: 'llm' };
+      let media: RpMediaTools | undefined;
+      if (entity.profile.drivingMode === 'pure_llm' || request.media) {
+        const session = new MediaSession();
+        media = {
+          executor: createMediaToolExecutor(this.api, ctx.tuning, session, { store: ctx.store, uid: entity.profile.userId }),
+          session,
+          toolContext: { token: entity.auth.token, adminToken: this.adminToken, userId: entity.profile.userId, handle: entity.profile.handle },
+          maxSteps: req<number>(ctx.tuning, 'context.rp.maxSteps'),
+        };
+      }
+      const gen = await runRpGeneration(rp.provider, rp.model, this.scheduler, prompt.system, material, maxTokens, media);
+      if (!gen) return null;
+      return { text: gen.text, source: 'llm', ...(gen.mediaIds.length ? { mediaIds: gen.mediaIds } : {}) };
     } catch (err) {
       ctx.log(`LLM 生成失败 @${entity.profile.handle}：${String(err)}`);
       return null;

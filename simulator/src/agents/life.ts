@@ -6,8 +6,9 @@ import type { ApiClient } from '../api-client.js';
 import type { Entity } from '../ecs/types.js';
 import type { NpcStateStore } from '../state/npc-state-store.js';
 import { AgentRuntime, type AgentLogEntry } from '../llm/agent-runtime.js';
-import type { ToolExecutor } from '../llm/tools.js';
+import type { ToolContext, ToolExecutor } from '../llm/tools.js';
 import { searchMedia } from '../llm/tool-defs.js';
+import { MediaSession, createMediaToolExecutor } from '../llm/media-tools.js';
 import { fmtSimTime, renderLifeLines, renderRecentEvents, renderSelfTimeline, type PromptLiveContext } from '../prompt/live-context.js';
 import { req } from '../systems/sm/util.js';
 import { logger } from '../logger.js';
@@ -185,7 +186,7 @@ function lifeToolDefs(): ToolDefinition[] {
     },
     {
       name: 'link_media',
-      description: '给一条事关联素材（先用 search_media 搜到候选再关联）。',
+      description: '给一条事关联素材（先用 search_media 拿编号候选，再用编号 n 关联）。',
       input_schema: {
         type: 'object',
         properties: {
@@ -194,8 +195,11 @@ function lifeToolDefs(): ToolDefinition[] {
             type: 'array',
             items: {
               type: 'object',
-              properties: { url: { type: 'string' }, note: { type: 'string', description: '这素材是什么' } },
-              required: ['url'],
+              properties: {
+                n: { type: 'number', description: 'search_media 返回的候选编号' },
+                note: { type: 'string', description: '这素材是什么' },
+              },
+              required: ['n'],
             },
           },
         },
@@ -217,7 +221,10 @@ function createLifeExecutor(
 ): ToolExecutor {
   const uid = entity.profile.userId;
   const maxActive = req<number>(tuning, 'life.maxActiveLines');
-  async function execute(name: string, input: Record<string, unknown>): Promise<string> {
+  // 搜素材走共享媒体执行器（整形编号候选，编号→URL 映射在会话侧），link_media 按编号解析
+  const mediaSession = new MediaSession();
+  const mediaExec = createMediaToolExecutor(api, tuning, mediaSession, { store, uid });
+  async function execute(name: string, input: Record<string, unknown>, toolCtx: ToolContext): Promise<string> {
     try {
       switch (name) {
         case 'update_line': {
@@ -300,20 +307,29 @@ function createLifeExecutor(
           const id = String(input.id ?? '');
           const cur = store.listLifeLines(uid).find((l) => l.id === id);
           if (!cur) return JSON.stringify({ error: `没有进行中的条目 id=${id}` });
-          const items = (Array.isArray(input.items) ? (input.items as Array<Record<string, unknown>>) : [])
-            .filter((x) => typeof x.url === 'string' && x.url)
-            .map((x): LifeMediaRef => ({ url: String(x.url), ...(typeof x.note === 'string' && x.note ? { note: x.note } : {}) }));
-          if (!items.length) return JSON.stringify({ error: 'items 为空' });
+          const items: LifeMediaRef[] = [];
+          for (const x of Array.isArray(input.items) ? (input.items as Array<Record<string, unknown>>) : []) {
+            const note = typeof x.note === 'string' && x.note ? x.note : undefined;
+            if (Number.isFinite(Number(x.n))) {
+              const cand = mediaSession.get(Number(x.n));
+              if (!cand) continue;
+              items.push({
+                ...(cand.url ? { url: cand.url } : {}),
+                ...(cand.mediaId ? { mediaId: cand.mediaId } : {}),
+                note: note ?? cand.label,
+              });
+            } else if (typeof x.url === 'string' && x.url) {
+              // 备选：控制口/老日志里的直接 URL 仍收
+              items.push({ url: x.url, ...(note ? { note } : {}) });
+            }
+          }
+          if (!items.length) return JSON.stringify({ error: 'items 为空或编号无效（先用 search_media 拿候选）' });
           store.upsertLifeLine(uid, { ...cur, media: [...(cur.media ?? []), ...items], updatedAt: nowSim });
           applied.push(`「${cur.title}」关联素材 ${items.length} 个`);
           return JSON.stringify({ ok: true });
         }
-        case 'search_media': {
-          const params = new URLSearchParams({ q: String(input.query ?? '') });
-          if (typeof input.source === 'string' && input.source) params.set('source', input.source);
-          const data = await api.get(`/api/media-search?${params}`, entity.auth?.token);
-          return JSON.stringify(data);
-        }
+        case 'search_media':
+          return mediaExec.execute(name, input, toolCtx);
         default:
           return JSON.stringify({ error: `Unknown tool: ${name}` });
       }

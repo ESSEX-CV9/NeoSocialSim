@@ -28,6 +28,12 @@ export interface ContentRequest {
   topic?: PostTopic | null;
   /** 被回复 / 被引用帖（回复 / 引用形态）。大模型实现要读父帖；模板实现一般用 topic。 */
   parentPost?: WorldPost;
+  /**
+   * 半 LLM 配图注入闸（设计 §6.2）：引擎定"本帖配图、找几张"，有此字段才给措辞方注入媒体工具；
+   * 无此字段不注入，措辞方无从配图（能力边界=工具边界，不靠"不要配图"式叮嘱）。
+   * 纯 LLM 不看此字段（媒体工具恒注入，配不配归她）。取值由形态抽样产出（L5），当前可经剧本/控制口指定。
+   */
+  media?: { count: number };
 }
 
 /** 产出的内容 + 追溯信息（poolId/grammar 仅模板来源有，供轨迹与 sim_post_meta）。 */
@@ -40,4 +46,6 @@ export interface RenderedContent {
   topic?: PostTopic;
   poolId?: string;
   grammar?: string;
+  /** 已入库的附件媒体 id（大模型来源经媒体工具选定；发布端带 mediaIds 发帖，失败降级纯文本）。 */
+  mediaIds?: string[];
 }

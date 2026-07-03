@@ -32,11 +32,30 @@ export const likePost: ToolDefinition = {
 
 export const searchMedia: ToolDefinition = {
   name: 'search_media',
-  description: '按关键词搜图，返回可配到帖子的候选。',
+  description: '按关键词搜图素材，返回编号候选（编号 n 供后续选定/关联时指认）。没搜到可换关键词再搜。',
   input_schema: {
     type: 'object',
     properties: { query: { type: 'string' }, source: { type: 'string', description: '图源（选填）' } },
     required: ['query'],
+  },
+};
+
+/** RP 媒体工具（设计 m5-context-assembly §6.1：一套实现两档共用，注入与否由驱动模式/注入闸定）。 */
+export const readLineMedia: ToolDefinition = {
+  name: 'read_line_media',
+  description:
+    '看你生活线上挂着的素材（你自己的照片——同一件事的帖子该用同一组素材，别每次配不相干的图）。返回编号候选。',
+  input_schema: { type: 'object', properties: {} },
+};
+
+export const attachMedia: ToolDefinition = {
+  name: 'attach_media',
+  description:
+    '把选好的素材定为本帖附件（用 search_media / read_line_media 返回的编号 n）。发帖时附件随帖带出；某个失败会告诉你，可换素材或直接纯文本发。',
+  input_schema: {
+    type: 'object',
+    properties: { ns: { type: 'array', items: { type: 'number' }, description: '候选编号列表（按想要的顺序）' } },
+    required: ['ns'],
   },
 };
 

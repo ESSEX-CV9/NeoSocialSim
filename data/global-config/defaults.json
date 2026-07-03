@@ -253,7 +253,7 @@
     "recentWindow": { "posts": 20, "simHours": 48 },
     "recentEventsCap": 50,
     "thread": { "maxDepth": 30, "repliesLimit": 50 },
-    "rp": { "contextCharCap": 60000, "maxOutputTokens": 1024 },
+    "rp": { "contextCharCap": 60000, "maxOutputTokens": 1024, "maxSteps": 8 },
     "ca": { "contextCharCap": 60000, "maxOutputTokens": 8192, "maxSteps": 12, "timelineLimit": 30 },
     "status": { "contextCharCap": 30000, "maxOutputTokens": 1024 },
     "inbound": {
@@ -261,6 +261,12 @@
       "scanLimit": 30,
       "maxPagesPerScan": 5
     }
+  },
+  "media": {
+    "_note": "RP 媒体工具（docs/llm-layer/m5-context-assembly.md §6）。searchLimit=搜媒体整形后返回给 LLM 的候选条数上限；maxAttachments=一帖附件张数安全阀（记账员闸，内容盲，站方上限 20 之内）；searchRating=搜图分级参数默认值（作者的设置而非审查闸：safe|all|r18）。",
+    "searchLimit": 12,
+    "maxAttachments": 9,
+    "searchRating": "all"
   },
   "signals": {
     "_note": "计数信号（作者公式可引用的世界读数，见 shared SIGNAL_NAMES）。minsSinceLastPostCap=距上帖分钟的封顶（从未发帖/太久没发按此值，防天文数字炸公式）。",

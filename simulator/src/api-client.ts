@@ -35,13 +35,35 @@ export class ApiClient {
     return res as LoginResult;
   }
 
-  /** 发帖。replyToId=回复、quoteOfId=引用（服务端互斥，二者同给 400——调用方先保证只给一个）。 */
-  async createPost(token: string, content: string, replyToId?: string, quoteOfId?: string): Promise<{ id: string }> {
-    const body: Record<string, string> = { content };
+  /**
+   * 发帖。replyToId=回复、quoteOfId=引用（服务端互斥，二者同给 400——调用方先保证只给一个）；
+   * mediaIds=已入库附件（服务端 integer[]，≤20，有媒体时 content 可空）。
+   */
+  async createPost(token: string, content: string, replyToId?: string, quoteOfId?: string, mediaIds?: string[]): Promise<{ id: string }> {
+    const body: Record<string, unknown> = { content };
     if (replyToId) body.replyToId = replyToId;
     if (quoteOfId) body.quoteOfId = quoteOfId;
+    if (mediaIds?.length) body.mediaIds = mediaIds.map((m) => Number(m));
     const res = await this.post('/api/posts', body, token) as { post: { id: string | number } };
     return { id: String(res.post.id) };
+  }
+
+  /**
+   * 关键字搜图（本人 token）。返回原始候选（url/preview/source/title/width/height）——
+   * 给 LLM 前须经 media-tools 整形编号，别整包塞上下文。
+   */
+  async searchMedia(token: string, q: string, opts?: { source?: string; rating?: string }): Promise<{ results: any[] }> {
+    const params = new URLSearchParams({ q });
+    if (opts?.source) params.set('source', opts.source);
+    if (opts?.rating) params.set('rating', opts.rating);
+    return await this.get(`/api/media-search?${params}`, token);
+  }
+
+  /** 外链下载入库（本人 token）→ MediaView（id 供带 mediaIds 发帖；pixiv 等防盗链 Referer 由服务端按 host 规则处理）。 */
+  async mediaFromUrl(token: string, url: string, source?: string): Promise<{ id: number; type: string; url: string }> {
+    const body: Record<string, string> = { url };
+    if (source) body.source = source;
+    return await this.post('/api/media/from-url', body, token) as { id: number; type: string; url: string };
   }
 
   async likePost(token: string, postId: string): Promise<void> {

@@ -23,18 +23,20 @@ export async function composeTopPost(entity: Entity, ctx: EngineCtx, rng: () => 
       ...(rc.poolId !== undefined ? { poolId: rc.poolId } : {}),
       ...(rc.grammar !== undefined ? { grammar: rc.grammar } : {}),
       source: rc.source,
+      ...(rc.mediaIds?.length ? { mediaIds: rc.mediaIds } : {}),
     },
     ctx,
   );
   if (!r) return false;
+  const mediaNote = r.mediaAttached ? `（配图 ${rc.mediaIds!.length} 张）` : '';
   entity.flags.lastPostAt = ctx.simNow;
-  ctx.log(`📝 ${entity.profile.displayName} 发帖：「${rc.text}」`);
+  ctx.log(`📝 ${entity.profile.displayName} 发帖：「${rc.text}」${mediaNote}`);
 
   // 闭环收尾：自己发的帖也是「发生在自己身上的事」，进流水 + 待回写列表、由统一打包触发（CA→RP→Status）。
   recordNpcEvent(entity, {
     kind: 'own_post_published',
     simTime: ctx.simNow,
-    description: `你发了一条帖：「${rc.text}」`,
+    description: `你发了一条帖：「${rc.text}」${mediaNote}`,
     postId: r.id,
   }, ctx.statusQueue, ctx.tuning);
 

@@ -133,6 +133,7 @@ export async function doReply(
       ...(rc.poolId !== undefined ? { poolId: rc.poolId } : {}),
       ...(rc.grammar !== undefined ? { grammar: rc.grammar } : {}),
       source: rc.source,
+      ...(rc.mediaIds?.length ? { mediaIds: rc.mediaIds } : {}),
     },
     ctx,
   );

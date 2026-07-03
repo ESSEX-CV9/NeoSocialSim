@@ -9,6 +9,7 @@ import type { NpcStateStore } from '../state/npc-state-store.js';
 import type { ToolDefinition } from '../llm/types.js';
 import type { ToolExecutor } from '../llm/tools.js';
 import { AgentRuntime } from '../llm/agent-runtime.js';
+import { MediaSession, createMediaToolExecutor, mediaToolDefs } from '../llm/media-tools.js';
 import { assembleLiveContext } from '../prompt/live-context.js';
 import { buildPersonaPrompt, readCharacterProfile, type PromptTarget } from '../prompt/persona-prompt.js';
 import { runContextAssembly } from '../agents/ca.js';
@@ -44,6 +45,8 @@ interface RoundOutcome {
   declined?: string;
   likes: number;
   intentsAdded: number;
+  /** 实际随帖发出的附件数（她自己选的；挂载失败降级后为 0）。 */
+  mediaCount: number;
 }
 
 /**
@@ -60,7 +63,9 @@ const ROUND_MECHANICS =
   '- submit_reply 回复某条帖（挂在它下面，只有点进串的人看到；也可以回自己的帖盖楼）；\n' +
   '- submit_quote 引用某条帖（把它转到你自己主页评一句，你的粉丝都看得到）；\n' +
   '上下文里每条帖前面的 [帖 N] 就是它的 id，回复/引用/点赞都用它指认对象。\n' +
-  '另外：decline 不发/不回应（说下原因，这完全合法）；add_intent 往自己的计划里加一条"晚点再发"；like_post 顺手点赞。做完就停。';
+  '另外：decline 不发/不回应（说下原因，这完全合法）；add_intent 往自己的计划里加一条"晚点再发"；like_post 顺手点赞。\n' +
+  '想配图就自己配：search_media 搜素材、read_line_media 看自己生活线上挂着的素材（同一件事用同一组图）、' +
+  'attach_media 按编号选定——先选好再发，附件会随帖带出；找不到合适的就纯文本发。做完就停。';
 
 function roundToolDefs(): ToolDefinition[] {
   return [
@@ -218,11 +223,14 @@ export class RpRoundRunner {
       });
 
       // 回合工具循环。形态归她：三个发帖工具三种形态，引擎不再按触发类型代订（挂串/引用的对象由工具参数指认）。
-      const outcome: RoundOutcome = { likes: 0, intentsAdded: 0 };
+      // 媒体工具恒注入（设计 §6.2：纯 LLM 配不配图归她）——编号候选与已选附件在会话侧持有。
+      const mediaSession = new MediaSession();
+      const mediaExec = createMediaToolExecutor(this.api, this.tuning, mediaSession, { store: this.store, uid });
+      const outcome: RoundOutcome = { likes: 0, intentsAdded: 0, mediaCount: 0 };
       let replyRootId: string | undefined; // submit_reply 校验时顺手取父帖串根，供 commit 落 meta
       const executor: ToolExecutor = {
-        definitions: roundToolDefs(),
-        execute: async (name, input) => {
+        definitions: [...roundToolDefs(), ...mediaToolDefs()],
+        execute: async (name, input, toolCtx) => {
           try {
             switch (name) {
               case 'submit_post':
@@ -270,6 +278,10 @@ export class RpRoundRunner {
                 outcome.likes++;
                 return JSON.stringify({ ok: true });
               }
+              case 'search_media':
+              case 'read_line_media':
+              case 'attach_media':
+                return mediaExec.execute(name, input, toolCtx);
               default:
                 return JSON.stringify({ error: `Unknown tool: ${name}` });
             }
@@ -292,32 +304,36 @@ export class RpRoundRunner {
       if (outcome.submitted !== undefined) {
         const shape = outcome.submittedShape ?? 'standalone';
         const targetId = outcome.submittedTargetId;
+        const mediaIds = mediaSession.attachedIds();
         const r = await commitPost(entity, {
           text: outcome.submitted,
           shape,
           ...(shape === 'reply' && targetId ? { replyToId: targetId, rootId: replyRootId ?? targetId } : {}),
           ...(shape === 'quote' && targetId ? { quoteOfId: targetId } : {}),
           source: 'llm',
+          ...(mediaIds.length ? { mediaIds } : {}),
         }, ctx);
         if (r) {
           outcome.postId = r.id;
+          outcome.mediaCount = r.mediaAttached ? mediaIds.length : 0;
           entity.flags.lastPostAt = ctx.simNow;
           spendEnergy(entity, energyCosts(this.tuning).compose);
           resetBoredom(entity, this.tuning);
           const targetPost = targetId ? await ctx.view.postById(targetId) : undefined;
           const targetWho = `@${targetPost?.authorHandle ?? '?'}`;
+          const mediaNote = outcome.mediaCount ? `（配图 ${outcome.mediaCount} 张）` : '';
           recordNpcEvent(entity, {
             kind: shape === 'reply' ? 'own_reply_sent' : 'own_post_published',
             simTime: ctx.simNow,
             description:
               shape === 'reply'
-                ? `你回复了 ${targetWho} 的帖「${targetPost?.text ?? ''}」：「${outcome.submitted}」`
+                ? `你回复了 ${targetWho} 的帖「${targetPost?.text ?? ''}」：「${outcome.submitted}」${mediaNote}`
                 : shape === 'quote'
-                  ? `你引用了 ${targetWho} 的帖「${targetPost?.text ?? ''}」并说：「${outcome.submitted}」`
-                  : `你发了一条帖：「${outcome.submitted}」`,
+                  ? `你引用了 ${targetWho} 的帖「${targetPost?.text ?? ''}」并说：「${outcome.submitted}」${mediaNote}`
+                  : `你发了一条帖：「${outcome.submitted}」${mediaNote}`,
             postId: r.id,
           }, ctx.statusQueue, this.tuning);
-          ctx.log(`📝 ${entity.profile.displayName}（RP 回合·${shape}）发出：「${outcome.submitted}」`);
+          ctx.log(`📝 ${entity.profile.displayName}（RP 回合·${shape}）发出：「${outcome.submitted}」${mediaNote}`);
         }
       }
       if (trigger.kind === 'intent') {
@@ -332,7 +348,7 @@ export class RpRoundRunner {
         kind: 'rp_round',
         taskLabel: `RP:@${handle}`,
         summary: outcome.postId
-          ? `[${trigger.kind}] 发出「${(outcome.submitted ?? '').slice(0, 80)}」`
+          ? `[${trigger.kind}] 发出「${(outcome.submitted ?? '').slice(0, 80)}」${outcome.mediaCount ? `（配图 ${outcome.mediaCount}）` : ''}`
           : `[${trigger.kind}] ${outcome.declined ? `不回应：${outcome.declined}` : '无产出'}${outcome.likes ? `；赞 ${outcome.likes}` : ''}`,
         detail: JSON.stringify({ trigger: trigger.kind, task, system: prompt.system, material, log: res.log, outcome }),
       });

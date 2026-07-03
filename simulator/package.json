@@ -17,6 +17,7 @@
     "smoke:ca": "tsx src/agents/ca.smoke.ts",
     "smoke:round": "tsx src/systems/rp-round.smoke.ts",
     "smoke:inbound": "tsx src/systems/inbound-mail.smoke.ts",
+    "smoke:media": "tsx src/llm/media.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
