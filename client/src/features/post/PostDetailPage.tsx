@@ -14,8 +14,8 @@ import { usePagedQuery } from '../../components/usePagedQuery';
 import { useI18n } from '../../i18n/I18nContext';
 import { ReplyThread } from './ReplyThread';
 
-/** 楼中楼部分展开：每条直接回复附带的子回复条数（服务端选取：楼主回复优先） */
-const CHILD_PREVIEW = 2;
+/** 楼中楼部分展开条数：整组最多 4 张卡 = 层主 1 + 楼中楼 3（服务端沿对话链选取，楼主回复优先） */
+const CHILD_PREVIEW = 3;
 /** 祖先链向上回溯的安全上限 */
 const ANCESTOR_CAP = 20;
 

@@ -135,7 +135,8 @@ export function registerPostsRoutes(app: FastifyInstance, deps: PostsRoutesDeps)
               type: 'integer',
               minimum: 0,
               maximum: 5,
-              description: '每条回复附带的子回复条数（楼中楼部分展开：楼主回复优先）；缺省 0 不附带',
+              description:
+                '每条回复附带的楼中楼条数（沿对话链下钻：楼主回复优先→层主互回次之，链走完用其他直接子回复补足）；缺省 0 不附带',
             },
           },
         } as const,

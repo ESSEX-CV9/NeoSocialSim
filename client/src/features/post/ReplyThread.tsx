@@ -21,8 +21,9 @@ export function ReplyThread({ reply }: { reply: PostView }) {
   });
 
   const children = expanded && full.data ? full.data.items : (reply.children ?? []);
-  const hiddenCount = Math.max(0, reply.replyCount - children.length);
-  const showMore = !expanded && hiddenCount > 0;
+  // children 沿对话链可含更深层的帖；「还有藏起来的」按层主的直接子回复数对比其中的直接子回复条数
+  const directShown = children.filter((c) => c.replyToId === reply.id).length;
+  const showMore = !expanded && reply.replyCount > directShown;
   const hasBelow = children.length > 0 || showMore || (expanded && full.isLoading);
 
   return (

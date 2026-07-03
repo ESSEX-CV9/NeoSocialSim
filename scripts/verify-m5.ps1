@@ -266,6 +266,12 @@ try {
   $one = (Invoke-RestMethod "$api/posts/$($pA.id)/replies?children=1").items
   $pbOne = @($one | Where-Object { $_.id -eq $pB.id })[0]
   Assert "focal author's subreply picked first" ((@($pbOne.children).Count -eq 1) -and ($pbOne.children[0].id -eq $pC.id))
+  # 链下钻：pB(vbob) <- pC(valice) <- pF(vbob 再回) —— children=3 应沿链带出 pF，再用 pE 补足
+  $pF = Post-Admin "$api/admin/posts" @{ authorId = $bobId; content = 'chain reply back'; createdAt = ($t3 + 600000); replyToId = $pC.id }
+  $chain = (Invoke-RestMethod "$api/posts/$($pA.id)/replies?children=3").items
+  $pbChain = @($chain | Where-Object { $_.id -eq $pB.id })[0]
+  $chainIds = @($pbChain.children | ForEach-Object { $_.id })
+  Assert "chain descent covers back-and-forth" ((@($chainIds).Count -eq 3) -and ($chainIds[0] -eq $pC.id) -and ($chainIds[1] -eq $pF.id) -and ($chainIds -contains $pE.id))
 
   # === Simulator Status ===
   Write-Output "`n--- Simulator Status ---"

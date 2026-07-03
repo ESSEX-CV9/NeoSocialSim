@@ -112,8 +112,10 @@ export class PostsService {
   }
 
   /**
-   * 某帖的直接回复页。childLimit > 0 时每条回复附带楼中楼部分展开（children）：
-   * 焦点帖楼主的回复优先 → 层主自己的互回次之 → 其余按时间正序，取前 childLimit 条（X 详情页行为）。
+   * 某帖的直接回复页。childLimit > 0 时每条回复附带楼中楼部分展开（children，X 详情页行为）：
+   * 先沿**对话链**下钻——每层在子回复里挑一条（焦点帖楼主的回复优先 → 层主的互回次之 → 其余取最早）
+   * 接着往下走，直到 childLimit 条或链走完（覆盖"楼主回复层主、层主再回"的互回串）；
+   * 链走完还有名额再用层主的其他直接子回复补足。children 顺序即链序（链内天然时间正序）。
    */
   listReplies(
     postId: number,
@@ -128,27 +130,60 @@ export class PostsService {
     const rows = postsRepo.listReplies(db, postId, viewerId, decodeTsIdCursor(cursor), pageSize + 1);
     const page = this.toPage(rows, pageSize, viewerId);
     if (childLimit > 0 && page.items.length > 0) {
-      const childRows = postsRepo.listChildrenForParents(
-        db,
-        page.items.map((v) => v.id),
-        viewerId,
-      );
-      const byParent = new Map<number, typeof childRows>();
-      for (const r of childRows) {
-        const arr = byParent.get(r.reply_to_id!) ?? [];
-        arr.push(r);
-        byParent.set(r.reply_to_id!, arr);
+      type Row = ReturnType<typeof postsRepo.listChildrenForParents>[number];
+      const byParent = new Map<number, Row[]>();
+      const loaded = new Set<number>();
+      const load = (parentIds: number[]) => {
+        const need = parentIds.filter((id) => !loaded.has(id));
+        if (!need.length) return;
+        for (const id of need) loaded.add(id);
+        for (const r of postsRepo.listChildrenForParents(db, need, viewerId)) {
+          const arr = byParent.get(r.reply_to_id!) ?? [];
+          arr.push(r);
+          byParent.set(r.reply_to_id!, arr);
+        }
+      };
+
+      const groups = page.items.map((item) => ({
+        item,
+        picked: [] as Row[],
+        pickedIds: new Set<number>(),
+        rank: (authorId: number) =>
+          authorId === focal.author_id ? 0 : authorId === item.authorId ? 1 : 2,
+      }));
+
+      // 链下钻：逐层批量取数（每层一次 SQL），每组每层选一条接着走
+      load(page.items.map((v) => v.id));
+      let tips = groups.map((g) => ({ g, parentId: g.item.id }));
+      for (let level = 0; level < childLimit && tips.length > 0; level++) {
+        load(tips.map((t) => t.parentId));
+        const next: typeof tips = [];
+        for (const t of tips) {
+          const kids = (byParent.get(t.parentId) ?? []).filter((r) => !t.g.pickedIds.has(r.id));
+          if (!kids.length) continue;
+          const best = [...kids].sort(
+            (a, b) => t.g.rank(a.author_id) - t.g.rank(b.author_id) || a.created_at - b.created_at || a.id - b.id,
+          )[0]!;
+          t.g.picked.push(best);
+          t.g.pickedIds.add(best.id);
+          if (t.g.picked.length < childLimit) next.push({ g: t.g, parentId: best.id });
+        }
+        tips = next;
       }
-      for (const item of page.items) {
-        const all = byParent.get(item.id);
-        if (!all?.length) continue;
-        const rank = (authorId: number) =>
-          authorId === focal.author_id ? 0 : authorId === item.authorId ? 1 : 2;
-        const picked = [...all]
-          .sort((a, b) => rank(a.author_id) - rank(b.author_id) || a.created_at - b.created_at || a.id - b.id)
-          .slice(0, childLimit)
-          .sort((a, b) => a.created_at - b.created_at || a.id - b.id); // 展示仍按时间序
-        item.children = this.buildViews(picked, viewerId);
+      // 名额未满：用层主的其他直接子回复补足（同排序）
+      for (const g of groups) {
+        if (g.picked.length >= childLimit) continue;
+        const rest = (byParent.get(g.item.id) ?? [])
+          .filter((r) => !g.pickedIds.has(r.id))
+          .sort((a, b) => g.rank(a.author_id) - g.rank(b.author_id) || a.created_at - b.created_at || a.id - b.id);
+        for (const r of rest) {
+          if (g.picked.length >= childLimit) break;
+          g.picked.push(r);
+          g.pickedIds.add(r.id);
+        }
+      }
+      for (const g of groups) {
+        if (g.picked.length) g.item.children = this.buildViews(g.picked, viewerId);
       }
     }
     return page;
