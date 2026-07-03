@@ -5,12 +5,14 @@ import {
   LLM_ROLES,
   mergeCallParams,
   normalizeLlmConfig,
+  normalizeLlmPolicy,
   type LlmCallParams,
   type LlmConfigFile,
   type LlmMediaSwitches,
   type LlmModelEntry,
   type LlmProviderEntry,
   type LlmRoleId,
+  type LlmWorldPolicy,
 } from '@socialsim/shared';
 import type { LLMProvider } from './types.js';
 import { createProvider } from './provider-factory.js';
@@ -25,6 +27,9 @@ import { createProvider } from './provider-factory.js';
  * 环节的模型选择 roles[环节] = 'high' | 'low' | '提供商id|模型id'；缺省用环节元数据的 defaultChoice。
  * 引用无效（提供商不存在/无 key/引用畸形）逐级回退：直指 → high 档 → null。
  * vision 环节额外要求命中模型带「能看图」标记，且 media.captionEnabled 开启才可解析（作者显式开关）。
+ *
+ * 世界级策略覆盖（设计 §1.5）：档位 / 环节 / media 开关逐项按 世界 policy > 实例配置 > 内置默认 取值；
+ * 供应商与模型只有实例级。policy 随活动世界由 simulator 加载传入。
  */
 
 const repoRoot = resolvePath(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -51,6 +56,8 @@ export class LlmRegistry implements LlmResolver {
     private file: LlmConfigFile,
     /** provider 构造注入口（冒烟替身用；缺省真工厂）。 */
     private factory: typeof createProvider = createProvider,
+    /** 活动世界的策略覆盖（档位/环节/media 逐项覆盖实例级；空对象=全跟随实例级）。 */
+    private policy: LlmWorldPolicy = {},
   ) {}
 
   /** 配置文件路径（simulator 直读与 fs watch 共用）。 */
@@ -58,19 +65,36 @@ export class LlmRegistry implements LlmResolver {
     return DEFAULT_CONFIG_PATH;
   }
 
+  /** 世界策略文件路径。 */
+  static policyPath(dataDir: string, worldId: string): string {
+    return join(dataDir, 'worlds', worldId, 'llm-policy.json');
+  }
+
+  /** 读某世界的 llm-policy.json（容忍 BOM；无文件/解析失败 = 空策略，全跟随实例级）。 */
+  static loadPolicy(dataDir: string, worldId: string): LlmWorldPolicy {
+    const file = LlmRegistry.policyPath(dataDir, worldId);
+    if (!existsSync(file)) return {};
+    try {
+      const raw = readFileSync(file, 'utf-8').replace(/^﻿/, '');
+      return normalizeLlmPolicy(JSON.parse(raw));
+    } catch {
+      return {};
+    }
+  }
+
   /** 读 data/llm-config.json（v1 自动规范化为 v2）；无文件/无提供商返回 null（= 未配置大模型）。 */
-  static load(configPath?: string): LlmRegistry | null {
+  static load(configPath?: string, policy?: LlmWorldPolicy): LlmRegistry | null {
     const file = configPath ?? DEFAULT_CONFIG_PATH;
     if (!existsSync(file)) return null;
     const raw = readFileSync(file, 'utf-8').replace(/^﻿/, '');
     const cfg = normalizeLlmConfig(JSON.parse(raw));
     if (!cfg.providers.length) return null;
-    return new LlmRegistry(cfg);
+    return new LlmRegistry(cfg, createProvider, policy ?? {});
   }
 
   /** 从内存配置直建（冒烟/测试用，不读盘；同样过规范化，v1 形态的 fixture 也收）。 */
-  static fromConfig(cfg: unknown, factory?: typeof createProvider): LlmRegistry {
-    return new LlmRegistry(normalizeLlmConfig(cfg), factory);
+  static fromConfig(cfg: unknown, factory?: typeof createProvider, policy?: unknown): LlmRegistry {
+    return new LlmRegistry(normalizeLlmConfig(cfg), factory, policy === undefined ? {} : normalizeLlmPolicy(policy));
   }
 
   /** 至少有一个环节能解析出可用模型（simulator 以此判定「接了大模型」）。 */
@@ -78,21 +102,23 @@ export class LlmRegistry implements LlmResolver {
     return LLM_ROLES.some((r) => this.resolve(r.id) !== null);
   }
 
-  /** 看图能力两开关（作者显式开启，默认关；消费方为选图链路）。 */
+  /** 看图能力两开关（作者显式开启，默认关；世界 policy 逐项覆盖实例级）。 */
   media(): Required<LlmMediaSwitches> {
     return {
-      captionEnabled: this.file.media?.captionEnabled === true,
-      directVision: this.file.media?.directVision === true,
+      captionEnabled: (this.policy.media?.captionEnabled ?? this.file.media?.captionEnabled) === true,
+      directVision: (this.policy.media?.directVision ?? this.file.media?.directVision) === true,
     };
   }
 
   /** 解析某环节该用的（提供商实例, 模型, 能力）。vision 环节按设计加两道闸：能力标记 + captionEnabled。 */
   resolve(role: LlmRoleId): ResolvedLlm | null {
     const choice = this.choiceOf(role);
+    const high = this.policy.highModel ?? this.file.highModel;
+    const low = this.policy.lowModel ?? this.file.lowModel;
     let r: ResolvedLlm | null;
-    if (choice === 'high') r = this.resolveRef(this.file.highModel);
-    else if (choice === 'low') r = this.resolveRef(this.file.lowModel) ?? this.resolveRef(this.file.highModel);
-    else r = this.resolveRef(choice) ?? this.resolveRef(this.file.highModel);
+    if (choice === 'high') r = this.resolveRef(high);
+    else if (choice === 'low') r = this.resolveRef(low) ?? this.resolveRef(high);
+    else r = this.resolveRef(choice) ?? this.resolveRef(high);
     if (role === 'vision' && r) {
       if (!r.vision) return null; // 绑的模型没标「能看图」，视为不可用
       if (!this.media().captionEnabled) return null; // 图片描述未开启（作者显式开关）
@@ -109,7 +135,7 @@ export class LlmRegistry implements LlmResolver {
   }
 
   private choiceOf(role: LlmRoleId): string {
-    return this.file.roles?.[role] ?? LLM_ROLES.find((r) => r.id === role)?.defaultChoice ?? 'high';
+    return this.policy.roles?.[role] ?? this.file.roles?.[role] ?? LLM_ROLES.find((r) => r.id === role)?.defaultChoice ?? 'high';
   }
 
   /** 解析 '提供商id|模型id' 引用；提供商缺失/无 key/引用畸形返回 null。 */

@@ -107,6 +107,39 @@ export interface LlmConfigFile {
   media?: LlmMediaSwitches;
 }
 
+/**
+ * 世界级策略覆盖（`data/worlds/<id>/llm-policy.json`，设计 m5-llm-provider-config §1.5）：
+ * 只含要覆盖的项，逐项生效顺序 世界 policy > 实例 llm-config > 内置默认。
+ * 供应商/密钥/模型列表不进 policy——策略随世界，装机资产全局共享。
+ */
+export interface LlmWorldPolicy {
+  highModel?: string;
+  lowModel?: string;
+  roles?: Partial<Record<LlmRoleId, string>>;
+  media?: LlmMediaSwitches;
+}
+
+/** 规范化世界策略文件（simulator 直读与编辑器后端读写共用，单点唯一）。 */
+export function normalizeLlmPolicy(raw: unknown): LlmWorldPolicy {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const media = (r.media && typeof r.media === 'object' ? r.media : {}) as Record<string, unknown>;
+  return {
+    ...(typeof r.highModel === 'string' && r.highModel ? { highModel: r.highModel } : {}),
+    ...(typeof r.lowModel === 'string' && r.lowModel ? { lowModel: r.lowModel } : {}),
+    ...(r.roles && typeof r.roles === 'object' && Object.keys(r.roles).length
+      ? { roles: r.roles as Partial<Record<LlmRoleId, string>> }
+      : {}),
+    ...(typeof media.captionEnabled === 'boolean' || typeof media.directVision === 'boolean'
+      ? {
+          media: {
+            ...(typeof media.captionEnabled === 'boolean' ? { captionEnabled: media.captionEnabled } : {}),
+            ...(typeof media.directVision === 'boolean' ? { directVision: media.directVision } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
 /** 规范化任意来路的配置（含旧 v1：models 字符串数组、source 四值）为 v2。读入口调用，单点唯一。 */
 export function normalizeLlmConfig(raw: unknown): LlmConfigFile {
   const r = (raw ?? {}) as Record<string, unknown>;

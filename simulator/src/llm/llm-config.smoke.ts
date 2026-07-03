@@ -104,6 +104,23 @@ async function run(): Promise<void> {
   ok(regBlind.resolve('vision') === null, '模型没标「能看图」→ vision 环节不可用');
   ok(regBlind.resolve('rp') !== null, '同模型其他环节照常可用');
 
+  // ---- 世界策略覆盖（llm-policy）：档位 / 环节 / media 逐项盖过实例级，未设项跟随 ----
+  const polCfg = {
+    providers: [{ id: 'p', name: 'P', dialect: 'openai', baseUrl: 'https://x/v1', apiKey: 'k', models: [{ id: 'big' }, { id: 'eyes', vision: true }] }],
+    highModel: 'p|big', lowModel: 'p|big', roles: { rp: 'high' }, media: { captionEnabled: true },
+  };
+  const regPol = LlmRegistry.fromConfig(polCfg, () => fake, {
+    lowModel: 'p|eyes',
+    roles: { rp: 'p|eyes', vision: 'p|eyes' },
+    media: { captionEnabled: false },
+  });
+  ok(regPol.resolve('rp')?.model === 'eyes', '世界策略：环节直指盖过实例级 roles');
+  ok(regPol.resolve('status')?.model === 'eyes', '世界策略：lowModel 覆盖（status 走默认 low 档）');
+  ok(regPol.resolve('ca')?.model === 'big', '世界策略：未覆盖的环节跟随实例级（ca 走 high 档）');
+  ok(regPol.media().captionEnabled === false && regPol.resolve('vision') === null, '世界策略：media 显式 false 也覆盖实例级 true');
+  const regPolEmpty = LlmRegistry.fromConfig(polCfg, () => fake, {});
+  ok(regPolEmpty.resolve('rp')?.model === 'big' && regPolEmpty.media().captionEnabled === true, '空策略：全跟随实例级');
+
   // ---- 思考映射 ----
   ok(anthropicEffort('none') === null && anthropicEffort('minimal') === 'low' && anthropicEffort('xhigh') === 'xhigh', 'anthropic 映射：none=关 / minimal 归 low / xhigh 直传');
   ok(googleThinkingLevel('none') === null && googleThinkingLevel('minimal') === 'MINIMAL' && googleThinkingLevel('xhigh') === 'HIGH', 'google 映射：none=预算0 / xhigh 封顶 HIGH');

@@ -4,6 +4,7 @@ import fastifySwagger from '@fastify/swagger';
 import fastifySwaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride, NarrativeEvent } from '@socialsim/shared';
+import { readLlmPolicy, writeLlmPolicy } from './llm-policy-files.js';
 import { aggregateTimeline } from './timeline-aggregator.js';
 import { TraceReader } from './trace-reader.js';
 import { TraceSseHub } from './trace-sse.js';
@@ -927,6 +928,28 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     '/api/llm-config/test',
     { schema: { tags: ['llm'], summary: '测试连接：按协议真发一个最小请求（代理 admin）', operationId: 'testLlmConnection' } },
     (req, reply) => adminFetch('/api/admin/llm-config/test', { method: 'POST', body: req.body ?? {} }, reply),
+  );
+
+  // --- 世界级 LLM 策略（llm-policy.json）：编辑器后端直读写活动世界文件（配置范式，社交站不经手）；模拟器 fs watch 即热载。 ---
+
+  app.get(
+    '/api/llm-policy',
+    { schema: { tags: ['llm'], summary: '读活动世界的 LLM 策略覆盖（llm-policy.json；无文件=空对象，全跟随全局）', operationId: 'getLlmPolicy' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readLlmPolicy(DATA_DIR, id);
+    },
+  );
+
+  app.put<{ Body: unknown }>(
+    '/api/llm-policy',
+    { schema: { tags: ['llm'], summary: '写活动世界的 LLM 策略覆盖（整文件替换，规范化落盘；模拟器自动热载）', operationId: 'putLlmPolicy' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return writeLlmPolicy(DATA_DIR, id, req.body);
+    },
   );
 
   // --- 人设话术：编辑器后端直读写文件（全局默认 + 世界级逐 NPC 覆盖）。模拟器每次生成时重读，存盘即热生效。 ---

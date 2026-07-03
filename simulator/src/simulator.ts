@@ -14,7 +14,7 @@ import { loadPools } from './content-pool/pool-loader.js';
 import { startControlServer } from './control/control-server.js';
 import { LlmRegistry, type LlmResolver } from './llm/registry.js';
 import { LLMScheduler } from './llm/scheduler.js';
-import { LLM_ROLES } from '@socialsim/shared';
+import { LLM_ROLES, type LlmWorldPolicy } from '@socialsim/shared';
 import { PoolContentSource } from './content-source/pool-content-source.js';
 import { LlmContentSource } from './content-source/llm-content-source.js';
 import { ContentRouter } from './content-source/router.js';
@@ -79,6 +79,8 @@ export class Simulator {
   private llmReloadTimer: ReturnType<typeof setTimeout> | null = null;
   /** 热重载后 LLM 可用性翻转（无→有或有→无）时置位，下个 tick 重建世界会话（子系统的有无随之切换）。 */
   private llmAvailabilityFlipped = false;
+  /** 活动世界的 LLM 策略覆盖（llm-policy.json；随世界切换重载，档位/环节/开关逐项盖过实例级）。 */
+  private llmPolicy: LlmWorldPolicy = {};
   private readonly llmScheduler = new LLMScheduler();
   /** 生活线推演节奏器（随世界会话重建；控制口手动触发用）。 */
   private lifeRunner: LifeRunner | null = null;
@@ -117,10 +119,10 @@ export class Simulator {
     }
   }
 
-  /** 重建注册表：各系统经门面立即用上新模型；可用性翻转（无↔有）则下个 tick 重建世界会话。 */
+  /** 重建注册表（叠加当前世界策略）：各系统经门面立即用上新模型；可用性翻转（无↔有）则下个 tick 重建世界会话。 */
   private reloadLlm(): void {
     const had = this.llm !== null;
-    const reg = LlmRegistry.load();
+    const reg = LlmRegistry.load(undefined, this.llmPolicy);
     this.llm = reg?.anyResolvable() ? reg : null;
     const has = this.llm !== null;
     if (this.llm) {
@@ -132,6 +134,14 @@ export class Simulator {
       this.llmAvailabilityFlipped = true;
       logger.info('LLM 可用性翻转，将在下个 tick 重建世界会话');
     }
+  }
+
+  /** 加载某世界的 LLM 策略覆盖并重建注册表（会话建立与 llm-policy.json 变更时调用）。 */
+  private reloadLlmPolicy(worldId: string): void {
+    this.llmPolicy = LlmRegistry.loadPolicy(this.config.dataDir, worldId);
+    const n = Object.keys(this.llmPolicy).length;
+    if (n) logger.info(`世界 ${worldId} 的 LLM 策略覆盖生效（${Object.keys(this.llmPolicy).join('/')}）`);
+    this.reloadLlm();
   }
 
   start(): void {
@@ -265,6 +275,8 @@ export class Simulator {
     this.npcState.setWorld(worldId);
     // 直读世界文件夹的配置：全局 defaults + 世界级 tuning.json override（见 docs/m5-x-phase1-baseline.md）。
     this.tuning.load(worldId);
+    // 世界级 LLM 策略覆盖（llm-policy.json）：先于系统构建生效，系统经门面解析即按新世界策略。
+    this.reloadLlmPolicy(worldId);
     // 直读并合并三类内容池来源（全局原子 + 世界场景 + 话题），供 PostingSystem 组装发帖。
     const pools = loadPools(this.config.dataDir, worldId);
     this.loadedPools = pools;
@@ -503,6 +515,14 @@ export class Simulator {
           if (!filename) return;
           const f = filename.toString().replace(/\\/g, '/');
           if (!f.endsWith('.json')) return;
+          // 世界级 LLM 策略：编辑器保存即热载（与 llm-config.json 同一防抖节奏）
+          if (f === 'llm-policy.json') {
+            if (this.llmReloadTimer) clearTimeout(this.llmReloadTimer);
+            this.llmReloadTimer = setTimeout(() => {
+              if (this.session) this.reloadLlmPolicy(this.session.worldId);
+            }, 400);
+            return;
+          }
           if (!POOL_DIRS.includes(f.split('/')[0]!)) return; // 只关心池子相关子目录，避开 world.db-wal 等
           this.scheduleReload();
         });

@@ -4,6 +4,7 @@ import { readParams, writeWorldParam, deleteWorldParam } from './param-files.js'
 import { readRelations, writeRelation } from './persona-files.js';
 import { readNarrative, writeNarrative } from './narrative-files.js';
 import { readNpcDoc, writeNpcDoc, isNpcDoc } from './npc-rp-files.js';
+import { readLlmPolicy, writeLlmPolicy } from './llm-policy-files.js';
 
 /**
  * 编辑器后端文件层冒烟（纯本地）：参数注册表读写 + 服务端三道闸校验 + 关系档读写
@@ -83,6 +84,20 @@ async function run(): Promise<void> {
   const lf = 'guidance: 月底备展\nlines:\n  - id: naginata\n    title: 赶工薙刀\n    status: 打磨中\n';
   await writeNpcDoc(dataDir, WORLD, 'aeri', 'lifeline', lf);
   ok((await readNpcDoc(dataDir, WORLD, 'aeri', 'lifeline')) === lf, 'lifeline.yaml 原文读写往返');
+
+  // ---- 世界级 LLM 策略（llm-policy.json）----
+  const p0 = await readLlmPolicy(dataDir, WORLD);
+  ok(Object.keys(p0).length === 0, '无策略文件 → 空对象（全跟随全局）');
+  const p1 = await writeLlmPolicy(dataDir, WORLD, {
+    roles: { rp: 'p|eyes' },
+    media: { captionEnabled: false },
+    highModel: '',
+    junk: '应被剥除',
+  });
+  ok(p1.roles?.rp === 'p|eyes' && p1.media?.captionEnabled === false, '写策略：roles 与 media（显式 false 保留）落盘');
+  ok(!('highModel' in p1) && !('junk' in (p1 as Record<string, unknown>)), '写策略：空档位与未知字段被规范化剥除');
+  const p2 = await readLlmPolicy(dataDir, WORLD);
+  ok(p2.roles?.rp === 'p|eyes' && p2.media?.captionEnabled === false, '策略读写往返一致');
 }
 
 run()
