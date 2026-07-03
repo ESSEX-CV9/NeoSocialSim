@@ -50,7 +50,10 @@ export function buildTask(request: ContentRequest, target?: PromptTarget): strin
   }
   // 配图张数是引擎的形态决定（§6.2）；执行靠注入的媒体工具，任务块只交代要求。不配图时无此行也无工具。
   if (request.media) {
-    parts.push(`本帖配图，找 ${request.media.count} 张左右——先用媒体工具选定（attach_media 按编号），再写正文；找不到相称的可少配`);
+    parts.push(
+      `本帖配图，找 ${request.media.count} 张左右——先用媒体工具选定（attach_media 按编号），再写正文；` +
+        '找不到相称的可少配，但没选定的图不存在，正文不要指涉它',
+    );
   }
   return `${parts.join('。')}。`;
 }

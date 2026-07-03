@@ -65,7 +65,8 @@ const ROUND_MECHANICS =
   '上下文里每条帖前面的 [帖 N] 就是它的 id，回复/引用/点赞都用它指认对象。\n' +
   '另外：decline 不发/不回应（说下原因，这完全合法）；add_intent 往自己的计划里加一条"晚点再发"；like_post 顺手点赞。\n' +
   '想配图就自己配：search_media 搜素材、read_line_media 看自己生活线上挂着的素材（同一件事用同一组图）、' +
-  'attach_media 按编号选定——先选好再发，附件会随帖带出；找不到合适的就纯文本发。做完就停。';
+  'attach_media 按编号选定——先选好再发，附件会随帖带出。找不到合适的就纯文本发，' +
+  '但没用 attach_media 选定就是没有图——正文别写「如图/👆/看图」这类指涉不存在的图的话。做完就停。';
 
 function roundToolDefs(): ToolDefinition[] {
   return [

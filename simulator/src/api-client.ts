@@ -59,11 +59,15 @@ export class ApiClient {
     return await this.get(`/api/media-search?${params}`, token);
   }
 
-  /** 外链下载入库（本人 token）→ MediaView（id 供带 mediaIds 发帖；pixiv 等防盗链 Referer 由服务端按 host 规则处理）。 */
+  /**
+   * 外链下载入库（本人 token）→ MediaView（id 供带 mediaIds 发帖；pixiv 等防盗链 Referer 由服务端按 host 规则处理）。
+   * 服务端实际响应是 `201 { media: MediaView }` 包装（controller 核对过，勿按 OpenAPI 摘要臆测）。
+   */
   async mediaFromUrl(token: string, url: string, source?: string): Promise<{ id: number; type: string; url: string }> {
     const body: Record<string, string> = { url };
     if (source) body.source = source;
-    return await this.post('/api/media/from-url', body, token) as { id: number; type: string; url: string };
+    const res = await this.post('/api/media/from-url', body, token) as { media: { id: number; type: string; url: string } };
+    return res.media;
   }
 
   async likePost(token: string, postId: string): Promise<void> {
