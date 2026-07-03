@@ -12,7 +12,7 @@ import { readLifelineBaseline } from './state/lifeline-baseline.js';
 import { TuningService } from './tuning/tuning-service.js';
 import { loadPools } from './content-pool/pool-loader.js';
 import { startControlServer } from './control/control-server.js';
-import { LlmRegistry } from './llm/registry.js';
+import { LlmRegistry, type LlmResolver } from './llm/registry.js';
 import { LLMScheduler } from './llm/scheduler.js';
 import { LLM_ROLES } from '@socialsim/shared';
 import { PoolContentSource } from './content-source/pool-content-source.js';
@@ -70,6 +70,15 @@ export class Simulator {
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
   /** 大模型接入层：data/llm-config.json 的注册表（多提供商 + 按调用环节解析模型；无配置/全不可解析为 null），全局共享一个限流调度器。 */
   private llm: LlmRegistry | null = null;
+  /**
+   * 稳定解析门面：各系统持有它而非注册表本身——配置热重载重建注册表时，系统手里的引用不变
+   * （设计 m5-llm-provider-config.md §4）。
+   */
+  private readonly llmFacade: LlmResolver = { resolve: (role) => this.llm?.resolve(role) ?? null };
+  private llmWatcher: FSWatcher | null = null;
+  private llmReloadTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 热重载后 LLM 可用性翻转（无→有或有→无）时置位，下个 tick 重建世界会话（子系统的有无随之切换）。 */
+  private llmAvailabilityFlipped = false;
   private readonly llmScheduler = new LLMScheduler();
   /** 生活线推演节奏器（随世界会话重建；控制口手动触发用）。 */
   private lifeRunner: LifeRunner | null = null;
@@ -85,6 +94,43 @@ export class Simulator {
       logger.info(`LLM 接入层就绪：${LLM_ROLES.map((r) => reg.describe(r.id)).join('；')}`);
     } else {
       logger.info('LLM 接入层：未配置 data/llm-config.json 或无 key，纯大模型账号回落模板/不发帖');
+    }
+    this.watchLlmConfig();
+  }
+
+  /**
+   * 监听 data/llm-config.json（照池子 watcher 先例，防抖合并连续写入）：面板保存即热载，不必重启。
+   * 监听所在目录而非文件本身（编辑器可能以「写临时文件+替换」落盘，直接盯文件会在替换后失效）。
+   */
+  private watchLlmConfig(): void {
+    const cfgPath = LlmRegistry.configPath();
+    const dir = path.dirname(cfgPath);
+    if (!existsSync(dir)) return;
+    try {
+      this.llmWatcher = watch(dir, (_event, filename) => {
+        if (filename?.toString() !== path.basename(cfgPath)) return;
+        if (this.llmReloadTimer) clearTimeout(this.llmReloadTimer);
+        this.llmReloadTimer = setTimeout(() => this.reloadLlm(), 400);
+      });
+    } catch (err) {
+      logger.warn('监视 llm-config.json 失败（改配置需重启生效）:', err);
+    }
+  }
+
+  /** 重建注册表：各系统经门面立即用上新模型；可用性翻转（无↔有）则下个 tick 重建世界会话。 */
+  private reloadLlm(): void {
+    const had = this.llm !== null;
+    const reg = LlmRegistry.load();
+    this.llm = reg?.anyResolvable() ? reg : null;
+    const has = this.llm !== null;
+    if (this.llm) {
+      logger.info(`LLM 配置热重载：${LLM_ROLES.map((r) => this.llm!.describe(r.id)).join('；')}`);
+    } else {
+      logger.info('LLM 配置热重载：无可用模型，纯大模型账号回落模板/不发帖');
+    }
+    if (had !== has && this.session) {
+      this.llmAvailabilityFlipped = true;
+      logger.info('LLM 可用性翻转，将在下个 tick 重建世界会话');
     }
   }
 
@@ -114,6 +160,14 @@ export class Simulator {
       this.timer = null;
     }
     this.unwatchPools();
+    if (this.llmWatcher) {
+      this.llmWatcher.close();
+      this.llmWatcher = null;
+    }
+    if (this.llmReloadTimer) {
+      clearTimeout(this.llmReloadTimer);
+      this.llmReloadTimer = null;
+    }
     if (this.controlServer) {
       this.controlServer.close();
       this.controlServer = null;
@@ -152,6 +206,10 @@ export class Simulator {
       };
 
       if (!this.session || this.session.worldId !== active.meta.id) {
+        await this.switchWorld(active.meta.id);
+      } else if (this.llmAvailabilityFlipped) {
+        // LLM 可用性翻转（热重载无↔有）：重建会话让 LLM 侧子系统随之建立/拆除
+        this.llmAvailabilityFlipped = false;
         await this.switchWorld(active.meta.id);
       }
 
@@ -265,21 +323,21 @@ export class Simulator {
     const router = this.llm
       ? new ContentRouter({
           pool,
-          llm: new LlmContentSource(this.llm, this.llmScheduler, this.api, this.config.dataDir, this.config.adminToken),
+          llm: new LlmContentSource(this.llmFacade, this.llmScheduler, this.api, this.config.dataDir, this.config.adminToken),
         })
       : new ContentRouter({ pool });
     // Status 回写异步队列：有 LLM 时创建，无则 null（pure_llm 账号的回写不触发）。
     const statusQueue = this.llm
-      ? new StatusWritebackQueue(this.llm, this.llmScheduler, this.tuning, this.traceSink, this.config.dataDir, this.npcState)
+      ? new StatusWritebackQueue(this.llmFacade, this.llmScheduler, this.tuning, this.traceSink, this.config.dataDir, this.npcState)
       : null;
     // 生活线推演节奏器：有 LLM 才有第四类 agent（无 key 时生活线只剩作者手写基线，不推进）。
     const lifeRunner = this.llm
-      ? new LifeRunner(this.llm, this.llmScheduler, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir)
+      ? new LifeRunner(this.llmFacade, this.llmScheduler, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir)
       : null;
     this.lifeRunner = lifeRunner;
     // 纯 LLM 的 RP 回合（意向闹钟 + 事件唤起；她的动作不再走确定性掷骰）。
     const rpRounds = this.llm
-      ? new RpRoundRunner(this.llm, this.llmScheduler, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir, this.config.adminToken)
+      ? new RpRoundRunner(this.llmFacade, this.llmScheduler, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir, this.config.adminToken)
       : null;
 
     const systems: System[] = [

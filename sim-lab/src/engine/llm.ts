@@ -62,8 +62,8 @@ async function build(): Promise<{ provider: LLMProvider; model: string } | null>
   }
   let provider: LLMProvider;
   if (cfg.kind === 'deepseek') {
-    const { DeepSeekProvider } = await import('../../../simulator/src/llm/provider-deepseek');
-    provider = cfg.baseUrl ? new DeepSeekProvider(cfg.apiKey, cfg.baseUrl) : new DeepSeekProvider(cfg.apiKey);
+    const { OpenAICompatProvider } = await import('../../../simulator/src/llm/provider-openai');
+    provider = new OpenAICompatProvider(cfg.apiKey, cfg.baseUrl || 'https://api.deepseek.com');
   } else if (cfg.kind === 'claude') {
     const { ClaudeProvider } = await import('../../../simulator/src/llm/provider-claude');
     provider = new ClaudeProvider(cfg.apiKey);

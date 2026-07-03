@@ -183,7 +183,8 @@ async function run(): Promise<void> {
   const p = createProvider('anthropic', 'x');
   ok(typeof p.chat === 'function', 'provider 工厂由来源造出 provider（接通大模型层）');
 
-  const regCfg: LlmConfigFile = {
+  // 故意用旧 v1 形态（source 四值 + 裸字符串模型）：fromConfig 的规范化单点须把它升格为 v2
+  const regCfg = {
     providers: [
       { id: 'a', name: 'A', source: 'anthropic', baseUrl: '', apiKey: 'ka', models: ['big'] },
       { id: 'd', name: 'D', source: 'deepseek', baseUrl: '', apiKey: 'kd', models: ['cheap', 'v4pro'] },

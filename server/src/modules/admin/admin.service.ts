@@ -8,7 +8,7 @@ import { config } from '../../config.js';
 import { hashPassword } from '../auth/password.js';
 import { postsRepo } from '../posts/posts.repo.js';
 import { followsRepo } from '../follows/follows.repo.js';
-import type { SimulatorHeartbeat, SimulatorStatus, LlmConfigFile, LlmProviderEntry } from '@socialsim/shared';
+import { normalizeLlmConfig, type SimulatorHeartbeat, type SimulatorStatus, type LlmConfigFile, type LlmProviderEntry } from '@socialsim/shared';
 
 /** 暴露虚拟身份的命名约定——代理建号一律拒绝（见 docs/m5-real-usage-contract.md 账号模型）。
  *  取高精度模式，避免误杀 blink182 / john_k 这类拟真名；模式可在此增删。
@@ -375,7 +375,8 @@ export class AdminService {
     const filePath = this.llmConfigPath();
     if (!fs.existsSync(filePath)) return { providers: [], highModel: '', lowModel: '' };
     const raw = fs.readFileSync(filePath, 'utf-8').replace(/^﻿/, '');
-    return JSON.parse(raw) as LlmConfigFile;
+    // 规范化单点（shared）：旧 v1（models 字符串数组/source 四值）读入即升格 v2，下次保存落盘
+    return normalizeLlmConfig(JSON.parse(raw));
   }
 
   private writeRawConfig(config: LlmConfigFile): void {
@@ -395,7 +396,13 @@ export class AdminService {
     };
   }
 
-  saveLlmConfig(input: { providers?: LlmProviderEntry[]; highModel?: string; lowModel?: string; roles?: LlmConfigFile['roles'] }): void {
+  saveLlmConfig(input: {
+    providers?: LlmProviderEntry[];
+    highModel?: string;
+    lowModel?: string;
+    roles?: LlmConfigFile['roles'];
+    media?: LlmConfigFile['media'];
+  }): void {
     const existing = this.readRawConfig();
     if (input.providers) {
       existing.providers = input.providers.map(p => {
@@ -409,7 +416,75 @@ export class AdminService {
     if (input.highModel !== undefined) existing.highModel = input.highModel;
     if (input.lowModel !== undefined) existing.lowModel = input.lowModel;
     if (input.roles !== undefined) existing.roles = input.roles;
-    this.writeRawConfig(existing);
+    if (input.media !== undefined) existing.media = input.media;
+    this.writeRawConfig(normalizeLlmConfig(existing));
+  }
+
+  /**
+   * 测试连接：按方言真发一个最小 chat 请求，验证 Key / 地址 / 方言选没选对（比拉模型列表更贴近真实调用路径）。
+   * providerId 给出且 key 打码/为空时用服务端已存配置补齐。model 缺省取该供应商第一个模型。
+   */
+  async testLlmConnection(input: {
+    providerId?: string;
+    dialect?: string;
+    apiKey?: string;
+    baseUrl?: string;
+    headers?: Record<string, string>;
+    model?: string;
+  }): Promise<{ ok: boolean; latencyMs?: number; model?: string; error?: string }> {
+    let { dialect, apiKey, baseUrl, headers, model } = input;
+    if (input.providerId) {
+      const stored = this.readRawConfig().providers.find(p => p.id === input.providerId);
+      if (stored) {
+        dialect = dialect ?? stored.dialect;
+        if (!apiKey || apiKey.includes('...')) apiKey = stored.apiKey;
+        baseUrl = baseUrl ?? stored.baseUrl;
+        headers = headers ?? stored.headers;
+        model = model ?? stored.models[0]?.id;
+      }
+    }
+    if (!apiKey) return { ok: false, error: '没有可用的 API Key' };
+    if (!model) return { ok: false, error: '该供应商还没有模型——先拉取模型或手填一个模型 id' };
+
+    const started = Date.now();
+    try {
+      let url: string;
+      let init: { method: string; headers: Record<string, string>; body: string };
+      const extra = headers ?? {};
+      if (dialect === 'anthropic') {
+        url = `${baseUrl || 'https://api.anthropic.com'}/v1/messages`;
+        init = {
+          method: 'POST',
+          headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json', ...extra },
+          body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }),
+        };
+      } else if (dialect === 'google') {
+        const base = baseUrl || 'https://generativelanguage.googleapis.com';
+        url = `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        init = {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...extra },
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'hi' }] }], generationConfig: { maxOutputTokens: 8 } }),
+        };
+      } else {
+        // openai 兼容方言（DeepSeek/网关都走它）
+        url = `${baseUrl || 'https://api.openai.com/v1'}/chat/completions`;
+        init = {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', ...extra },
+          body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }),
+        };
+      }
+      const res = await fetch(url, { ...init, signal: AbortSignal.timeout(15000) });
+      const latencyMs = Date.now() - started;
+      if (!res.ok) {
+        const text = (await res.text()).slice(0, 300);
+        return { ok: false, latencyMs, model, error: `HTTP ${res.status}: ${text}` };
+      }
+      return { ok: true, latencyMs, model };
+    } catch (err) {
+      return { ok: false, latencyMs: Date.now() - started, model, error: String(err) };
+    }
   }
 
   async fetchModels(source: string, apiKey: string, baseUrl?: string, providerId?: string): Promise<string[]> {

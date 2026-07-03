@@ -119,7 +119,7 @@
         "items": {
           "$ref": "PostView#"
         },
-        "description": "楼中楼部分展开（仅 `GET /api/posts/:id/replies?children=N` 填充）：该回复的子回复选前 N 条—— 焦点帖楼主的回复优先、层主自己的互回次之、其余按时间正序（X 详情页行为）。 剩余条数前端用 replyCount - children.length 算。"
+        "description": "楼中楼部分展开（仅 `GET /api/posts/:id/replies?children=N` 填充，X 详情页行为）： 沿对话链下钻选出至多 N 条——每层在子回复里挑一条（焦点帖楼主优先 → 层主互回次之 → 其余取最早） 接着往下走（覆盖楼主↔层主的互回串），链走完再用层主的其他直接子回复补足；顺序即链序。 条目含更深层的帖，判断\"还有没有藏起来的\"用 replyCount 对比其中直接子回复（replyToId === 本帖）的条数。"
       }
     },
     "required": [

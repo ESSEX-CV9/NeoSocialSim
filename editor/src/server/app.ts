@@ -923,6 +923,12 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     (req, reply) => adminFetch('/api/admin/llm-config/fetch-models', { method: 'POST', body: req.body ?? {} }, reply),
   );
 
+  app.post<{ Body: unknown }>(
+    '/api/llm-config/test',
+    { schema: { tags: ['llm'], summary: '测试连接：按方言真发一个最小请求（代理 admin）', operationId: 'testLlmConnection' } },
+    (req, reply) => adminFetch('/api/admin/llm-config/test', { method: 'POST', body: req.body ?? {} }, reply),
+  );
+
   // --- 人设话术：编辑器后端直读写文件（全局默认 + 世界级逐 NPC 覆盖）。模拟器每次生成时重读，存盘即热生效。 ---
 
   app.get(

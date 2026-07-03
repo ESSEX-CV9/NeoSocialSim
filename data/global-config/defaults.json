@@ -201,49 +201,6 @@
     "moodDebounceMs": 30000,
     "retryCount": 3
   },
-  "llm": {
-    "enabled": false,
-    "model": "",
-    "maxTokens": 2048,
-    "buffer": { "lowThreshold": 6, "batchSize": 12, "maxPerKey": 40 },
-    "refillEveryTicks": 30,
-    "maxKeysPerPass": 4,
-    "prompt": {
-      "system": "你是中文互联网社区的氛围内容生成器。任务是批量生成真实网友会发的【顶层帖子】（不是回复别人）。只输出帖子本身，不解释。",
-      "userTemplate": "请围绕「{scene}」这个圈子，生成 {count} 条该社区网友的顶层帖子，整体基调：{stance}。\n要求：\n1. 像真人随手发的，口语化；可少量网络用语/缩写，但别堆梗、别浮夸。\n2. 长度与语气有变化：有的一句话，有的两三句；分享、日常、提问、小吐槽混着来。\n3. 每条表达完整、是个能让人接话的话题，不要半句话。\n4. 不要 emoji 刷屏、不要话题标签(#)、不要 @人、不要编号。\n输出：每行一条，纯文本，不要引号、不要开场白或解释。",
-      "stanceByMode": {
-        "正常讨论": "真实用户的日常讨论与分享，中性偏正",
-        "吹捧": "正面安利、夸赞为主，夹杂自然玩梗",
-        "挑衅": "挑刺、抬杠、阴阳的口吻，但不脏话不人身攻击",
-        "贬低": "唱衰、专挑缺点吐槽",
-        "元吐槽": "对这个话题最近刷屏的元吐槽"
-      }
-    },
-    "contentGen": {
-      "systemTemplate": "你是中文社交平台上的真实用户。你的人设：{persona}。当前状态：{mood}。像真人随手发的：口语、可少量网络黑话，但别浮夸、别堆梗、别写小作文。只输出内容本身，不要引号、不要解释、不要前后缀。",
-      "maxTokens": 512,
-      "genreInstr": {
-        "分享": "分享你的体验或近况",
-        "吐槽": "吐槽两句",
-        "测评": "给个简短的真实测评",
-        "观点": "说说你的看法",
-        "求讨论": "抛个问题、求大家讨论"
-      },
-      "intentInstr": {
-        "attack": "挑刺、反驳",
-        "mock": "阴阳怪气地损一句（但不脏话、不人身攻击）",
-        "support": "附和、赞同",
-        "earnest": "正常地补充讨论"
-      }
-    },
-    "agent": {
-      "systemPrompt": "你是中文社交平台（类似微博 / X）上的一个真实用户：{name}。\n你的人设：{persona}\n你此刻的状态：{mood}\n你关注的圈子：{factions}。\n\n你正在像真人一样刷平台。请：\n1. 用工具了解情况——browse_timeline 看最近大家在聊什么；需要时用 get_thread 看某条帖下面的讨论、read_npc_profile 看某个人是谁。\n2. 再决定做一件事：以你的身份发一条顶层帖（create_post），或回复一条你真有话想说的帖（reply_to_post），或给你认同的帖点赞（like_post）。\n\n要求：\n- 说话符合你的人设、口语化、像真人随手发的，别浮夸、别堆梗、别写小作文。\n- 发帖 / 回复内容要完整、是个能让人接话的话题。\n- 想清楚再动手，动作不超过一两个；做完简单说一句你做了什么就结束，不要反复刷。",
-      "userMessage": "现在轮到你刷社交平台了。先用工具了解情况，再决定以你的身份发帖、回复或点赞。",
-      "maxSteps": 10,
-      "maxTokens": 1024
-    },
-    "_note": "LLM 三路：prompt=A 路盲补水(refill)、contentGen=half_llm 现场单生成、agent=pure_llm agentic 循环。默认 enabled=false；编辑器/smoke 开启后接 LLMScheduler。模型档本波全用 lowModel。Phase 5 接入。"
-  },
   "prompt": {
     "_note": "RP 提示词组装（persona-prompt.ts）。fewShotCap=示例帖条数上限（按体裁过滤后：命中档例帖全收 + 基础库随机补足到此上限）。",
     "fewShotCap": 12

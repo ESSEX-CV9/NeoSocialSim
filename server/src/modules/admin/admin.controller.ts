@@ -207,6 +207,15 @@ export class AdminController {
     reply.send({ models });
   };
 
+  testLlm = async (
+    req: FastifyRequest<{
+      Body: { providerId?: string; dialect?: string; apiKey?: string; baseUrl?: string; headers?: Record<string, string>; model?: string };
+    }>,
+    reply: FastifyReply,
+  ) => {
+    reply.send(await this.service.testLlmConnection(req.body));
+  };
+
   // --- Simulator ---
 
   simulatorStatus = async (_req: FastifyRequest, reply: FastifyReply) => {

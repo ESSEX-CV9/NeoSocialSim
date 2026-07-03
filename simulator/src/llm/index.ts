@@ -2,7 +2,7 @@ export type { LLMProvider, LLMMessage, ContentBlock, ToolDefinition, LLMResponse
 export type { AgentTask, AgentResult, AgentLogEntry } from './agent-runtime.js';
 export type { ToolExecutor, ToolContext } from './tools.js';
 export { ClaudeProvider } from './provider-claude.js';
-export { DeepSeekProvider } from './provider-deepseek.js';
+export { OpenAICompatProvider } from './provider-openai.js';
 export { GeminiProvider } from './provider-gemini.js';
 export { AgentRuntime } from './agent-runtime.js';
 export { createToolExecutor } from './tools.js';

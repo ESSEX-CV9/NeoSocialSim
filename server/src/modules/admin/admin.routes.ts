@@ -156,6 +156,20 @@ const fetchModelsBodySchema = {
   },
 } as const;
 
+const testLlmBodySchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    // 已存供应商按 id 测（key 打码/缺省字段由服务端补齐）；未保存的草稿可直接给 dialect/apiKey/baseUrl
+    providerId: { type: 'string' },
+    dialect: { type: 'string', enum: ['openai', 'anthropic', 'google'] },
+    apiKey: { type: 'string' },
+    baseUrl: { type: 'string' },
+    headers: { type: 'object', additionalProperties: { type: 'string' } },
+    model: { type: 'string' },
+  },
+} as const;
+
 const heartbeatBodySchema = {
   type: 'object',
   required: ['boundWorldId', 'accountCount', 'tickNumber', 'lastFlushedWorldId', 'lastFlushAt'],
@@ -391,6 +405,11 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRoutesDeps)
     '/api/admin/llm-config/fetch-models',
     admin('拉模型列表', 'fetchLlmModels', { body: fetchModelsBodySchema }),
     controller.fetchModels,
+  );
+  app.post<{ Body: { providerId?: string; dialect?: string; apiKey?: string; baseUrl?: string; headers?: Record<string, string>; model?: string } }>(
+    '/api/admin/llm-config/test',
+    admin('测试连接（按方言真发一个最小请求）', 'testLlmConnection', { body: testLlmBodySchema }),
+    controller.testLlm,
   );
 
 

@@ -1,24 +1,22 @@
 /**
- * Provider 工厂：按提供商来源造一个 LLMProvider 实例。
- * 三家静态接入（simulator 全 node，无浏览器打包约束，不必动态 import）。
- * source=openai 走 DeepSeekProvider——它是 OpenAI 兼容的 chat-completions 实现，配 baseUrl 即接任意兼容网关。
- * baseUrl 透传给各家 SDK（deepseek/openai 必配；claude/gemini 仅在自定义网关时用）。
+ * Provider 工厂：按渠道方言造一个 LLMProvider 实例（设计 docs/llm-layer/m5-llm-provider-config.md §1.1）。
+ * 方言而非厂牌：openai = chat-completions 兼容协议（DeepSeek 与各类网关/反代都走它，baseUrl 决定连谁）。
+ * headers 为供应商级自定义请求头（走网关的鉴权/路由头），随每次请求附带。
  */
-import type { LlmProviderSource } from '@socialsim/shared';
+import type { LlmDialect } from '@socialsim/shared';
 import type { LLMProvider } from './types.js';
 import { ClaudeProvider } from './provider-claude.js';
-import { DeepSeekProvider } from './provider-deepseek.js';
+import { OpenAICompatProvider } from './provider-openai.js';
 import { GeminiProvider } from './provider-gemini.js';
 
-export function createProvider(source: LlmProviderSource, apiKey: string, baseUrl?: string): LLMProvider {
-  switch (source) {
+export function createProvider(dialect: LlmDialect, apiKey: string, baseUrl?: string, headers?: Record<string, string>): LLMProvider {
+  switch (dialect) {
     case 'openai':
-    case 'deepseek':
-      return baseUrl ? new DeepSeekProvider(apiKey, baseUrl) : new DeepSeekProvider(apiKey);
+      return new OpenAICompatProvider(apiKey, baseUrl, headers);
     case 'google':
-      return new GeminiProvider(apiKey, baseUrl);
+      return new GeminiProvider(apiKey, baseUrl, headers);
     case 'anthropic':
     default:
-      return new ClaudeProvider(apiKey, baseUrl);
+      return new ClaudeProvider(apiKey, baseUrl, headers);
   }
 }
