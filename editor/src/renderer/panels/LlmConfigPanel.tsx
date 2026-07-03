@@ -16,10 +16,10 @@ import { btn, btnPrimary, Checkbox, input } from '../ui.js';
 
 /**
  * LLM 接入配置面板（设计 docs/llm-layer/m5-editor-design.md §8）：
- * 上段管全局共享的供应商与模型（data/llm-config.json，经编辑器后端代理 admin，key 掩码回显）；
- * 中段是策略的全局缺省（档位/调用环节/看图能力，同文件）；
- * 下段是**当前世界策略**（data/worlds/<id>/llm-policy.json，编辑器后端直读写）——逐项覆盖全局缺省，
- * 未覆盖的项跟随全局。两处保存互相独立；模拟器监听两份文件，保存即热载。
+ * 供应商与模型卡管全局共享的装机资产（data/llm-config.json，经编辑器后端代理 admin，key 掩码回显）；
+ * 策略卡（档位/调用环节/看图能力）左上角切换作用域——「全局设定」（同文件）/「本世界」
+ * （data/worlds/<id>/llm-policy.json，编辑器后端直读写，逐项覆盖、未覆盖跟随全局设定）。
+ * 两处保存互相独立；模拟器监听两份文件，保存即热载。
  * 勾了「选图前生成图片描述」时就地出现"看图用哪个模型"的下拉（= 调用环节「图片描述」行，双向同步）。
  */
 
@@ -155,7 +155,8 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [testing, setTesting] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
-  // 当前世界策略（llm-policy.json）：独立加载与保存
+  // 策略卡作用域：全局设定（llm-config.json）/ 本世界覆盖（llm-policy.json）
+  const [scope, setScope] = useState<'global' | 'world'>('global');
   const [policy, setPolicy] = useState<LlmWorldPolicy | null>(null);
   const [policyDirty, setPolicyDirty] = useState(false);
   const [policyBusy, setPolicyBusy] = useState(false);
@@ -372,13 +373,6 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
       setPolicyBusy(false);
     }
   };
-  /** 世界层某开关的生效值与是否覆盖。 */
-  const mediaState = (key: 'captionEnabled' | 'directVision') => {
-    const overridden = policy?.media?.[key] !== undefined;
-    const effective = (policy?.media?.[key] ?? cfg.media?.[key]) === true;
-    return { overridden, effective };
-  };
-
   const toggleModelOpen = (key: string) =>
     setOpenModels((s) => {
       const n = new Set(s);
@@ -544,100 +538,104 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
           )}
           {!provider && <div className={lbl}>左侧选择一个供应商，或点「+ 添加供应商」。</div>}
 
-          {/* 全局缺省：档位 + 环节 + 看图能力（所有世界共用的缺省，世界策略可逐项覆盖） */}
-          <div className="rounded-lg border border-(--border) bg-(--panel) p-2.5 space-y-2">
-            <div className="text-xs font-semibold">全局缺省（所有世界共用）</div>
-            <div className={lbl}>模型档位：High 给重要任务、Low 给高频的轻量任务；调用环节未单独指定时按档位取模型</div>
-            {(['highModel', 'lowModel'] as const).map((k) => (
-              <div key={k} className="flex items-center gap-2">
-                <span className={`${lbl} w-10`}>{k === 'highModel' ? 'High' : 'Low'}</span>
-                <select className={`${input} flex-1`} value={cfg[k]} onChange={(e) => mutate((c) => ({ ...c, [k]: e.target.value }))}>
-                  <option value="">（未选）</option>
-                  {modelOptions.map((o) => <option key={o.ref} value={o.ref}>{o.label}</option>)}
-                </select>
-              </div>
-            ))}
-            <div className={`${lbl} pt-1 border-t border-(--border)`}>调用环节：模拟器里每一类用到大模型的工作，各选档位或指定具体模型</div>
-            {LLM_ROLES.map((r) => (
-              <div key={r.id} className="flex items-center gap-2">
-                <span className={`${lbl} w-16 shrink-0`} title={r.description}>{r.name}</span>
-                <select className={`${input} flex-1`} value={cfg.roles?.[r.id] ?? ''} onChange={(e) => setRole(r.id, e.target.value)}>
-                  <option value="">默认（{r.defaultChoice === 'high' ? 'High 档' : 'Low 档'}）</option>
-                  <option value="high">High 档</option>
-                  <option value="low">Low 档</option>
-                  {modelOptions.map((o) => <option key={o.ref} value={o.ref}>{o.label}</option>)}
-                </select>
-              </div>
-            ))}
-            <div className={`${lbl} pt-1 border-t border-(--border)`}>看图能力（两项默认关闭）</div>
-            {MEDIA_SWITCHES.map((s) => (
-              <div key={s.key} className="space-y-1">
-                <Checkbox
-                  className="items-start"
-                  checked={cfg.media?.[s.key] === true}
-                  onChange={(on) => mutate((c) => ({ ...c, media: { ...(c.media ?? {}), [s.key]: on } }))}
-                >
-                  <span className="text-xs">{s.label}<span className={lbl}>{s.desc}</span></span>
-                </Checkbox>
-                {s.key === 'captionEnabled' && cfg.media?.captionEnabled === true &&
-                  visionSelect(cfg.roles?.vision ?? '', (v) => setRole('vision', v), '默认（Low 档）')}
-              </div>
-            ))}
-          </div>
-
-          {/* 当前世界策略：逐项覆盖全局缺省，未覆盖跟随全局 */}
+          {/* 策略卡（单卡片）：左上角切换「全局设定 / 本世界」。全局所有世界共用；本世界逐项覆盖（llm-policy.json）。 */}
           <div className="rounded-lg border border-(--border) bg-(--panel) p-2.5 space-y-2">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold">当前世界策略 · {world.name || world.id || '（未连接）'}</span>
-              {policyDirty && <span className="text-(--pink) text-[11px]">●</span>}
-              <button className={`${btnPrimary} ml-auto`} disabled={policyBusy || !policyDirty || !policy} onClick={() => void savePolicy()}>
-                {policyBusy ? '保存中…' : '保存本世界策略'}
-              </button>
+              <div className="flex rounded-lg overflow-hidden border border-(--border)">
+                {(['global', 'world'] as const).map((s) => (
+                  <button
+                    key={s}
+                    className={`px-3 py-1 text-xs cursor-pointer disabled:opacity-50 ${scope === s ? 'bg-(--blue) text-white' : 'bg-(--chip) text-(--text)'}`}
+                    disabled={s === 'world' && !world.id}
+                    onClick={() => setScope(s)}
+                  >
+                    {s === 'global' ? '全局设定' : `本世界${world.name || world.id ? `（${world.name || world.id}）` : ''}`}
+                  </button>
+                ))}
+              </div>
+              <span className={lbl}>
+                {scope === 'global' ? '所有世界共用；切「本世界」可逐项覆盖' : '只对这个世界生效；未覆盖的项跟随全局设定'}
+              </span>
+              {scope === 'world' && (
+                <>
+                  {policyDirty && <span className="text-(--pink) text-[11px]">●</span>}
+                  <button className={`${btnPrimary} ml-auto`} disabled={policyBusy || !policyDirty || !policy} onClick={() => void savePolicy()}>
+                    {policyBusy ? '保存中…' : '保存本世界设置'}
+                  </button>
+                </>
+              )}
             </div>
-            <div className={lbl}>只对这个世界生效；未覆盖的项跟随上方全局缺省</div>
-            {policyMsg && <div className="text-[11px]" style={{ color: policyMsg.startsWith('保存失败') || policyMsg.startsWith('读取') ? 'var(--pink)' : 'var(--green)' }}>{policyMsg}</div>}
-            {!policy && world.id && <div className={lbl}>加载中…</div>}
-            {policy && (
+            {scope === 'world' && policyMsg && (
+              <div className="text-[11px]" style={{ color: policyMsg.startsWith('保存失败') || policyMsg.startsWith('读取') ? 'var(--pink)' : 'var(--green)' }}>{policyMsg}</div>
+            )}
+            {scope === 'world' && !policy && world.id && <div className={lbl}>加载中…</div>}
+            {(scope === 'global' || policy) && (
               <>
+                <div className={lbl}>模型档位：High 给重要任务、Low 给高频的轻量任务；调用环节未单独指定时按档位取模型</div>
                 {(['highModel', 'lowModel'] as const).map((k) => (
                   <div key={k} className="flex items-center gap-2">
                     <span className={`${lbl} w-10`}>{k === 'highModel' ? 'High' : 'Low'}</span>
-                    <select className={`${input} flex-1`} value={policy[k] ?? ''} onChange={(e) => setPolicyTier(k, e.target.value)}>
-                      <option value="">跟随全局（当前：{modelLabel(cfg[k])}）</option>
+                    <select
+                      className={`${input} flex-1`}
+                      value={scope === 'global' ? cfg[k] : policy?.[k] ?? ''}
+                      onChange={(e) => (scope === 'global' ? mutate((c) => ({ ...c, [k]: e.target.value })) : setPolicyTier(k, e.target.value))}
+                    >
+                      <option value="">{scope === 'global' ? '（未选）' : `跟随全局（当前：${modelLabel(cfg[k])}）`}</option>
                       {modelOptions.map((o) => <option key={o.ref} value={o.ref}>{o.label}</option>)}
                     </select>
                   </div>
                 ))}
+                <div className={`${lbl} pt-1 border-t border-(--border)`}>调用环节：模拟器里每一类用到大模型的工作，各选档位或指定具体模型</div>
                 {LLM_ROLES.map((r) => (
                   <div key={r.id} className="flex items-center gap-2">
                     <span className={`${lbl} w-16 shrink-0`} title={r.description}>{r.name}</span>
-                    <select className={`${input} flex-1`} value={policy.roles?.[r.id] ?? ''} onChange={(e) => setPolicyRole(r.id, e.target.value)}>
-                      <option value="">跟随全局（当前：{globalRoleLabel(r.id)}）</option>
+                    <select
+                      className={`${input} flex-1`}
+                      value={scope === 'global' ? cfg.roles?.[r.id] ?? '' : policy?.roles?.[r.id] ?? ''}
+                      onChange={(e) => (scope === 'global' ? setRole(r.id, e.target.value) : setPolicyRole(r.id, e.target.value))}
+                    >
+                      <option value="">
+                        {scope === 'global' ? `默认（${r.defaultChoice === 'high' ? 'High 档' : 'Low 档'}）` : `跟随全局（当前：${globalRoleLabel(r.id)}）`}
+                      </option>
                       <option value="high">High 档</option>
                       <option value="low">Low 档</option>
                       {modelOptions.map((o) => <option key={o.ref} value={o.ref}>{o.label}</option>)}
                     </select>
                   </div>
                 ))}
-                <div className={`${lbl} pt-1 border-t border-(--border)`}>看图能力</div>
+                <div className={`${lbl} pt-1 border-t border-(--border)`}>看图能力（默认关闭）</div>
                 {MEDIA_SWITCHES.map((s) => {
-                  const st = mediaState(s.key);
+                  const effective = scope === 'global' ? cfg.media?.[s.key] === true : (policy?.media?.[s.key] ?? cfg.media?.[s.key]) === true;
+                  const overridden = scope === 'world' && policy?.media?.[s.key] !== undefined;
                   return (
                     <div key={s.key} className="space-y-1">
                       <div className="flex items-start gap-2">
-                        <Checkbox className="items-start" checked={st.effective} onChange={(on) => setPolicyMedia(s.key, on)}>
-                          <span className="text-xs">{s.label}</span>
+                        <Checkbox
+                          className="items-start"
+                          checked={effective}
+                          onChange={(on) =>
+                            scope === 'global'
+                              ? mutate((c) => ({ ...c, media: { ...(c.media ?? {}), [s.key]: on } }))
+                              : setPolicyMedia(s.key, on)
+                          }
+                        >
+                          <span className="text-xs">{s.label}<span className={lbl}>{s.desc}</span></span>
                         </Checkbox>
-                        {st.overridden ? (
-                          <button className="text-[11px] text-(--blue) cursor-pointer hover:underline" onClick={() => setPolicyMedia(s.key, undefined)}>
-                            清除覆盖，跟随全局
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-(--dim) opacity-70">跟随全局中，点击即为本世界单独设置</span>
+                        {scope === 'world' && (
+                          overridden ? (
+                            <button className="text-[11px] text-(--blue) cursor-pointer hover:underline shrink-0" onClick={() => setPolicyMedia(s.key, undefined)}>
+                              清除覆盖，跟随全局
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-(--dim) opacity-70 shrink-0">跟随全局中</span>
+                          )
                         )}
                       </div>
-                      {s.key === 'captionEnabled' && st.effective &&
-                        visionSelect(policy.roles?.vision ?? '', (v) => setPolicyRole('vision', v), `跟随全局（当前：${globalRoleLabel('vision')}）`)}
+                      {s.key === 'captionEnabled' && effective && (
+                        scope === 'global'
+                          ? visionSelect(cfg.roles?.vision ?? '', (v) => setRole('vision', v), '默认（Low 档）')
+                          : visionSelect(policy?.roles?.vision ?? '', (v) => setPolicyRole('vision', v), `跟随全局（当前：${globalRoleLabel('vision')}）`)
+                      )}
                     </div>
                   );
                 })}
@@ -649,9 +647,9 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
 
       <div className="flex items-center gap-3 px-3 py-2 border-t border-(--border)">
         <button className={btnPrimary} disabled={busy || !dirty} onClick={() => void onSave()}>
-          {busy ? '保存中…' : dirty ? '保存全局配置' : '全局已保存 ✓'}
+          {busy ? '保存中…' : dirty ? '保存全局设定' : '全局已保存 ✓'}
         </button>
-        <span className={lbl}>全局配置与世界策略各自保存；保存后模拟器自动加载，无需重启</span>
+        <span className={lbl}>全局设定与本世界设置各自保存；保存后模拟器自动加载，无需重启</span>
       </div>
     </div>
   );
