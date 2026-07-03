@@ -107,6 +107,8 @@ export class RpRoundRunner {
    * （life.rpRound.reactMinIntervalSimMin）——被拦下的事件仍在近身事件里，下个回合她照样看得到。
    */
   maybeRunReact(entity: Entity, ev: StatusEvent, parent: WorldPost, ctx: EngineCtx): void {
+    // 回合占线先判：被丢弃的唤起不消耗频率闸窗口（事件已在近身流水里，下个回合她照样看得到）
+    if (this.inflight.has(entity.profile.userId) || entity.flags.agentBusy) return;
     const minMs = req<number>(this.tuning, 'life.rpRound.reactMinIntervalSimMin') * 60_000;
     if (ctx.simNow - entity.flags.lastRpReactAt < minMs) return;
     entity.flags.lastRpReactAt = ctx.simNow;

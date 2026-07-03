@@ -141,6 +141,13 @@ async function run(): Promise<void> {
   await new Promise((r) => setTimeout(r, 50));
   ok(provider.calls === callsBefore, '事件唤起被频率闸拦下（内容盲，只看间隔）');
 
+  // ---- 回合占线时被丢弃的唤起不消耗频率闸窗口 ----
+  e.flags.lastRpReactAt = 0;
+  e.flags.agentBusy = true;
+  rounds.maybeRunReact(e, { kind: 'reply_received', simTime: NOW, description: 'z', fromUserId: '8001', fromHandle: 'bob' }, parent, ctx);
+  ok(e.flags.lastRpReactAt === 0, '占线丢弃的唤起不盖频率闸时间戳（下一事件仍可唤起）');
+  e.flags.agentBusy = false;
+
   // ---- 意向闹钟经 StateMachineSystem + 过期放弃 ----
   const system = new StateMachineSystem(
     api as unknown as ApiClient, tuning, trace, store, () => ({} as LoadedPools), entityMap, runtime,
