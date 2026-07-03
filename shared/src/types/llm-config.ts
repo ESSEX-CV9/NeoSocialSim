@@ -30,8 +30,12 @@ export const LLM_ROLES: LlmRoleMeta[] = [
   { id: 'vision', name: '图片描述', description: '给不能看图的模型描述候选图、给入库媒体沉淀替代文字（须选带「能看图」标记的模型）', defaultChoice: 'low' },
 ];
 
-/** 渠道类型（API 协议）：决定请求怎么发的是协议不是厂牌。DeepSeek 与各类兼容网关都走 openai。 */
-export type LlmDialect = 'openai' | 'anthropic' | 'google';
+/**
+ * 渠道类型（API 协议）：决定请求怎么发的是协议不是厂牌。
+ * openai = chat-completions 兼容协议（DeepSeek 与各类兼容网关都走它）；
+ * openai-responses = OpenAI 新版 Responses API（/v1/responses，与 chat-completions 并存、二选一按服务方支持）。
+ */
+export type LlmDialect = 'openai' | 'openai-responses' | 'anthropic' | 'google';
 
 export type LlmReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
 
@@ -119,7 +123,11 @@ export function normalizeLlmConfig(raw: unknown): LlmConfigFile {
 function normalizeProvider(p: Record<string, unknown>): LlmProviderEntry {
   // v1 的 source（anthropic|google|openai|deepseek）→ 协议：deepseek 是 OpenAI 兼容协议。
   const rawDialect = (p.dialect ?? p.source ?? 'openai') as string;
-  const dialect: LlmDialect = rawDialect === 'anthropic' ? 'anthropic' : rawDialect === 'google' ? 'google' : 'openai';
+  const dialect: LlmDialect =
+    rawDialect === 'anthropic' ? 'anthropic'
+    : rawDialect === 'google' ? 'google'
+    : rawDialect === 'openai-responses' ? 'openai-responses'
+    : 'openai';
   // v1 的 deepseek 来源留空 baseUrl 表示官方缺省；openai 协议的空缺省指 OpenAI 官方，迁移时落死原意
   let baseUrl = typeof p.baseUrl === 'string' ? p.baseUrl : '';
   if (!baseUrl && rawDialect === 'deepseek') baseUrl = 'https://api.deepseek.com';

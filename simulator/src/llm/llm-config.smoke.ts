@@ -4,6 +4,7 @@ import { LlmRegistry } from './registry.js';
 import { anthropicEffort, googleThinkingLevel, isRetryableError, toStrictSchema, withRetry, toDataUrl } from './provider-util.js';
 import { GeminiProvider } from './provider-gemini.js';
 import { OpenAICompatProvider } from './provider-openai.js';
+import { OpenAIResponsesProvider } from './provider-openai-responses.js';
 
 /**
  * L4b 配置系统冒烟（纯本地无网络）：v1→v2 规范化 / 参数合并与注入 / vision 环节两道闸 /
@@ -41,6 +42,8 @@ async function run(): Promise<void> {
     providers: [{ id: 'g', name: 'G', dialect: 'google', baseUrl: '', apiKey: 'k', defaults: { stream: true }, models: [{ id: 'm', vision: true, params: { temperature: 0.7 } }] }],
     highModel: 'g|m', lowModel: '', media: { captionEnabled: true },
   });
+  const vResp = normalizeLlmConfig({ providers: [{ id: 'r', name: 'R', dialect: 'openai-responses', baseUrl: '', apiKey: 'k', models: [{ id: 'gpt-5-mini' }] }], highModel: 'r|gpt-5-mini', lowModel: '' });
+  ok(vResp.providers[0]!.dialect === 'openai-responses', 'openai-responses 协议规范化直通不被归并');
   ok(v2.providers[0]!.models[0]!.vision === true && v2.providers[0]!.models[0]!.params?.temperature === 0.7, 'v2 直通：vision 标记与模型参数保留');
   ok(v2.providers[0]!.defaults?.stream === true && v2.media?.captionEnabled === true, 'v2 直通：供应商 defaults 与 media 开关保留');
 
@@ -168,6 +171,52 @@ async function run(): Promise<void> {
   });
   ok(trMsgs.length === 3 && trMsgs[0]!.role === 'tool' && trMsgs[1]!.role === 'tool' && trMsgs[2]!.role === 'user', 'openai：多 tool_result 各成 tool 消息，附图转紧随其后的用户消息');
   ok(toDataUrl({ url: 'http://x/1.jpg' }) === 'http://x/1.jpg' && toDataUrl({}) === null, 'toDataUrl：URL 直传、空载荷为 null');
+
+  // ---- openai-responses 协议消息转换（input 条目 / 图像 / 工具结果 / reasoning 条目回传）----
+  const orp = new OpenAIResponsesProvider('k', 'https://x/v1');
+  const toItems = (m: Parameters<LLMProvider['chat']>[0]['messages'][number]) =>
+    (orp as unknown as { toInputItems: (m: unknown) => Array<Record<string, unknown>> }).toInputItems(m);
+  const rUserImg = toItems({ role: 'user', content: [{ type: 'text', text: '看这个' }, { type: 'image', image: { mimeType: 'image/png', data: 'AAAA' } }] });
+  const rParts = rUserImg[0]!.content as Array<{ type: string; image_url?: string }>;
+  ok(rParts.length === 2 && rParts[0]!.type === 'input_text' && rParts[1]!.type === 'input_image' && rParts[1]!.image_url!.startsWith('data:image/png;base64,'), 'responses：用户图像块 → input_image(data URL)');
+  const rTr = toItems({
+    role: 'user',
+    content: [
+      { type: 'tool_result', tool_use_id: 'call_1', content: 'ok', images: [{ url: 'http://x/1.jpg' }] },
+      { type: 'tool_result', tool_use_id: 'call_2', content: 'ok2' },
+    ],
+  });
+  ok(
+    rTr.length === 3 && rTr[0]!.type === 'function_call_output' && rTr[0]!.call_id === 'call_1' && rTr[1]!.type === 'function_call_output' && rTr[2]!.role === 'user',
+    'responses：tool_result → function_call_output，附图转紧随其后的用户消息',
+  );
+  const rAsst = toItems({
+    role: 'assistant',
+    content: [
+      { type: 'passthrough', raw: { type: 'reasoning', id: 'rs_1', summary: [], encrypted_content: 'zzz' } },
+      { type: 'tool_use', id: 'call_9', name: 'search_media', input: { q: '薙刀' } },
+      { type: 'text', text: '我找找' },
+    ],
+  });
+  ok(
+    rAsst.length === 3 && rAsst[0]!.type === 'reasoning' && rAsst[1]!.type === 'function_call' && rAsst[1]!.call_id === 'call_9' && rAsst[2]!.role === 'assistant',
+    'responses：reasoning 条目原样回传且保持在 function_call 之前，文本成 assistant 消息',
+  );
+  // 输出条目 → 内容块（reasoning→passthrough、function_call→tool_use、message→text）
+  const fromResp = (orp as unknown as { fromResponse: (r: unknown) => LLMResponse }).fromResponse({
+    output: [
+      { type: 'reasoning', id: 'rs_2', summary: [], encrypted_content: 'yyy' },
+      { type: 'function_call', id: 'fc_1', call_id: 'call_7', name: 'attach_media', arguments: '{"ns":[3]}' },
+      { type: 'message', id: 'msg_1', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: '选好了', annotations: [] }] },
+    ],
+    usage: { input_tokens: 10, output_tokens: 5 },
+  });
+  ok(
+    fromResp.content.length === 3 && fromResp.content[0]!.type === 'passthrough' && fromResp.content[1]!.type === 'tool_use' &&
+      (fromResp.content[1] as { id: string }).id === 'call_7' && fromResp.content[2]!.type === 'text' && fromResp.stopReason === 'tool_use',
+    'responses：输出条目→内容块（reasoning 存为 passthrough、function_call→tool_use、含工具即 tool_use 停止）',
+  );
+  ok(fromResp.usage.inputTokens === 10 && fromResp.usage.outputTokens === 5, 'responses：usage 取 input/output_tokens');
 }
 
 run()

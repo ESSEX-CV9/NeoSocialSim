@@ -3,6 +3,7 @@ export type { AgentTask, AgentResult, AgentLogEntry } from './agent-runtime.js';
 export type { ToolExecutor, ToolContext } from './tools.js';
 export { ClaudeProvider } from './provider-claude.js';
 export { OpenAICompatProvider } from './provider-openai.js';
+export { OpenAIResponsesProvider } from './provider-openai-responses.js';
 export { GeminiProvider } from './provider-gemini.js';
 export { AgentRuntime } from './agent-runtime.js';
 export { createToolExecutor } from './tools.js';

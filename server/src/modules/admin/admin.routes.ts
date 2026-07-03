@@ -162,7 +162,7 @@ const testLlmBodySchema = {
   properties: {
     // 已存供应商按 id 测（key 打码/缺省字段由服务端补齐）；未保存的草稿可直接给 dialect/apiKey/baseUrl
     providerId: { type: 'string' },
-    dialect: { type: 'string', enum: ['openai', 'anthropic', 'google'] },
+    dialect: { type: 'string', enum: ['openai', 'openai-responses', 'anthropic', 'google'] },
     apiKey: { type: 'string' },
     baseUrl: { type: 'string' },
     headers: { type: 'object', additionalProperties: { type: 'string' } },

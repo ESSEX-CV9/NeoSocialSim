@@ -25,6 +25,7 @@ type LlmConfig = LlmConfigFile;
 
 const DIALECTS: Array<{ value: LlmDialect; label: string }> = [
   { value: 'openai', label: 'OpenAI 兼容协议（DeepSeek、各类中转站）' },
+  { value: 'openai-responses', label: 'OpenAI Responses 协议（新版官方 API）' },
   { value: 'anthropic', label: 'Anthropic 协议' },
   { value: 'google', label: 'Google 协议' },
 ];
@@ -99,23 +100,29 @@ function ParamsEditor({ value, onChange }: { value: LlmCallParams | undefined; o
   );
 }
 
-/** 自定义请求头编辑（走网关/中转时附带的额外请求头）。 */
+/**
+ * 自定义请求头编辑（走网关/中转时附带的额外请求头）。
+ * 行列表是本地草稿：新加的空行留在界面上让用户填，往上提交时才过滤空键——
+ * 若直接从 value 现算行，空键行会被过滤掉、「+ 加请求头」点了没反应。
+ * 调用处用 key={provider.id} 保证切换供应商时重置草稿。
+ */
 function HeadersEditor({ value, onChange }: { value: Record<string, string> | undefined; onChange: (h: Record<string, string> | undefined) => void }) {
-  const entries = Object.entries(value ?? {});
+  const [rows, setRows] = useState<Array<[string, string]>>(() => Object.entries(value ?? {}));
   const apply = (list: Array<[string, string]>) => {
-    const obj = Object.fromEntries(list.filter(([k]) => k));
+    setRows(list);
+    const obj = Object.fromEntries(list.filter(([k]) => k.trim()));
     onChange(Object.keys(obj).length ? obj : undefined);
   };
   return (
     <div className="space-y-1">
-      {entries.map(([k, v], i) => (
+      {rows.map(([k, v], i) => (
         <div key={i} className="flex items-center gap-1.5">
-          <input className={`${input} w-40`} value={k} placeholder="请求头名" onChange={(e) => apply(entries.map((kv, j) => (j === i ? [e.target.value, kv[1]] : kv)))} />
-          <input className={`${input} flex-1`} value={v} placeholder="值" onChange={(e) => apply(entries.map((kv, j) => (j === i ? [kv[0], e.target.value] : kv)))} />
-          <button className="text-(--pink) text-xs cursor-pointer" onClick={() => apply(entries.filter((_, j) => j !== i))}>✕</button>
+          <input className={`${input} w-40`} value={k} placeholder="请求头名" onChange={(e) => apply(rows.map((kv, j) => (j === i ? [e.target.value, kv[1]] : kv)))} />
+          <input className={`${input} flex-1`} value={v} placeholder="值" onChange={(e) => apply(rows.map((kv, j) => (j === i ? [kv[0], e.target.value] : kv)))} />
+          <button className="text-(--pink) text-xs cursor-pointer" onClick={() => apply(rows.filter((_, j) => j !== i))}>✕</button>
         </div>
       ))}
-      <button className={btn} onClick={() => apply([...entries, ['', '']])}>+ 加请求头</button>
+      <button className={btn} onClick={() => apply([...rows, ['', '']])}>+ 加请求头</button>
     </div>
   );
 }
@@ -342,7 +349,7 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
               <details>
                 <summary className={`${lbl} cursor-pointer`}>自定义请求头（走网关/中转需要额外请求头时用）{provider.headers && Object.keys(provider.headers).length ? ` · ${Object.keys(provider.headers).length} 条` : ''}</summary>
                 <div className="mt-1.5 rounded-lg bg-(--panel2) border border-(--border) p-2">
-                  <HeadersEditor value={provider.headers} onChange={(h) => setProvider(provider.id, { headers: h })} />
+                  <HeadersEditor key={provider.id} value={provider.headers} onChange={(h) => setProvider(provider.id, { headers: h })} />
                 </div>
               </details>
 

@@ -466,6 +466,14 @@ export class AdminService {
           headers: { 'content-type': 'application/json', ...extra },
           body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'hi' }] }], generationConfig: { maxOutputTokens: 8 } }),
         };
+      } else if (dialect === 'openai-responses') {
+        // OpenAI 新版 Responses API（max_output_tokens 下限 16）
+        url = `${baseUrl || 'https://api.openai.com/v1'}/responses`;
+        init = {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', ...extra },
+          body: JSON.stringify({ model, input: 'hi', max_output_tokens: 16 }),
+        };
       } else {
         // openai 兼容协议（DeepSeek/网关都走它）
         url = `${baseUrl || 'https://api.openai.com/v1'}/chat/completions`;
@@ -496,6 +504,7 @@ export class AdminService {
     try {
       switch (source) {
         case 'openai':
+        case 'openai-responses': // 模型列表仍走 /v1/models（Responses 只是对话接口不同）
         case 'deepseek': {
           const url = (baseUrl || (source === 'deepseek' ? 'https://api.deepseek.com' : 'https://api.openai.com')) + '/v1/models';
           const res = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } });
