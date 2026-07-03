@@ -69,7 +69,7 @@ export async function assembleLiveContext(
 
   // 自我时间线：最近 N 条或最近 M 模拟小时，先到者为准（窗口定义，见设计 §3.1）。
   try {
-    const res = await deps.api.getUserPosts(entity.profile.userId, entity.auth?.token, windowPosts);
+    const res = await deps.api.getUserPosts(entity.profile.handle, entity.auth?.token, windowPosts);
     const items = (res.items ?? []) as Array<{ content?: string; createdAt?: number; likeCount?: number; replyCount?: number; replyToId?: unknown }>;
     ctx.selfPosts = items
       .filter((p) => typeof p.createdAt === 'number' && nowSim - p.createdAt <= windowMs)

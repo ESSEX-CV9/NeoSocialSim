@@ -61,7 +61,7 @@ export function createToolExecutor(api: ApiClient, options?: ToolExecutorOptions
           return JSON.stringify(posts);
         }
         case 'get_user_posts': {
-          const data = await api.getUserPosts(input.userId as string, ctx.token, (input.limit as number) ?? defaultLimit);
+          const data = await api.getUserPosts(input.handle as string, ctx.token, (input.limit as number) ?? defaultLimit);
           const posts = data.items.map((p: any) => ({ id: p.id, content: p.content, likes: p.likeCount }));
           return JSON.stringify(posts);
         }

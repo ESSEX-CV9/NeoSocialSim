@@ -71,8 +71,9 @@ export class ApiClient {
     return await this.get(`/api/posts/${postId}/replies?limit=${limit}`, token);
   }
 
-  async getUserPosts(userId: string, token?: string, limit = 20): Promise<{ items: any[]; nextCursor: string | null }> {
-    return await this.get(`/api/users/${userId}/posts?limit=${limit}`, token);
+  /** 某用户最近的帖。服务端路由按 **handle**（`/api/users/:handle/posts`）——传 userId 会 404。 */
+  async getUserPosts(handle: string, token?: string, limit = 20): Promise<{ items: any[]; nextCursor: string | null }> {
+    return await this.get(`/api/users/${encodeURIComponent(handle)}/posts?limit=${limit}`, token);
   }
 
   async getPost(postId: string, token?: string): Promise<any> {

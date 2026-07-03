@@ -115,8 +115,8 @@ export const searchPosts: ToolDefinition = {
 
 export const getUserPosts: ToolDefinition = {
   name: 'get_user_posts',
-  description: '取某用户最近的帖子。',
-  input_schema: { type: 'object', properties: { userId: { type: 'string' }, limit: { type: 'number' } }, required: ['userId'] },
+  description: '取某用户最近的帖子（handle 即 @ 后面的账号名）。',
+  input_schema: { type: 'object', properties: { handle: { type: 'string' }, limit: { type: 'number' } }, required: ['handle'] },
 };
 
 export const repost: ToolDefinition = {
