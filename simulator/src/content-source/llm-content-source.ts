@@ -99,7 +99,7 @@ export class LlmContentSource implements ContentSource {
       const ca = this.llm.resolve('ca');
       if (ca) {
         try {
-          const r = await runContextAssembly(ca.provider, ca.model, this.scheduler, this.api, this.adminToken, ctx.tuning, {
+          const r = await runContextAssembly(ca.provider, ca.model, this.scheduler, this.api, this.adminToken, ctx.tuning, ctx.store, {
             entity,
             personaText: readCharacterProfile(this.dataDir, worldId, entity.profile.handle),
             live,

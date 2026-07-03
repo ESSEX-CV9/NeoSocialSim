@@ -281,6 +281,32 @@ export class NpcStateStore {
     }
   }
 
+  /**
+   * 按关键字搜某角色**已归档**的生活线（标题/状态叙述/归档索引子串匹配，L3 CA 检索面）。
+   * 只搜本人的线——别人的线是"她不知道的事"（§2 隔离）。keyword 空则返回全部归档。
+   */
+  searchArchivedLifeLines(userId: string, keyword: string): LifeLineEntry[] {
+    if (!this.db) return [];
+    try {
+      const kw = keyword.trim();
+      const likeClause = kw
+        ? "AND (title LIKE @pattern ESCAPE '\\' OR status LIKE @pattern ESCAPE '\\' OR archive_summary LIKE @pattern ESCAPE '\\')"
+        : '';
+      const rows = this.db
+        .prepare(
+          `SELECT * FROM life_line WHERE user_id = @userId AND archived = 1 ${likeClause} ORDER BY archived_at DESC`,
+        )
+        .all({
+          userId,
+          ...(kw ? { pattern: `%${kw.replace(/[\\%_]/g, (c) => `\\${c}`)}%` } : {}),
+        }) as LifeLineRow[];
+      return rows.map(rowToLifeLine);
+    } catch (err) {
+      logger.error(`life_line archived search failed for ${userId}:`, err);
+      return [];
+    }
+  }
+
   /** 写入/更新一条生活线（upsert 语义；归档也经此——entry.archived=true）。 */
   upsertLifeLine(userId: string, entry: LifeLineEntry): void {
     if (!this.db) return;

@@ -21,6 +21,29 @@ export interface ToolExecutorOptions {
 }
 
 /**
+ * 工具入参的模拟世界日期字符串 → 模拟时间 ms。格式 `YYYY-MM-DD` 或 `YYYY-MM-DD HH:mm`。
+ * 手动按**本地时区**拆解（与提示词里 fmtSimTime 的口径一致）——不能用 Date.parse：
+ * 纯日期串它按 UTC 解析，会跟提示词显示的时刻差出一个时区。无法解析返回 undefined（工具容错跳过该过滤）。
+ */
+export function parseSimDate(input: unknown): number | undefined {
+  if (typeof input !== 'string') return undefined;
+  const m = input.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?$/);
+  if (!m) return undefined;
+  const ts = new Date(
+    Number(m[1]), Number(m[2]) - 1, Number(m[3]),
+    m[4] !== undefined ? Number(m[4]) : 0, m[5] !== undefined ? Number(m[5]) : 0,
+  ).getTime();
+  return Number.isFinite(ts) ? ts : undefined;
+}
+
+/** 帖子时间给 LLM 看的形态（含年份——长尾检索翻的就是几个月前）。 */
+export function fmtSimDateTime(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
  * 活世界后端工具执行器：工具定义取自协议层 `tool-defs.ts`（LIVE_TOOL_DEFS），execute 经 HTTP API 操作真社交站。
  * 当前未被驱动（M5-5 GM 导演层接入），是「活后端 = 数据出口」的就绪接缝。
  */
@@ -56,13 +79,41 @@ export function createToolExecutor(api: ApiClient, options?: ToolExecutorOptions
           return JSON.stringify((data as any).files);
         }
         case 'search_posts': {
-          const data = await api.searchPosts(input.query as string, ctx.token, (input.limit as number) ?? defaultLimit);
-          const posts = data.items.map((p: any) => ({ id: p.id, author: p.author?.handle, content: p.content }));
+          const data = await api.searchPosts(input.query as string, ctx.token, (input.limit as number) ?? defaultLimit, {
+            ...(input.author ? { author: input.author as string } : {}),
+            ...(parseSimDate(input.sinceDate) !== undefined ? { from: parseSimDate(input.sinceDate)! } : {}),
+            ...(parseSimDate(input.untilDate) !== undefined ? { to: parseSimDate(input.untilDate)! } : {}),
+          });
+          const posts = data.items.map((p: any) => ({ id: p.id, author: p.author?.handle, at: fmtSimDateTime(p.createdAt), content: p.content }));
           return JSON.stringify(posts);
         }
         case 'get_user_posts': {
-          const data = await api.getUserPosts(input.handle as string, ctx.token, (input.limit as number) ?? defaultLimit);
-          const posts = data.items.map((p: any) => ({ id: p.id, content: p.content, likes: p.likeCount }));
+          const data = await api.getUserPosts(input.handle as string, ctx.token, (input.limit as number) ?? defaultLimit, {
+            ...(parseSimDate(input.sinceDate) !== undefined ? { from: parseSimDate(input.sinceDate)! } : {}),
+            ...(parseSimDate(input.untilDate) !== undefined ? { to: parseSimDate(input.untilDate)! } : {}),
+          });
+          const posts = data.items.map((p: any) => ({ id: p.id, at: fmtSimDateTime(p.createdAt), content: p.content, likes: p.likeCount }));
+          return JSON.stringify(posts);
+        }
+        case 'search_user_interactions': {
+          const data = await api.getUserInteractions(
+            input.handle as string,
+            input.otherHandle as string,
+            ctx.token,
+            (input.limit as number) ?? defaultLimit,
+            {
+              ...(input.query ? { q: input.query as string } : {}),
+              ...(parseSimDate(input.sinceDate) !== undefined ? { from: parseSimDate(input.sinceDate)! } : {}),
+              ...(parseSimDate(input.untilDate) !== undefined ? { to: parseSimDate(input.untilDate)! } : {}),
+            },
+          );
+          const posts = data.items.map((p: any) => ({
+            id: p.id,
+            author: p.author?.handle,
+            at: fmtSimDateTime(p.createdAt),
+            content: p.content,
+            ...(p.inReplyTo ? { inReplyTo: { author: p.inReplyTo.author?.handle, content: p.inReplyTo.content } } : {}),
+          }));
           return JSON.stringify(posts);
         }
         case 'create_post': {
@@ -101,7 +152,7 @@ export function createToolExecutor(api: ApiClient, options?: ToolExecutorOptions
 /** CA 备料只读工具集名单（绝不含发帖/点赞/转发/关注等写动作）。 */
 const READ_ONLY_TOOLS = new Set([
   'browse_timeline', 'get_trending_topics', 'read_npc_profile', 'read_lore', 'list_lore',
-  'search_posts', 'get_user_posts', 'search_media',
+  'search_posts', 'get_user_posts', 'search_user_interactions', 'search_media',
 ]);
 
 /**

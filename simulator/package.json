@@ -14,6 +14,7 @@
     "smoke:engine": "tsx src/systems/sm/engine.smoke.ts",
     "smoke:lifeline": "tsx src/state/lifeline.smoke.ts",
     "smoke:life": "tsx src/agents/life.smoke.ts",
+    "smoke:ca": "tsx src/agents/ca.smoke.ts",
     "smoke:round": "tsx src/systems/rp-round.smoke.ts",
     "typecheck": "tsc --noEmit"
   },

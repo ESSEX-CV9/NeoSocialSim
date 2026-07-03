@@ -156,7 +156,7 @@ export class RpRoundRunner {
       const ca = this.llm.resolve('ca');
       if (ca) {
         try {
-          const r = await runContextAssembly(ca.provider, ca.model, this.scheduler, this.api, this.adminToken, this.tuning, {
+          const r = await runContextAssembly(ca.provider, ca.model, this.scheduler, this.api, this.adminToken, this.tuning, this.store, {
             entity,
             personaText: readCharacterProfile(this.dataDir, worldId, handle),
             live,

@@ -71,17 +71,53 @@ export class ApiClient {
     return await this.get(`/api/posts/${postId}/replies?limit=${limit}`, token);
   }
 
-  /** 某用户最近的帖。服务端路由按 **handle**（`/api/users/:handle/posts`）——传 userId 会 404。 */
-  async getUserPosts(handle: string, token?: string, limit = 20): Promise<{ items: any[]; nextCursor: string | null }> {
-    return await this.get(`/api/users/${encodeURIComponent(handle)}/posts?limit=${limit}`, token);
+  /** 某用户最近的帖，可按发帖时间范围收窄。服务端路由按 **handle**（`/api/users/:handle/posts`）——传 userId 会 404。 */
+  async getUserPosts(
+    handle: string,
+    token?: string,
+    limit = 20,
+    range?: { from?: number; to?: number },
+  ): Promise<{ items: any[]; nextCursor: string | null }> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (range?.from != null) params.set('from', String(range.from));
+    if (range?.to != null) params.set('to', String(range.to));
+    return await this.get(`/api/users/${encodeURIComponent(handle)}/posts?${params}`, token);
   }
 
   async getPost(postId: string, token?: string): Promise<any> {
     return await this.get(`/api/posts/${postId}`, token);
   }
 
-  async searchPosts(query: string, token?: string, limit = 20): Promise<{ items: any[]; nextCursor: string | null }> {
-    return await this.get(`/api/search/posts?q=${encodeURIComponent(query)}&limit=${limit}`, token);
+  /** 搜帖，可按作者（handle）与发帖时间范围（模拟时间 ms）收窄；author 查无此人服务端返回空页。 */
+  async searchPosts(
+    query: string,
+    token?: string,
+    limit = 20,
+    filter?: { author?: string; from?: number; to?: number },
+  ): Promise<{ items: any[]; nextCursor: string | null }> {
+    const params = new URLSearchParams({ q: query, limit: String(limit) });
+    if (filter?.author) params.set('author', filter.author);
+    if (filter?.from != null) params.set('from', String(filter.from));
+    if (filter?.to != null) params.set('to', String(filter.to));
+    return await this.get(`/api/search/posts?${params}`, token);
+  }
+
+  /** 两账号之间的历史互动帖（双向回复与引用），可按关键字/时间范围收窄。两个参数都是 handle。 */
+  async getUserInteractions(
+    handle: string,
+    other: string,
+    token?: string,
+    limit = 20,
+    filter?: { q?: string; from?: number; to?: number },
+  ): Promise<{ items: any[]; nextCursor: string | null }> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (filter?.q) params.set('q', filter.q);
+    if (filter?.from != null) params.set('from', String(filter.from));
+    if (filter?.to != null) params.set('to', String(filter.to));
+    return await this.get(
+      `/api/users/${encodeURIComponent(handle)}/interactions-with/${encodeURIComponent(other)}?${params}`,
+      token,
+    );
   }
 
   async getUser(userId: string, token?: string): Promise<any> {

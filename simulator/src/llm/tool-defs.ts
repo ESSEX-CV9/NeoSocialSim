@@ -107,16 +107,65 @@ export const listLore: ToolDefinition = {
   input_schema: { type: 'object', properties: {} },
 };
 
+/** 定向检索工具共用的日期参数描述（模拟世界日期，执行器转模拟时间 ms）。 */
+const SINCE_DESC = '只要这个日期之后发的（格式 2026-04-01 或 2026-04-01 14:30）';
+const UNTIL_DESC = '只要这个日期之前发的（格式同上）';
+
 export const searchPosts: ToolDefinition = {
   name: 'search_posts',
-  description: '按关键词搜帖。',
-  input_schema: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'number' } }, required: ['query'] },
+  description: '按关键词搜帖，可选限定作者和时间范围（翻几个月前的旧帖用 sinceDate/untilDate 圈定时段）。',
+  input_schema: {
+    type: 'object',
+    properties: {
+      query: { type: 'string' },
+      author: { type: 'string', description: '只搜这个账号发的帖（handle，即 @ 后面的账号名）' },
+      sinceDate: { type: 'string', description: SINCE_DESC },
+      untilDate: { type: 'string', description: UNTIL_DESC },
+      limit: { type: 'number' },
+    },
+    required: ['query'],
+  },
 };
 
 export const getUserPosts: ToolDefinition = {
   name: 'get_user_posts',
-  description: '取某用户最近的帖子（handle 即 @ 后面的账号名）。',
-  input_schema: { type: 'object', properties: { handle: { type: 'string' }, limit: { type: 'number' } }, required: ['handle'] },
+  description: '取某用户最近的帖子（handle 即 @ 后面的账号名），可选限定时间范围。',
+  input_schema: {
+    type: 'object',
+    properties: {
+      handle: { type: 'string' },
+      sinceDate: { type: 'string', description: SINCE_DESC },
+      untilDate: { type: 'string', description: UNTIL_DESC },
+      limit: { type: 'number' },
+    },
+    required: ['handle'],
+  },
+};
+
+export const searchUserInteractions: ToolDefinition = {
+  name: 'search_user_interactions',
+  description:
+    '查两个账号之间的历史互动（互相的回复与引用，最新在前）——回复某人前翻旧往来用。可选按关键词与时间范围收窄。',
+  input_schema: {
+    type: 'object',
+    properties: {
+      handle: { type: 'string', description: '一方的账号名' },
+      otherHandle: { type: 'string', description: '另一方的账号名' },
+      query: { type: 'string', description: '关键词（选填）' },
+      sinceDate: { type: 'string', description: SINCE_DESC },
+      untilDate: { type: 'string', description: UNTIL_DESC },
+      limit: { type: 'number' },
+    },
+    required: ['handle', 'otherHandle'],
+  },
+};
+
+/** CA 专用（store 背书，不在 LIVE_TOOL_DEFS——执行器由 ca.ts 组合注入）。 */
+export const searchArchivedLifelines: ToolDefinition = {
+  name: 'search_archived_lifelines',
+  description:
+    '按关键词搜 ta 自己已完结归档的生活线（过去做完的事的全记录），命中返回条目全文。想不起来的旧事先来这里翻。关键词留空则列全部归档。',
+  input_schema: { type: 'object', properties: { query: { type: 'string', description: '关键词（可空）' } } },
 };
 
 export const repost: ToolDefinition = {
@@ -152,6 +201,7 @@ export const LIVE_TOOL_DEFS: ToolDefinition[] = [
   listLore,
   searchPosts,
   getUserPosts,
+  searchUserInteractions,
   createPostReply,
   likePost,
   repost,

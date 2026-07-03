@@ -1,9 +1,12 @@
 import type { LLMProvider } from '../llm/types.js';
 import type { ApiClient } from '../api-client.js';
 import type { Entity } from '../ecs/types.js';
+import type { LifeLineEntry } from '@socialsim/shared';
 import type { TuningService } from '../tuning/tuning-service.js';
+import type { NpcStateStore } from '../state/npc-state-store.js';
 import { AgentRuntime } from '../llm/agent-runtime.js';
-import { createReadToolExecutor } from '../llm/tools.js';
+import { createReadToolExecutor, fmtSimDateTime, type ToolExecutor } from '../llm/tools.js';
+import { searchArchivedLifelines } from '../llm/tool-defs.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
 import { renderLifeLines, renderRecentEvents, renderSelfTimeline, type PromptLiveContext } from '../prompt/live-context.js';
 import { req } from '../systems/sm/util.js';
@@ -14,14 +17,18 @@ import { logger } from '../logger.js';
  * 长尾检索员——跳出写手的第一人称任务视角，检索**近期窗口之外**的深历史与世界资料，整理成增量材料交给写手。
  *
  * 必给全量（CA 了解得越全，检索方向越准）：角色人设全文 + 与写手相同的近期窗口内容（自我时间线/近身事件）
- * + 本次任务全貌（回复时含对方与原帖）+ 窗口边界的明示（"写手已知最近 X 小时内的事，你去翻更早更远的"）。
- * 用只读工具（浏览时间线 / 读设定 / 搜帖 / 看人）取材；定向检索工具（按人+时间搜旧帖、索引卡）属 L3。
+ * + 本次任务全貌（回复时含对方与原帖）+ 窗口边界的明示（"写手已知最近 X 小时内的事，你去翻更早更远的"）
+ * + 两张索引卡（lore 文件索引 / 归档生活线索引——始终进上下文，是检索的地图）。
+ * 检索面（L3，全只读）：search_posts 按作者+关键字+时间范围、search_user_interactions 查双人旧往来、
+ * search_archived_lifelines 翻自己完结归档的线（store 背书，只搜本人）、read_lore/list_lore 等世界公开资料。
  */
 
 const CA_SYSTEM = `你是内容生产前的"档案员"。写手马上要以某个角色的身份发内容，ta 的人设、近况、本次任务都会给你。
-写手已经知道近期窗口内的一切——你的职责是翻**窗口之外**的东西：更早的旧帖、跟相关人的旧往来、世界设定里与本次相关的背景。
-用工具按需查：browse_timeline 看大家最近在聊什么、search_posts 按关键词搜旧帖、get_user_posts 看某人的帖、
-read_lore/list_lore 查世界设定、read_npc_profile 看某人是谁。
+写手已经知道近期窗口内的一切——你的职责是翻**窗口之外**的东西：更早的旧帖、跟相关人的旧往来、ta 过去做完的事、世界设定里与本次相关的背景。
+用工具按需查：search_posts 按关键词搜旧帖（可限定作者 author 和时间段 sinceDate/untilDate，翻几个月前的事就圈时段）、
+search_user_interactions 查 ta 和某人过去的互相回复与引用（回复某人前先看看旧往来）、
+search_archived_lifelines 翻 ta 自己已经做完归档的事的全记录（简报里的归档索引提示有什么可翻）、
+get_user_posts 看某人的帖、browse_timeline 看大家最近在聊什么、read_lore/list_lore 查世界设定（设定索引在简报里）、read_npc_profile 看某人是谁。
 不要自己写帖子、不要做任何发帖/点赞动作。最后把找到的**增量信息**整理成一份材料交给写手；
 写手已有的信息不要复述；确实没有值得补的就明说"没有需要补充的"。
 ta 标注"未公开"的私事只供你判断检索方向，**不得**写进给写手的材料。`;
@@ -32,7 +39,7 @@ export interface CaResult {
   tokens: { input: number; output: number };
 }
 
-/** CA 的必给简报（写手已知的全量信息 + 本次任务全貌）。 */
+/** CA 的必给简报（写手已知的全量信息 + 本次任务全貌 + 两张索引卡）。 */
 export interface CaBriefing {
   entity: Entity;
   /** 角色人设全文（character.yaml 宏展开；无文件为 null）。 */
@@ -41,6 +48,17 @@ export interface CaBriefing {
   live: PromptLiveContext;
   /** 本次任务全貌（回复时含对方与原帖全文）。 */
   taskDetail: string;
+  /** 索引卡：世界设定文件清单（filename + 一行摘要）。runContextAssembly 装配，失败为空。 */
+  loreIndex?: { filename: string; summary: string }[];
+  /** 索引卡：ta 已归档生活线的一行式索引。runContextAssembly 从 store 装配。 */
+  archivedLines?: LifeLineEntry[];
+}
+
+/** 归档生活线条目全文渲染（检索工具命中后给 CA 看的形态）。 */
+export function renderArchivedLine(l: LifeLineEntry): string {
+  const span = `${fmtSimDateTime(l.startedAt)} ～ ${l.archivedAt ? fmtSimDateTime(l.archivedAt) : '?'}`;
+  const index = l.archiveSummary ? `（索引：${l.archiveSummary}）` : '';
+  return `【${l.title}】${span}${index}\n${l.status}`;
 }
 
 /** 组装 CA 的用户消息（导出供冒烟断言）。超出 context.ca.contextCharCap 截尾并告警。 */
@@ -62,10 +80,20 @@ export function buildCaUserMessage(tuning: TuningService, briefing: CaBriefing):
   if (selfText) parts.push(`【ta 最近发过的】\n${selfText}`);
   const eventsText = renderRecentEvents(entity.recentEvents, live.nowSim, windowMs);
   if (eventsText) parts.push(`【最近发生在 ta 身上的】\n${eventsText}`);
+  if (briefing.loreIndex?.length) {
+    const lines = briefing.loreIndex.map((f) => `- ${f.filename}${f.summary ? ` — ${f.summary}` : ''}`).join('\n');
+    parts.push(`【世界设定索引（read_lore 按文件名读全文）】\n${lines}`);
+  }
+  if (briefing.archivedLines?.length) {
+    const lines = briefing.archivedLines
+      .map((l) => `- ${l.archiveSummary ?? l.title}（${fmtSimDateTime(l.startedAt)} 起）`)
+      .join('\n');
+    parts.push(`【ta 过去做完的事（归档索引，search_archived_lifelines 可翻全记录）】\n${lines}`);
+  }
   parts.push(`【本次任务】${taskDetail}`);
   parts.push(
     `【分工】以上就是写手已经知道的全部（近期窗口=最近 ${windowHours} 模拟小时）。` +
-      `你去翻窗口之外的：更早的旧帖、旧往来、世界设定里与本次相关的背景。整理成增量材料，已在上面的不要重复。`,
+      `你去翻窗口之外的：更早的旧帖、旧往来、ta 过去做完的事、世界设定里与本次相关的背景。整理成增量材料，已在上面的不要重复。`,
   );
   let msg = parts.join('\n\n');
   const cap = req<number>(tuning, 'context.ca.contextCharCap');
@@ -76,7 +104,34 @@ export function buildCaUserMessage(tuning: TuningService, briefing: CaBriefing):
   return msg;
 }
 
-/** 为一次发帖/回复备料：全量简报 + 只读工具 agentic 循环。上限（步数/产出）取自 tuning context.ca。 */
+/**
+ * CA 的完整工具面 = HTTP 只读工具 + store 背书的归档生活线检索。
+ * 归档检索闭包钉死本人 userId——只搜自己的线（别人的线是"她不知道的事"，设计 §2 隔离）。
+ */
+export function createCaToolExecutor(
+  api: ApiClient,
+  store: NpcStateStore,
+  userId: string,
+  options?: { timelineLimit?: number },
+): ToolExecutor {
+  const base = createReadToolExecutor(api, options);
+  return {
+    definitions: [...base.definitions, searchArchivedLifelines],
+    async execute(name, input, ctx) {
+      if (name === 'search_archived_lifelines') {
+        const hits = store.searchArchivedLifeLines(userId, String(input.query ?? ''));
+        if (!hits.length) return JSON.stringify({ note: '没有匹配的归档记录' });
+        return hits.map(renderArchivedLine).join('\n\n');
+      }
+      return base.execute(name, input, ctx);
+    },
+  };
+}
+
+/**
+ * 为一次发帖/回复备料：全量简报（含两张索引卡）+ 只读工具 agentic 循环。
+ * 上限（步数/产出）取自 tuning context.ca。索引卡装配失败容错为空（不因索引挂掉整个不备料）。
+ */
 export async function runContextAssembly(
   provider: LLMProvider,
   model: string,
@@ -84,12 +139,31 @@ export async function runContextAssembly(
   api: ApiClient,
   adminToken: string,
   tuning: TuningService,
+  store: NpcStateStore,
   briefing: CaBriefing,
 ): Promise<CaResult> {
   const entity = briefing.entity;
   const token = entity.auth?.token ?? '';
   const timelineLimit = req<number>(tuning, 'context.ca.timelineLimit');
-  const runtime = new AgentRuntime(provider, createReadToolExecutor(api, { timelineLimit }));
+  // 索引卡装配（始终进上下文，是检索的地图；调用方没给才自取）
+  if (briefing.loreIndex === undefined) {
+    try {
+      const data = (await api.get('/api/admin/lore', adminToken)) as { files?: { filename: string; summary: string }[] };
+      briefing.loreIndex = (data.files ?? []).map((f) => ({ filename: f.filename, summary: f.summary }));
+    } catch (err) {
+      logger.warn(`CA lore 索引卡装配失败（继续无索引备料）@${entity.profile.handle}: ${String(err)}`);
+      briefing.loreIndex = [];
+    }
+  }
+  if (briefing.archivedLines === undefined) {
+    briefing.archivedLines = store
+      .listLifeLines(entity.profile.userId, { includeArchived: true })
+      .filter((l) => l.archived);
+  }
+  const runtime = new AgentRuntime(
+    provider,
+    createCaToolExecutor(api, store, entity.profile.userId, { timelineLimit }),
+  );
   const res = await scheduler.enqueue('normal', `CA:${entity.profile.handle}`, () =>
     runtime.run({
       systemPrompt: CA_SYSTEM,
