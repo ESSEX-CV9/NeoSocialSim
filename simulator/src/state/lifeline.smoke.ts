@@ -46,6 +46,14 @@ try {
     '    title: 家里在催相亲',
     '    status: 妈妈这周又打了两个电话，她烦但没跟任何网友提过，只会在情绪差的时候莫名其妙丧一下。',
     '    visibility: private',
+    '  - id: old-prop',
+    '    title: 三月做过的旧道具',
+    '    status: 三月为约拍赶过一把西洋剑，海绵垫刀刃，成品一般但约拍效果不错。',
+    '    startedAt: 2026-03-10 20:00',
+    '    updatedAt: 2026-03-15 20:00',
+    '    archived: true',
+    '    archivedAt: 2026-03-15 21:00',
+    '    archiveSummary: 3 月为约拍赶工西洋剑，成品一般约拍效果好',
     '  - title: 缺状态的坏条目',
   ].join('\n'), 'utf-8');
   writeFileSync(path.join(worldDir, 'narrative.yaml'), [
@@ -73,7 +81,9 @@ try {
   // ---- 基线解析 ----
   const base = readLifelineBaseline(dataDir, WORLD, HANDLE, NOW);
   ok(base.guidance?.includes('备展') === true, '剧情引导读到');
-  ok(base.lines.length === 2, `坏条目（缺 status）被跳过，读到 ${base.lines.length} 条`);
+  ok(base.lines.length === 3, `坏条目（缺 status）被跳过，读到 ${base.lines.length} 条`);
+  const oldProp = base.lines.find((l) => l.id === 'old-prop')!;
+  ok(oldProp.archived === true && oldProp.archivedAt === Date.parse('2026-03-15 21:00') && oldProp.archiveSummary?.includes('西洋剑') === true, '作者可预写归档旧事（垫历史，长尾检索素材）');
   const nag = base.lines.find((l) => l.id === 'naginata')!;
   ok(nag.startedAt === Date.parse('2026-06-28 20:00'), '时间字符串解析为模拟毫秒');
   ok(base.lines.find((l) => l.id === 'family')?.visibility === 'private', '私密标记读到');
@@ -113,7 +123,7 @@ try {
   });
   ok(store.listLifeLines(UID).length === 1, '归档后不再出现在进行中列表');
   const all = store.listLifeLines(UID, { includeArchived: true });
-  ok(all.length === 2 && all.find((l) => l.id === 'naginata')?.archiveSummary?.includes('通宵三天') === true, '含归档列表带一行索引');
+  ok(all.length === 3 && all.find((l) => l.id === 'naginata')?.archiveSummary?.includes('通宵三天') === true, '含归档列表带一行索引（含基线预写的归档旧事）');
 
   // ---- 意向表 CRUD ----
   const intent: LifeIntent = { id: 'i1', dueAt: NOW + 8 * 3_600_000, note: '晚上发九图交货帖', lineId: 'naginata', status: 'pending', createdAt: NOW };

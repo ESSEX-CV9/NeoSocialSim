@@ -49,14 +49,19 @@ export function readLifelineBaseline(dataDir: string, worldId: string, handle: s
     }
     const id = typeof l.id === 'string' && l.id.trim() ? l.id.trim() : title;
     const startedAt = parseSimTime(l.startedAt, nowSim, `@${handle}/${id}.startedAt`);
+    const updatedAt = parseSimTime(l.updatedAt, startedAt, `@${handle}/${id}.updatedAt`);
+    // 作者可预写已完结的旧事（archived + 一行索引）——垫历史世界的长尾检索素材（设计 §7.4/§8.2 垫历史）
+    const archived = l.archived === true;
     lines.push({
       id,
       title,
       status,
       startedAt,
-      updatedAt: parseSimTime(l.updatedAt, startedAt, `@${handle}/${id}.updatedAt`),
+      updatedAt,
       visibility: l.visibility === 'private' ? 'private' : 'public',
       ...(Array.isArray(l.media) ? { media: l.media as LifeMediaRef[] } : {}),
+      ...(archived ? { archived: true, archivedAt: parseSimTime(l.archivedAt, updatedAt, `@${handle}/${id}.archivedAt`) } : {}),
+      ...(archived && typeof l.archiveSummary === 'string' && l.archiveSummary.trim() ? { archiveSummary: l.archiveSummary.trim() } : {}),
     });
   }
   return {
