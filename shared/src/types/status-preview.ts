@@ -43,7 +43,15 @@ export interface UpBridgeResult {
  * fromUserId/fromHandle 记「这事是谁干的」——Status 判断时据此查与此人的好感现值。
  */
 export interface StatusEvent {
-  kind: 'reply_received' | 'quote_received' | 'like_received' | 'own_post_published' | 'own_reply_sent';
+  kind:
+    | 'reply_received'
+    | 'quote_received'
+    | 'mention_received'
+    | 'like_received'
+    | 'repost_received'
+    | 'follow_received'
+    | 'own_post_published'
+    | 'own_reply_sent';
   simTime: number;
   /** 事件的文本描述（含实际内容，供拼提示词）。 */
   description: string;

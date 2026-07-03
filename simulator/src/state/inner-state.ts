@@ -135,10 +135,15 @@ export interface RuntimeFlags {
   lastRpReactAt: number;
   /** 积累的待回写事件（自己发的帖/回复 + 收到的互动；瞬态不持久化，每 tick 统一触发点打包给 Status agent）。 */
   pendingStatusEvents: StatusEvent[];
+  /**
+   * 送信员水位线：已扫描过的最大通知 id（引擎外互动经通知流送达，见 systems/inbound-mail.ts）。
+   * -1 = 从未扫描（首扫只立水位不重放历史）；持久化——停机期间攒下的通知重启后照常送达。
+   */
+  lastSeenNotificationId: number;
 }
 
 export function emptyRuntimeFlags(): RuntimeFlags {
-  return { lastPostAt: 0, lastLifeRunAt: 0, lastBeefEndAt: 0, syntheticFollowers: 0, seen: new Set(), liked: new Set(), agentBusy: false, lastStatusWritebackAt: 0, lastRpReactAt: 0, pendingStatusEvents: [] };
+  return { lastPostAt: 0, lastLifeRunAt: 0, lastBeefEndAt: 0, syntheticFollowers: 0, seen: new Set(), liked: new Set(), agentBusy: false, lastStatusWritebackAt: 0, lastRpReactAt: 0, pendingStatusEvents: [], lastSeenNotificationId: -1 };
 }
 
 export function initActivity(simTime: number): Activity {

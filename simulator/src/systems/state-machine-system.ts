@@ -26,6 +26,7 @@ import { ContentRouter } from '../content-source/router.js';
 import { maybeFlushStatusEvents, type StatusWritebackQueue } from './status-writeback-queue.js';
 import type { LifeRunner } from './life-runner.js';
 import type { RpRoundRunner } from './rp-round.js';
+import { scanInboundMail } from './inbound-mail.js';
 
 /**
  * 状态机系统：忠实移植 sim-lab `engine.ts` 的 tick——每 tick 维护内态（衰减）+ 跑 Activity FSM，
@@ -90,6 +91,12 @@ export class StateMachineSystem implements System {
 
     for (const e of entities) {
       maintain(e, simMinutes, simHours, simNow, this.tuning);
+      // 送信员（设计 §4.1/§4.3）：引擎外（真人/非驱动账号）的互动经她的通知流送达纯 LLM 账号。
+      try {
+        await scanInboundMail(e, ctx);
+      } catch (err) {
+        logger.error(`inbound mail scan error for @${e.profile.handle}:`, err);
+      }
       // Status 回写统一触发点：在线的 pure_llm 账号攒的事件满足条件即打包入队（发帖多但不刷时间线的账号也覆盖）。
       if (this.statusQueue && e.profile.drivingMode === 'pure_llm' && isOnline(e, simNow, this.tuning)) {
         maybeFlushStatusEvents(e, this.statusQueue, this.tuning, simNow);

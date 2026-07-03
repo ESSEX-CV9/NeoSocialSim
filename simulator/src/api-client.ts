@@ -120,6 +120,13 @@ export class ApiClient {
     );
   }
 
+  /** 该账号的通知流（须本人 token；游标基于通知 id，模拟时钟回拨安全）。送信员扫描入站互动用。 */
+  async getNotifications(token: string, limit = 30, cursor?: string): Promise<{ items: any[]; nextCursor: string | null }> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set('cursor', cursor);
+    return await this.get(`/api/notifications?${params}`, token);
+  }
+
   async getUser(userId: string, token?: string): Promise<any> {
     return await this.get(`/api/users/${userId}`, token);
   }

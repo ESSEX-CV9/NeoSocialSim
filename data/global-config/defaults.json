@@ -255,7 +255,12 @@
     "thread": { "maxDepth": 30, "repliesLimit": 50 },
     "rp": { "contextCharCap": 60000, "maxOutputTokens": 1024 },
     "ca": { "contextCharCap": 60000, "maxOutputTokens": 8192, "maxSteps": 12, "timelineLimit": 30 },
-    "status": { "contextCharCap": 30000, "maxOutputTokens": 1024 }
+    "status": { "contextCharCap": 30000, "maxOutputTokens": 1024 },
+    "inbound": {
+      "_note": "送信员（引擎外互动经通知流送达纯 LLM 账号，systems/inbound-mail.ts）：scanLimit=每页拉的通知条数；maxPagesPerScan=单 tick 最多向后翻的页数（水位线扫描的安全阀）。",
+      "scanLimit": 30,
+      "maxPagesPerScan": 5
+    }
   },
   "signals": {
     "_note": "计数信号（作者公式可引用的世界读数，见 shared SIGNAL_NAMES）。minsSinceLastPostCap=距上帖分钟的封顶（从未发帖/太久没发按此值，防天文数字炸公式）。",

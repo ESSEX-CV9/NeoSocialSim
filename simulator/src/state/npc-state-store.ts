@@ -47,6 +47,8 @@ interface InnerBlob {
   lastBeefEndAt: number;
   /** 上次生活线推演的 sim time（旧行缺省 0）。 */
   lastLifeRunAt?: number;
+  /** 送信员水位线：已扫描过的最大通知 id（旧行缺省 -1 = 从未扫描）。 */
+  lastSeenNotificationId?: number;
   /** 作息临时覆盖（旧行缺省 null）。 */
   scheduleOverride?: ScheduleOverride | null;
 }
@@ -431,6 +433,7 @@ export class NpcStateStore {
         e.recentEvents = blob.recentEvents ?? [];
         e.scheduleOverride = blob.scheduleOverride ?? null;
         e.flags.lastLifeRunAt = blob.lastLifeRunAt ?? 0;
+        e.flags.lastSeenNotificationId = blob.lastSeenNotificationId ?? -1;
         e.flags.lastPostAt = blob.lastPostAt;
         e.flags.lastBeefEndAt = blob.lastBeefEndAt;
         e.flags.syntheticFollowers = row.synthetic_followers;
@@ -473,6 +476,7 @@ export class NpcStateStore {
       lastPostAt: e.flags.lastPostAt,
       lastBeefEndAt: e.flags.lastBeefEndAt,
       lastLifeRunAt: e.flags.lastLifeRunAt,
+      lastSeenNotificationId: e.flags.lastSeenNotificationId,
       scheduleOverride: e.scheduleOverride,
     };
     return {
