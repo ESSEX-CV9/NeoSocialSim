@@ -5,6 +5,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/endpoints';
 import { patchAuthorFollow, patchPostById } from '../api/postCache';
 import { useAuth } from '../auth/AuthContext';
+import { useFormatCount } from '../i18n/formatCount';
 import { useI18n } from '../i18n/I18nContext';
 import { Avatar } from './Avatar';
 import { useConfirm } from './ConfirmProvider';
@@ -21,15 +22,33 @@ import { useViewTracking } from './useViewTracking';
 interface PostCardProps {
   post: PostView;
   repostedBy?: UserSummary | null;
-  /** 详情页大字号模式 */
+  /** 详情页焦点帖模式：X 式版式（作者块独立行 / 全宽大字正文 / 时间·浏览量行 / 大图标互动栏） */
   large?: boolean;
   /** 个人主页置顶帖标记 */
   pinned?: boolean;
-  /** 对话串上半卡（回复 Tab 的被回复帖）：头像下延伸连接线、去底边框 */
+  /** 对话串上半卡：头像下延伸连接线（隐含去底边框，与下一张卡相接） */
   threadTop?: boolean;
+  /** 只去底边框不画连接线（串组内最后一张卡，分隔线由组容器负责） */
+  noBorder?: boolean;
   /** 被回复帖对观察者不可见时的降级显示：正文上方"回复 @handle"行 */
   replyToFallbackHandle?: string | undefined;
+  /** 详情页焦点帖：互动栏回复按钮的动作（打开回复框） */
+  onReply?: (() => void) | undefined;
   onDeleted?: (id: number) => void;
+}
+
+/** 详情页时间行：「下午10:13 · 2026年7月2日」/「10:13 PM · Jul 2, 2026」（模拟时间） */
+function formatDetailTime(ms: number, locale: string): string {
+  const d = new Date(ms);
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const h12 = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
+  if (locale === 'zh-CN') {
+    const ap = d.getHours() < 12 ? '上午' : '下午';
+    return `${ap}${h12}:${mm} · ${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+  }
+  const ap = d.getHours() < 12 ? 'AM' : 'PM';
+  const month = d.toLocaleDateString('en-US', { month: 'short' });
+  return `${h12}:${mm} ${ap} · ${month} ${d.getDate()}, ${d.getFullYear()}`;
 }
 
 export function PostCard({
@@ -38,11 +57,14 @@ export function PostCard({
   large,
   pinned,
   threadTop,
+  noBorder,
   replyToFallbackHandle,
+  onReply,
   onDeleted,
 }: PostCardProps) {
   const { user, setUser } = useAuth();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const fmtCount = useFormatCount();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -141,13 +163,114 @@ export function PostCard({
     </button>
   );
 
+  /** 右上角"…"菜单：本人帖=删除/置顶；他人帖=关注/屏蔽/隐藏（列表卡与详情卡共用） */
+  const moreMenu = user ? (
+    <span className="relative" onClick={stop}>
+      <ActionButton icon="ri-more-fill" color="blue" onClick={() => setMoreMenuOpen((v) => !v)} />
+      {moreMenuOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-20"
+            onClick={(e) => {
+              stop(e);
+              setMoreMenuOpen(false);
+            }}
+          />
+          <div className="absolute top-6 right-0 z-30 w-fit min-w-44 overflow-hidden rounded-xl border border-x-border bg-x-card whitespace-nowrap shadow-lg">
+            {user.id === post.authorId ? (
+              <>
+                {menuItem('ri-delete-bin-line', t('post.delete'), () => void remove(), true)}
+                {menuItem(
+                  isPinned ? 'ri-unpin-line' : 'ri-pushpin-line',
+                  isPinned ? t('post.unpin') : t('post.pin'),
+                  () => void togglePin(),
+                )}
+              </>
+            ) : (
+              <>
+                {menuItem(
+                  post.authorFollowedByViewer ? 'ri-user-unfollow-line' : 'ri-user-follow-line',
+                  post.authorFollowedByViewer
+                    ? t('post.unfollowAuthor', { handle: post.author.handle })
+                    : t('post.followAuthor', { handle: post.author.handle }),
+                  () => void toggleAuthorFollow(),
+                )}
+                {menuItem(
+                  'ri-forbid-line',
+                  t('post.blockAuthor', { handle: post.author.handle }),
+                  () => void blockAuthor(),
+                  true,
+                )}
+                {menuItem('ri-eye-off-line', t('post.hide'), () => void hidePost())}
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </span>
+  ) : null;
+
+  // ── 详情页焦点帖（X 式版式）──
+  if (large) {
+    return (
+      <article ref={viewRef} className="border-b border-x-border px-4 pt-3">
+        {/* 作者块独立一行：头像 + 昵称/@handle 上下叠 + 右侧菜单 */}
+        <div className="flex items-center gap-3">
+          <UserHoverCard handle={post.author.handle}>
+            <Link to={`/u/${post.author.handle}`} onClick={stop}>
+              <Avatar handle={post.author.handle} avatarUrl={post.author.avatarUrl} />
+            </Link>
+          </UserHoverCard>
+          <div className="min-w-0 flex-1 leading-tight">
+            <div className="flex items-center gap-1 text-[15px]">
+              <UserHoverCard handle={post.author.handle}>
+                <Link to={`/u/${post.author.handle}`} className="truncate font-bold hover:underline">
+                  {post.author.displayName}
+                </Link>
+              </UserHoverCard>
+              <VerifiedBadge verified={post.author.verified} />
+            </div>
+            <div className="truncate text-[15px] text-x-dim">@{post.author.handle}</div>
+          </div>
+          {moreMenu}
+        </div>
+        {replyToFallbackHandle && (
+          <div className="mt-3 text-[15px] text-x-dim">
+            {t('post.replyTo')}{' '}
+            <Link to={`/u/${replyToFallbackHandle}`} className="text-x-blue hover:underline">
+              @{replyToFallbackHandle}
+            </Link>
+          </div>
+        )}
+        {/* 全宽大字正文与媒体 */}
+        <div className="mt-3 text-[20px] leading-relaxed">
+          <PostContent content={post.content} />
+        </div>
+        {post.media.length > 0 && <MediaGrid media={post.media} postId={post.id} />}
+        {post.linkCard && <LinkCard card={post.linkCard} />}
+        {post.quoted && <QuotedCard quoted={post.quoted} />}
+        {/* 时间 · 日期 · 浏览量行 */}
+        <div className="mt-4 border-b border-x-border pb-4 text-[15px] text-x-dim">
+          {formatDetailTime(post.createdAt, locale)}
+          <span className="px-1">·</span>
+          <span className="font-bold text-x-text">{fmtCount(post.viewCount)}</span>{' '}
+          {t('post.views')}
+        </div>
+        {/* 大图标互动栏（上下细线：上线是时间行的 border-b，下线是 article 的 border-b） */}
+        <div className="py-2">
+          <PostActions post={post} large onReply={onReply} />
+        </div>
+      </article>
+    );
+  }
+
   return (
     <article
       ref={viewRef}
-      onClick={() => !large && navigate(`/post/${post.id}`)}
-      className={`px-4 py-3 ${threadTop ? '' : 'border-b border-x-border'} ${
-        large ? '' : 'cursor-pointer transition-colors duration-200 hover:bg-x-hover'
-      }`}
+      onClick={() => navigate(`/post/${post.id}`)}
+      className={`px-4 py-3 ${
+        threadTop || noBorder ? '' : 'border-b border-x-border'
+      } cursor-pointer transition-colors duration-200 hover:bg-x-hover`}
     >
       {pinned && (
         <div className="mb-1 ml-8 flex items-center gap-2 text-[13px] font-bold text-x-dim">
@@ -194,58 +317,7 @@ export function PostCard({
               <span className="text-x-dim">·</span>
               <TimeAgo at={post.createdAt} />
             </div>
-            {/* 右上角"…"菜单：本人帖=删除/置顶；他人帖=关注/屏蔽/隐藏 */}
-            {user && (
-              <span className="relative" onClick={stop}>
-                <ActionButton
-                  icon="ri-more-fill"
-                  color="blue"
-                  onClick={() => setMoreMenuOpen((v) => !v)}
-                />
-                {moreMenuOpen && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-20"
-                      onClick={(e) => {
-                        stop(e);
-                        setMoreMenuOpen(false);
-                      }}
-                    />
-                    <div className="absolute top-6 right-0 z-30 w-fit min-w-44 overflow-hidden rounded-xl border border-x-border bg-x-card whitespace-nowrap shadow-lg">
-                      {user.id === post.authorId ? (
-                        <>
-                          {menuItem('ri-delete-bin-line', t('post.delete'), () => void remove(), true)}
-                          {menuItem(
-                            isPinned ? 'ri-unpin-line' : 'ri-pushpin-line',
-                            isPinned ? t('post.unpin') : t('post.pin'),
-                            () => void togglePin(),
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          {menuItem(
-                            post.authorFollowedByViewer
-                              ? 'ri-user-unfollow-line'
-                              : 'ri-user-follow-line',
-                            post.authorFollowedByViewer
-                              ? t('post.unfollowAuthor', { handle: post.author.handle })
-                              : t('post.followAuthor', { handle: post.author.handle }),
-                            () => void toggleAuthorFollow(),
-                          )}
-                          {menuItem(
-                            'ri-forbid-line',
-                            t('post.blockAuthor', { handle: post.author.handle }),
-                            () => void blockAuthor(),
-                            true,
-                          )}
-                          {menuItem('ri-eye-off-line', t('post.hide'), () => void hidePost())}
-                        </>
-                      )}
-                    </div>
-                  </>
-                )}
-              </span>
-            )}
+            {moreMenu}
           </div>
           {/* 被回复帖不可见（已删/被屏蔽/被隐藏）时的降级行（与 X 一致） */}
           {replyToFallbackHandle && (
@@ -260,7 +332,7 @@ export function PostCard({
               </Link>
             </div>
           )}
-          <div className={large ? 'mt-2 text-xl' : 'mt-0.5'}>
+          <div className="mt-0.5">
             <PostContent content={post.content} />
           </div>
           {post.media.length > 0 && <MediaGrid media={post.media} postId={post.id} />}

@@ -20,11 +20,17 @@ export class PostsController {
   };
 
   listReplies = async (
-    req: FastifyRequest<{ Params: { id: number }; Querystring: PageQuery }>,
+    req: FastifyRequest<{ Params: { id: number }; Querystring: PageQuery & { children?: number } }>,
     reply: FastifyReply,
   ) => {
     reply.send(
-      this.service.listReplies(req.params.id, viewerIdOf(req), req.query.cursor, req.query.limit),
+      this.service.listReplies(
+        req.params.id,
+        viewerIdOf(req),
+        req.query.cursor,
+        req.query.limit,
+        req.query.children ?? 0,
+      ),
     );
   };
 

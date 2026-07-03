@@ -47,6 +47,12 @@ export interface PostView extends Post {
   inReplyTo?: PostView | null;
   /** 被回复帖作者 handle（仅"回复"Tab 填充）；嵌入不可见时前端降级显示"回复 @handle" */
   replyToHandle?: string | null;
+  /**
+   * 楼中楼部分展开（仅 `GET /api/posts/:id/replies?children=N` 填充）：该回复的子回复选前 N 条——
+   * 焦点帖楼主的回复优先、层主自己的互回次之、其余按时间正序（X 详情页行为）。
+   * 剩余条数前端用 replyCount - children.length 算。
+   */
+  children?: PostView[];
 }
 
 export interface TimelineItem {

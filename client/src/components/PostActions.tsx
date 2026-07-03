@@ -18,6 +18,7 @@ export function ActionButton({
   color,
   active,
   onClick,
+  large,
 }: {
   icon: string;
   count?: number | undefined;
@@ -25,6 +26,8 @@ export function ActionButton({
   color: 'blue' | 'green' | 'pink' | 'red';
   active?: boolean | undefined;
   onClick?: ((e: MouseEvent) => void) | undefined;
+  /** 详情页大图标档（与 X 详情互动栏一致） */
+  large?: boolean | undefined;
 }) {
   const fmt = useFormatCount();
   const colorClass = {
@@ -41,14 +44,14 @@ export function ActionButton({
   return (
     <button
       onClick={onClick}
-      className={`group/act flex items-center text-[13px] transition-colors duration-200 ${
+      className={`group/act flex items-center ${large ? 'text-[14px]' : 'text-[13px]'} transition-colors duration-200 ${
         active ? colorClass.on : 'text-x-dim'
       } ${colorClass.text}`}
     >
       <span
-        className={`-m-2 flex size-8.5 items-center justify-center rounded-full transition-colors duration-200 ${colorClass.bubble}`}
+        className={`-m-2 flex ${large ? 'size-10' : 'size-8.5'} items-center justify-center rounded-full transition-colors duration-200 ${colorClass.bubble}`}
       >
-        <i className={`${icon} text-[16px]`} />
+        <i className={`${icon} ${large ? 'text-[22px]' : 'text-[16px]'}`} />
       </span>
       {count !== undefined && count > 0 && <span className="ml-2.5">{fmt(count)}</span>}
       {label && <span className="ml-2.5">{label}</span>}
@@ -64,11 +67,14 @@ export function PostActions({
   post,
   onReply,
   menuUp,
+  large,
 }: {
   post: PostView;
   onReply?: (() => void) | undefined;
   /** 转发菜单向上弹出（贴屏幕底的场景，如媒体查看器的互动栏） */
   menuUp?: boolean | undefined;
+  /** 详情页大图标档：图标加大、浏览量不进栏（详情页展示在时间行）、书签均分排布 */
+  large?: boolean | undefined;
 }) {
   const { user } = useAuth();
   const { t } = useI18n();
@@ -113,12 +119,13 @@ export function PostActions({
   return (
     <>
       {/* 各按钮包 flex-1 左对齐单元格：图标位置不随数字宽度移动（与 X 一致） */}
-      <div className="mt-3 flex items-center">
+      <div className={`${large ? '' : 'mt-3'} flex items-center`}>
         <div className="flex-1">
           <ActionButton
             icon="ri-chat-3-line"
             count={post.replyCount}
             color="blue"
+            large={large}
             onClick={
               onReply
                 ? (e) => {
@@ -137,6 +144,7 @@ export function PostActions({
               count={post.repostCount + post.quoteCount}
               color="green"
               active={post.repostedByViewer}
+              large={large}
               onClick={(e) => {
                 stop(e);
                 if (!user) return navigate('/login');
@@ -190,19 +198,25 @@ export function PostActions({
             count={post.likeCount}
             color="pink"
             active={post.likedByViewer}
+            large={large}
             onClick={(e) => void toggleLike(e)}
           />
         </div>
-        {/* 浏览量：仅展示，无动作（stopPropagation 防整卡跳详情） */}
-        <div className="flex-1">
-          <ActionButton icon="ri-bar-chart-2-line" count={post.viewCount} color="blue" onClick={stop} />
+        {/* 浏览量：仅列表卡展示（详情页浏览量在时间行）；无动作（stopPropagation 防整卡跳详情） */}
+        {!large && (
+          <div className="flex-1">
+            <ActionButton icon="ri-bar-chart-2-line" count={post.viewCount} color="blue" onClick={stop} />
+          </div>
+        )}
+        <div className={large ? 'flex-1' : ''}>
+          <ActionButton
+            icon={post.bookmarkedByViewer ? 'ri-bookmark-fill' : 'ri-bookmark-line'}
+            color="blue"
+            active={post.bookmarkedByViewer}
+            large={large}
+            onClick={(e) => void toggleBookmark(e)}
+          />
         </div>
-        <ActionButton
-          icon={post.bookmarkedByViewer ? 'ri-bookmark-fill' : 'ri-bookmark-line'}
-          color="blue"
-          active={post.bookmarkedByViewer}
-          onClick={(e) => void toggleBookmark(e)}
-        />
       </div>
 
       {quoteOpen && (

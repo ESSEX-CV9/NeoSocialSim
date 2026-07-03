@@ -111,12 +111,47 @@ export class PostsService {
     return view!;
   }
 
-  listReplies(postId: number, viewerId: number | null, cursor?: string, limit?: number): Page<PostView> {
-    this.getLiveRow(postId);
+  /**
+   * 某帖的直接回复页。childLimit > 0 时每条回复附带楼中楼部分展开（children）：
+   * 焦点帖楼主的回复优先 → 层主自己的互回次之 → 其余按时间正序，取前 childLimit 条（X 详情页行为）。
+   */
+  listReplies(
+    postId: number,
+    viewerId: number | null,
+    cursor?: string,
+    limit?: number,
+    childLimit = 0,
+  ): Page<PostView> {
+    const focal = this.getLiveRow(postId);
     const { db } = this.worldManager.current();
     const pageSize = clampLimit(limit);
     const rows = postsRepo.listReplies(db, postId, viewerId, decodeTsIdCursor(cursor), pageSize + 1);
-    return this.toPage(rows, pageSize, viewerId);
+    const page = this.toPage(rows, pageSize, viewerId);
+    if (childLimit > 0 && page.items.length > 0) {
+      const childRows = postsRepo.listChildrenForParents(
+        db,
+        page.items.map((v) => v.id),
+        viewerId,
+      );
+      const byParent = new Map<number, typeof childRows>();
+      for (const r of childRows) {
+        const arr = byParent.get(r.reply_to_id!) ?? [];
+        arr.push(r);
+        byParent.set(r.reply_to_id!, arr);
+      }
+      for (const item of page.items) {
+        const all = byParent.get(item.id);
+        if (!all?.length) continue;
+        const rank = (authorId: number) =>
+          authorId === focal.author_id ? 0 : authorId === item.authorId ? 1 : 2;
+        const picked = [...all]
+          .sort((a, b) => rank(a.author_id) - rank(b.author_id) || a.created_at - b.created_at || a.id - b.id)
+          .slice(0, childLimit)
+          .sort((a, b) => a.created_at - b.created_at || a.id - b.id); // 展示仍按时间序
+        item.children = this.buildViews(picked, viewerId);
+      }
+    }
+    return page;
   }
 
   listByHandle(

@@ -1,6 +1,7 @@
+import type { PostView } from '@socialsim/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../api/endpoints';
 import { patchPostById } from '../../api/postCache';
 import { useAuth } from '../../auth/AuthContext';
@@ -11,6 +12,12 @@ import { LoadMore } from '../../components/LoadMore';
 import { PostCard } from '../../components/PostCard';
 import { usePagedQuery } from '../../components/usePagedQuery';
 import { useI18n } from '../../i18n/I18nContext';
+import { ReplyThread } from './ReplyThread';
+
+/** 楼中楼部分展开：每条直接回复附带的子回复条数（服务端选取：楼主回复优先） */
+const CHILD_PREVIEW = 2;
+/** 祖先链向上回溯的安全上限 */
+const ANCESTOR_CAP = 20;
 
 export function PostDetailPage() {
   const { id: idParam } = useParams();
@@ -26,14 +33,38 @@ export function PostDetailPage() {
     queryFn: () => api.getPost(id),
     enabled: Number.isFinite(id),
   });
-  const replies = usePagedQuery(['replies', id], (cursor) => api.getReplies(id, cursor), {
-    enabled: Number.isFinite(id),
+  const view = post.data?.post;
+
+  // 祖先链：沿"回复了谁"一路取到根帖，整条摆在焦点帖上方（X 详情行为）
+  const parentId = view?.replyToId ?? null;
+  const ancestors = useQuery({
+    queryKey: ['post-ancestors', id, parentId],
+    enabled: parentId !== null,
+    queryFn: async () => {
+      const chain: PostView[] = [];
+      let cur: number | null = parentId;
+      for (let depth = 0; cur !== null && depth < ANCESTOR_CAP; depth++) {
+        try {
+          const r = await api.getPost(cur);
+          chain.unshift(r.post);
+          cur = r.post.replyToId;
+        } catch {
+          break; // 取不到（越权/异常）就从这截断，已取到的照常显示
+        }
+      }
+      return chain;
+    },
   });
+
+  const replies = usePagedQuery(
+    ['replies', id],
+    (cursor) => api.getReplies(id, cursor, CHILD_PREVIEW),
+    { enabled: Number.isFinite(id) },
+  );
 
   if (post.isLoading) return <Spinner />;
   if (post.isError) return <ErrorBox error={post.error} />;
-  if (!post.data) return null;
-  const view = post.data.post;
+  if (!view) return null;
 
   return (
     <div>
@@ -47,16 +78,12 @@ export function PostDetailPage() {
         <span className="text-[17px] font-bold">{t('nav.home')}</span>
       </div>
 
-      {view.replyToId !== null && (
-        <Link
-          to={`/post/${view.replyToId}`}
-          className="flex items-center gap-2 border-b border-x-border p-3 text-sm text-x-blue transition-colors duration-200 hover:bg-x-hover"
-        >
-          <i className="ri-arrow-up-line text-[12px]" /> {t('post.viewParent')}
-        </Link>
-      )}
+      {parentId !== null && ancestors.isLoading && <Spinner />}
+      {ancestors.data?.map((a) => (
+        <PostCard key={a.id} post={a} threadTop />
+      ))}
 
-      <PostCard post={view} large onDeleted={() => navigate('/')} />
+      <PostCard post={view} large onReply={() => setComposerOpen(true)} onDeleted={() => navigate('/')} />
 
       {/* 回复区：默认收起为窄条，点击展开为完整回复框（与 X 一致） */}
       {user &&
@@ -96,7 +123,7 @@ export function PostDetailPage() {
         ))}
 
       {replies.items.map((reply) => (
-        <PostCard key={reply.id} post={reply} />
+        <ReplyThread key={reply.id} reply={reply} />
       ))}
       <LoadMore
         hasNextPage={!!replies.hasNextPage}

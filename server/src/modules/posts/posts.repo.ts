@@ -122,6 +122,23 @@ export const postsRepo = {
       }) as PostRow[];
   },
 
+  /** 一批父帖的全部直接子回复（时间正序；观察者过滤同口径）。楼中楼部分展开用，选取在 service。 */
+  listChildrenForParents(db: WorldDb, parentIds: number[], viewerId: number | null): PostRow[] {
+    if (parentIds.length === 0) return [];
+    const placeholders = parentIds.map((_, i) => `@pid${i}`).join(',');
+    const viewerClause = viewerId !== null ? `${NOT_BLOCKED_AUTHOR} ${NOT_HIDDEN}` : '';
+    const params: Record<string, number> = {};
+    parentIds.forEach((id, i) => (params[`pid${i}`] = id));
+    if (viewerId !== null) params['viewerId'] = viewerId;
+    return db
+      .prepare(
+        `${SELECT_POST}
+         WHERE p.reply_to_id IN (${placeholders}) AND p.deleted = 0 ${viewerClause}
+         ORDER BY p.created_at ASC, p.id ASC`,
+      )
+      .all(params) as PostRow[];
+  },
+
   listByAuthor(
     db: WorldDb,
     authorId: number,

@@ -254,6 +254,19 @@ try {
   Assert "interactions time filter" ((@($ixFrom).Count -eq 1) -and ($ixFrom[0].id -eq $pC.id))
   Assert "interactions unknown handle 404" ((Get-StatusCode { Invoke-RestMethod "$api/users/valice/interactions-with/no_such_user" }) -eq 404)
 
+  # === Reply children (楼中楼部分展开) ===
+  Write-Output "`n--- Reply Children ---"
+  # pA(valice) <- pB(vbob) <- pC(valice, t3) ；再给 pB 加一条更早的第三方子回复，验证楼主优先
+  $pE = Post-Admin "$api/admin/posts" @{ authorId = $bobId; content = 'earlier third-party subreply'; createdAt = ($t2 + 600000); replyToId = $pB.id }
+  $noChild = (Invoke-RestMethod "$api/posts/$($pA.id)/replies").items
+  Assert "replies without children param stay bare" ($null -eq $noChild[0].children)
+  $withChild = (Invoke-RestMethod "$api/posts/$($pA.id)/replies?children=2").items
+  $pbItem = @($withChild | Where-Object { $_.id -eq $pB.id })[0]
+  Assert "children attached under reply" (@($pbItem.children).Count -eq 2)
+  $one = (Invoke-RestMethod "$api/posts/$($pA.id)/replies?children=1").items
+  $pbOne = @($one | Where-Object { $_.id -eq $pB.id })[0]
+  Assert "focal author's subreply picked first" ((@($pbOne.children).Count -eq 1) -and ($pbOne.children[0].id -eq $pC.id))
+
   # === Simulator Status ===
   Write-Output "`n--- Simulator Status ---"
   $simStatus = Invoke-RestMethod "$api/simulator/status"

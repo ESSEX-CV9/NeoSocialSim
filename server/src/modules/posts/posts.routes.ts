@@ -115,17 +115,30 @@ export function registerPostsRoutes(app: FastifyInstance, deps: PostsRoutesDeps)
     },
     controller.getById,
   );
-  app.get<{ Params: { id: number }; Querystring: { cursor?: string; limit?: number } }>(
+  app.get<{ Params: { id: number }; Querystring: { cursor?: string; limit?: number; children?: number } }>(
     '/api/posts/:id/replies',
     {
       preHandler: deps.optionalAuth,
       schema: {
         tags: ['posts'],
-        summary: '某帖的回复',
+        summary: '某帖的回复（children>0 时每条附楼中楼部分展开）',
         operationId: 'listPostReplies',
         security: OPTIONAL_JWT,
         params: idParamsSchema,
-        querystring: pageQuerySchema,
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            cursor: { type: 'string' },
+            limit: { type: 'integer', minimum: 1, maximum: 50 },
+            children: {
+              type: 'integer',
+              minimum: 0,
+              maximum: 5,
+              description: '每条回复附带的子回复条数（楼中楼部分展开：楼主回复优先）；缺省 0 不附带',
+            },
+          },
+        } as const,
         response: { 200: pageOf('PostView') },
       },
     },

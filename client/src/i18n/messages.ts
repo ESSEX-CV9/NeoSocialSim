@@ -75,6 +75,8 @@ export const messages = {
     'post.unfollowAuthor': '取消关注 @{handle}',
     'post.blockAuthor': '屏蔽 @{handle}',
     'post.blockConfirm': '屏蔽 @{handle}？对方的帖子将从你的时间线消失，你也会取消对其的关注。',
+    'post.views': '查看',
+    'post.showReplies': '显示回复',
 
     'timeline.following': '关注',
     'timeline.forYou': '为你推荐',
@@ -418,6 +420,8 @@ export const messages = {
     'post.blockAuthor': 'Block @{handle}',
     'post.blockConfirm':
       'Block @{handle}? Their posts will disappear from your timelines and you will unfollow them.',
+    'post.views': 'Views',
+    'post.showReplies': 'Show replies',
 
     'timeline.following': 'Following',
     'timeline.forYou': 'For you',

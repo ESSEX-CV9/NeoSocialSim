@@ -46,8 +46,11 @@ export const api = {
   // posts
   createPost: (input: CreatePostRequest) => http<{ post: PostView }>('POST', '/api/posts', input),
   getPost: (id: number) => http<{ post: PostView }>('GET', `/api/posts/${id}`),
-  getReplies: (id: number, cursor?: string) =>
-    http<Page<PostView>>('GET', withPage(`/api/posts/${id}/replies`, cursor)),
+  getReplies: (id: number, cursor?: string, children = 0) =>
+    http<Page<PostView>>(
+      'GET',
+      withPage(`/api/posts/${id}/replies`, cursor, children > 0 ? { children: String(children) } : {}),
+    ),
   getUserPosts: (handle: string, cursor?: string, type: 'posts' | 'replies' = 'posts') =>
     http<Page<PostView>>('GET', withPage(`/api/users/${handle}/posts`, cursor, { type })),
   getUserLikes: (handle: string, cursor?: string) =>
