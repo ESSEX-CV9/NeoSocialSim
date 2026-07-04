@@ -1,5 +1,7 @@
 import http from 'node:http';
 import {
+  type InventoryListRequest,
+  type InventoryListResponse,
   type LifelineEditRequest,
   type LifelineRunRequest,
   type LifelineRunResponse,
@@ -38,6 +40,8 @@ export interface ControlDeps {
   runLifeline?(req: LifelineRunRequest): Promise<LifelineRunResponse>;
   /** 手改一条生活线运行态（单写者原则：编辑器不直接写 npc-state.db，经模拟器落）。 */
   editLifeline?(req: LifelineEditRequest): Promise<{ ok: boolean; error?: string }>;
+  /** 库存查询（L5-2 库存观察面板；只读，单写者原则同上）。 */
+  listInventory?(req: InventoryListRequest): InventoryListResponse;
 }
 
 export function startControlServer(port: number, deps: ControlDeps): http.Server {
@@ -87,6 +91,11 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, deps:
     const body = (await readJson(req)) as LifelineRunRequest;
     const r = deps.runLifeline ? await deps.runLifeline(body) : { ok: false, error: '不支持' };
     sendJson(res, r.ok ? 200 : 400, r);
+    return;
+  }
+  if (req.method === 'POST' && url.startsWith('/inventory/list')) {
+    const body = (await readJson(req)) as InventoryListRequest;
+    sendJson(res, 200, deps.listInventory ? deps.listInventory(body) : { items: [], counts: {} });
     return;
   }
   if (req.method === 'POST' && url.startsWith('/lifeline/edit')) {

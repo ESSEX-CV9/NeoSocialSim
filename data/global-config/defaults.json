@@ -94,6 +94,19 @@
     "recentWindow": 5,
     "noveltyPenalty": 0.35
   },
+  "inventory": {
+    "checkIntervalRealMs": 60000,
+    "watermark": { "standalone": 6, "reply": 10 },
+    "batchSize": { "posts": 8, "replies": 12 },
+    "activeTopicPackages": 1,
+    "packageReplies": [4, 8],
+    "reuseIntervalSimMin": 720,
+    "maxUses": 3,
+    "stanceMix": { "support": 0.35, "earnest": 0.25, "neutral": 0.2, "mock": 0.15, "attack": 0.05 }
+  },
+  "scheduler": {
+    "softExpireMs": { "normal": 300000, "low": 900000 }
+  },
   "intent": {
     "hostility": {
       "base": -0.2,
@@ -217,6 +230,7 @@
     "rp": { "contextCharCap": 60000, "maxOutputTokens": 1024, "maxSteps": 8 },
     "ca": { "contextCharCap": 60000, "maxOutputTokens": 8192, "maxSteps": 12, "timelineLimit": 30 },
     "status": { "contextCharCap": 30000, "maxOutputTokens": 1024 },
+    "batch": { "maxOutputTokens": 8192 },
     "inbound": {
       "_note": "送信员（引擎外互动经通知流送达纯 LLM 账号，systems/inbound-mail.ts）：scanLimit=每页拉的通知条数；maxPagesPerScan=单 tick 最多向后翻的页数（水位线扫描的安全阀）。",
       "scanLimit": 30,
@@ -248,7 +262,7 @@
     "rpRound": { "maxSteps": 8, "reactMinIntervalSimMin": 20, "intentMaxLateSimHours": 6 }
   },
   "status": {
-    "_note": "Status 回写统一打包：pure_llm 账号的事件（自己发的帖/回复、收到的互动）攒进待回写列表，每 tick 检查——距上次回写 ≥ minIntervalSimMin 且（攒够 minPendingEvents 或最老事件 ≥ maxEventAgeSimMin）才打包调一次 Status agent。maxPendingEvents=列表上限（满丢最旧）。",
+    "_note": "Status 回写统一打包：LLM 档账号（pure_llm / half_llm）的事件（自己发的帖/回复、收到的互动）攒进待回写列表，每 tick 检查——距上次回写 ≥ minIntervalSimMin 且（攒够 minPendingEvents 或最老事件 ≥ maxEventAgeSimMin）才打包调一次 Status agent。maxPendingEvents=列表上限（满丢最旧）。",
     "minIntervalSimMin": 60,
     "minPendingEvents": 2,
     "maxEventAgeSimMin": 180,

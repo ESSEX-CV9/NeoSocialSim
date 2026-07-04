@@ -904,6 +904,12 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     (req, reply) => proxySim('/preview-status', req.body, reply),
   );
 
+  app.post<{ Body: unknown }>(
+    '/api/inventory/list',
+    { schema: { tags: ['inventory'], summary: '库存查询（代理模拟器只读控制口，LLM 预生成库存观察）', operationId: 'listInventory' } },
+    (req, reply) => proxySim('/inventory/list', req.body, reply),
+  );
+
   // --- LLM 配置：代理社交站 admin llm-config（规范配置入口，与 server AgentRunner 同一份 data/llm-config.json）。 ---
 
   app.get(

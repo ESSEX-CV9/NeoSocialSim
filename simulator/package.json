@@ -20,6 +20,7 @@
     "smoke:media": "tsx src/llm/media.smoke.ts",
     "smoke:llm-config": "tsx src/llm/llm-config.smoke.ts",
     "smoke:halfllm": "tsx src/systems/half-llm.smoke.ts",
+    "smoke:inventory": "tsx src/systems/inventory.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

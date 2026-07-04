@@ -1,7 +1,20 @@
 import path from 'node:path';
 import { mkdirSync } from 'node:fs';
 import Database from 'better-sqlite3';
-import type { LifeIntent, LifeLineEntry, LifeMediaRef, StatusEvent } from '@socialsim/shared';
+import type {
+  InventoryItemView,
+  InventoryKind,
+  InventoryLifespan,
+  InventoryListRequest,
+  InventoryListResponse,
+  InventoryPackageNode,
+  InventoryShape,
+  InventoryStance,
+  LifeIntent,
+  LifeLineEntry,
+  LifeMediaRef,
+  StatusEvent,
+} from '@socialsim/shared';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { Entity } from '../ecs/types.js';
 import type { Activity, Attention, Edge, MemoryEntry, Mood, PostTopic, SceneSeen, ScheduleOverride } from './inner-state.js';
@@ -117,6 +130,55 @@ function rowToIntent(r: LifeIntentRow): LifeIntent {
   };
 }
 
+/** 待入库的库存条目（agent 产出解析后的形态）。 */
+export interface NewInventoryItem {
+  kind: InventoryKind;
+  lifespan: InventoryLifespan;
+  topic: string;
+  shape: InventoryShape;
+  stance: InventoryStance;
+  genre?: string;
+  text: string;
+  pkg?: InventoryPackageNode;
+  sourceTopicId?: number;
+}
+
+interface InventoryRow {
+  id: number;
+  kind: InventoryKind;
+  lifespan: InventoryLifespan;
+  topic: string;
+  shape: InventoryShape;
+  stance: InventoryStance;
+  genre: string | null;
+  text: string;
+  package_json: string | null;
+  source_topic_id: number | null;
+  created_at_sim: number;
+  used_count: number;
+  last_used_at_sim: number;
+  retired: number;
+}
+
+function rowToInventoryView(r: InventoryRow): InventoryItemView {
+  return {
+    id: r.id,
+    kind: r.kind,
+    lifespan: r.lifespan,
+    topic: r.topic,
+    shape: r.shape,
+    stance: r.stance,
+    ...(r.genre ? { genre: r.genre } : {}),
+    text: r.text,
+    ...(r.package_json ? { pkg: JSON.parse(r.package_json) as InventoryPackageNode } : {}),
+    ...(r.source_topic_id != null ? { sourceTopicId: r.source_topic_id } : {}),
+    createdAtSim: r.created_at_sim,
+    usedCount: r.used_count,
+    lastUsedAtSim: r.last_used_at_sim,
+    retired: r.retired === 1,
+  };
+}
+
 export class NpcStateStore {
   private db: Database.Database | null = null;
   private upsertStmt: Database.Statement | null = null;
@@ -186,9 +248,26 @@ export class NpcStateStore {
           created_at INTEGER NOT NULL,
           PRIMARY KEY (user_id, id)
         );
+        CREATE TABLE IF NOT EXISTS inventory_item (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          kind TEXT NOT NULL,
+          lifespan TEXT NOT NULL,
+          topic TEXT NOT NULL,
+          shape TEXT NOT NULL,
+          stance TEXT NOT NULL,
+          genre TEXT,
+          text TEXT NOT NULL,
+          package_json TEXT,
+          source_topic_id INTEGER,
+          created_at_sim INTEGER NOT NULL,
+          used_count INTEGER NOT NULL DEFAULT 0,
+          last_used_at_sim INTEGER NOT NULL DEFAULT 0,
+          retired INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_inventory_pick ON inventory_item (topic, shape, retired);
       `);
-      if ((db.pragma('user_version', { simple: true }) as number) < 3) {
-        db.pragma('user_version = 3'); // v1=仅 npc_state；v2=+sim_post_meta；v3=+life_line/life_intent
+      if ((db.pragma('user_version', { simple: true }) as number) < 4) {
+        db.pragma('user_version = 4'); // v1=仅 npc_state；v2=+sim_post_meta；v3=+life_line/life_intent；v4=+inventory_item
       }
       this.upsertStmt = db.prepare(`
         INSERT INTO npc_state
@@ -446,6 +525,106 @@ export class NpcStateStore {
         logger.error(`NPC state deserialize failed for ${e.profile.handle} (using fresh defaults):`, err);
         e.activity.enteredAt = simNow;
       }
+    }
+  }
+
+  // —— LLM 预生成库存（L5-2，设计 m5-content-production.md §3 / §5.3；世界级表，与具体 NPC 无关）——
+
+  /** 批量入库（一次补水任务的产出整批落）。返回实际插入条数；库不可用返回 0。 */
+  insertInventoryItems(items: NewInventoryItem[], simNow: number): number {
+    if (!this.db || !items.length) return 0;
+    try {
+      const stmt = this.db.prepare(`
+        INSERT INTO inventory_item (kind, lifespan, topic, shape, stance, genre, text, package_json, source_topic_id, created_at_sim)
+        VALUES (@kind, @lifespan, @topic, @shape, @stance, @genre, @text, @package_json, @source_topic_id, @created_at_sim)
+      `);
+      const tx = this.db.transaction((rows: NewInventoryItem[]) => {
+        for (const it of rows) {
+          stmt.run({
+            kind: it.kind,
+            lifespan: it.lifespan,
+            topic: it.topic,
+            shape: it.shape,
+            stance: it.stance,
+            genre: it.genre ?? null,
+            text: it.text,
+            package_json: it.pkg ? JSON.stringify(it.pkg) : null,
+            source_topic_id: it.sourceTopicId ?? null,
+            created_at_sim: simNow,
+          });
+        }
+      });
+      tx(items);
+      return items.length;
+    } catch (err) {
+      logger.error('inventory insert failed:', err);
+      return 0;
+    }
+  }
+
+  /** 某话题某形态的可用条数（未退役；复用间隔资格由消费端按条判，水位只看存量）。 */
+  countInventory(topic: string, shape: InventoryShape): number {
+    if (!this.db) return 0;
+    try {
+      const r = this.db
+        .prepare('SELECT COUNT(*) AS n FROM inventory_item WHERE topic = ? AND shape = ? AND retired = 0')
+        .get(topic, shape) as { n: number };
+      return r.n;
+    } catch {
+      return 0;
+    }
+  }
+
+  /** 库存查询（面板 / 消费端）。带话题水位一览。 */
+  listInventory(req: InventoryListRequest): InventoryListResponse {
+    if (!this.db) return { items: [], counts: {} };
+    try {
+      const conds: string[] = [];
+      const args: unknown[] = [];
+      if (req.topic) { conds.push('topic = ?'); args.push(req.topic); }
+      if (req.shape) { conds.push('shape = ?'); args.push(req.shape); }
+      if (req.kind) { conds.push('kind = ?'); args.push(req.kind); }
+      if (!req.includeRetired) conds.push('retired = 0');
+      const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+      const limit = Math.min(Math.max(req.limit ?? 200, 1), 1000);
+      const rows = this.db
+        .prepare(`SELECT * FROM inventory_item ${where} ORDER BY id DESC LIMIT ?`)
+        .all(...args, limit) as InventoryRow[];
+      const countRows = this.db
+        .prepare('SELECT topic, shape, COUNT(*) AS n FROM inventory_item WHERE retired = 0 GROUP BY topic, shape')
+        .all() as Array<{ topic: string; shape: InventoryShape; n: number }>;
+      const counts: InventoryListResponse['counts'] = {};
+      for (const c of countRows) {
+        const slot = (counts[c.topic] ??= { standalone: 0, reply: 0 });
+        slot[c.shape] = c.n;
+      }
+      return { items: rows.map(rowToInventoryView), counts };
+    } catch (err) {
+      logger.error('inventory list failed:', err);
+      return { items: [], counts: {} };
+    }
+  }
+
+  /** 记一次取用（复用闸）：次数 +1、刷新时刻；到次数上限即退役。 */
+  markInventoryUse(id: number, simNow: number, maxUses: number): void {
+    if (!this.db) return;
+    try {
+      this.db
+        .prepare('UPDATE inventory_item SET used_count = used_count + 1, last_used_at_sim = ?, retired = CASE WHEN used_count + 1 >= ? THEN 1 ELSE retired END WHERE id = ?')
+        .run(simNow, maxUses, id);
+    } catch (err) {
+      logger.error(`inventory mark use failed for #${id}:`, err);
+    }
+  }
+
+  /** 话题退潮作废：按来源话题 id 整批退役（时事内容随话题生灭）。返回退役条数。 */
+  retireInventoryByTopicId(sourceTopicId: number): number {
+    if (!this.db) return 0;
+    try {
+      const r = this.db.prepare('UPDATE inventory_item SET retired = 1 WHERE source_topic_id = ? AND retired = 0').run(sourceTopicId);
+      return r.changes;
+    } catch {
+      return 0;
     }
   }
 

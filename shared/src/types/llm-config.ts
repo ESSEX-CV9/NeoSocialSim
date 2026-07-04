@@ -8,8 +8,8 @@
  * 或直指某提供商的某个具体模型——作者由此把贵模型花在刀刃上。
  */
 
-/** 调用环节 id。将来 GM 调度、批量生成等环节加入即在此扩展。 */
-export type LlmRoleId = 'ca' | 'rp' | 'status' | 'life' | 'vision';
+/** 调用环节 id。将来 GM 调度等环节加入即在此扩展。 */
+export type LlmRoleId = 'ca' | 'rp' | 'status' | 'life' | 'vision' | 'batch';
 
 export interface LlmRoleMeta {
   id: LlmRoleId;
@@ -28,6 +28,7 @@ export const LLM_ROLES: LlmRoleMeta[] = [
   { id: 'status', name: '状态回写', description: '判断发生的事对角色心理的影响，产出参数调整', defaultChoice: 'low' },
   { id: 'life', name: '生活线推演', description: '按模拟时间推进角色的线下生活叙事，并排当天的发帖意向', defaultChoice: 'high' },
   { id: 'vision', name: '图片描述', description: '给不能看图的模型描述候选图、给入库媒体沉淀替代文字（须选带「能看图」标记的模型）', defaultChoice: 'low' },
+  { id: 'batch', name: '批量生成', description: '按话题批量预写库存内容（氛围帖/回复与打包讨论串），一次调用产多条、走低优先级队列', defaultChoice: 'low' },
 ];
 
 /**

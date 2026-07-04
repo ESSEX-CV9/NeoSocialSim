@@ -19,6 +19,7 @@ import { PoolContentSource } from './content-source/pool-content-source.js';
 import { LlmContentSource } from './content-source/llm-content-source.js';
 import { ContentRouter } from './content-source/router.js';
 import { StatusWritebackQueue } from './systems/status-writeback-queue.js';
+import { InventoryRefill } from './systems/inventory-refill.js';
 import { LifeRunner } from './systems/life-runner.js';
 import { RpRoundRunner } from './systems/rp-round.js';
 import { buildPersonaPrompt, describePersonaDims, readCharacterProfile } from './prompt/persona-prompt.js';
@@ -162,6 +163,7 @@ export class Simulator {
       previewStatus: (req) => this.previewStatusHandler(req),
       runLifeline: (req) => this.runLifelineHandler(req),
       editLifeline: (req) => this.editLifelineHandler(req),
+      listInventory: (req) => this.npcState.listInventory(req),
     });
     this.scheduleNext();
   }
@@ -355,11 +357,18 @@ export class Simulator {
       ? new RpRoundRunner(this.llmFacade, this.llmScheduler, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir, this.config.adminToken)
       : null;
 
+    // 调度器软过期按世界 tuning 配置（批量补水等低优任务耐延迟；urgent 缺省不过期）。
+    this.llmScheduler.setSoftExpire(this.tuning.get<Partial<Record<'urgent' | 'normal' | 'low', number>>>('scheduler.softExpireMs') ?? {});
+
     const systems: System[] = [
       // 状态机系统：每 tick 维护内态 + 跑 Activity FSM 驱动真站（取代旧三系统）。
       // 传内容池提供者（取最新）而非固定快照，支持热重载后立即生效。
       new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue, lifeRunner, rpRounds, this.config.dataDir),
     ];
+    // 库存水位补水（L5-2）：有 LLM 才补（batch 环节内部再判可用）；无则库存空着、消费端自然落模板。
+    if (this.llm) {
+      systems.push(new InventoryRefill(this.llmFacade, this.llmScheduler, this.tuning, this.npcState, this.api, this.traceSink, this.config.dataDir, this.config.adminToken));
+    }
 
     this.session = { worldId, registry, systems };
     logger.info(`World ${worldId} ready: ${registry.count()} driven account(s)`);
