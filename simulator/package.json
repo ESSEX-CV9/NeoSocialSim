@@ -21,6 +21,7 @@
     "smoke:llm-config": "tsx src/llm/llm-config.smoke.ts",
     "smoke:halfllm": "tsx src/systems/half-llm.smoke.ts",
     "smoke:inventory": "tsx src/systems/inventory.smoke.ts",
+    "smoke:consume": "tsx src/systems/inventory-consume.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

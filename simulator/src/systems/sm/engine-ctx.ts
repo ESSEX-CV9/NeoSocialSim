@@ -10,6 +10,7 @@ import type { FactionRivals } from './faction-rivals.js';
 import type { ContentSource } from '../../content-source/types.js';
 import type { StatusWritebackQueue } from '../status-writeback-queue.js';
 import type { RpRoundRunner } from '../rp-round.js';
+import type { TopicRegistry } from './topic-registry.js';
 
 /**
  * 状态机一 tick 的运行上下文：把行为系统需要的依赖打成一包，避免每个函数十几个形参。
@@ -30,6 +31,8 @@ export interface EngineCtx {
   /** userId(string) → 被驱动实体；用于把回复后果作用到被回复的驱动 NPC（receiveReply）。 */
   entityMap: Map<string, Entity>;
   rivals: FactionRivals;
+  /** 话题注册表（话题名→受众词的词汇桥，L5-3）。冒烟未传时相关匹配静默退回仅按 scene 原词。 */
+  topics?: TopicRegistry;
   /** 异步回写队列：pure_llm 账号的互动事件入队，不阻塞 tick。无 LLM 时为 null。 */
   statusQueue: StatusWritebackQueue | null;
   /** 纯 LLM 的 RP 回合（意向闹钟/事件唤起）。无 LLM 时为 null。 */

@@ -19,6 +19,7 @@ import { browseAndReact, watchThread } from './sm/reply.js';
 import { WorldView } from './sm/world-view.js';
 import { WorldRuntime } from './sm/world-runtime.js';
 import type { FactionRivals } from './sm/faction-rivals.js';
+import type { TopicRegistry } from './sm/topic-registry.js';
 import type { EngineCtx } from './sm/engine-ctx.js';
 import type { ContentSource } from '../content-source/types.js';
 import { PoolContentSource } from '../content-source/pool-content-source.js';
@@ -57,6 +58,8 @@ export class StateMachineSystem implements System {
     private rpRounds: RpRoundRunner | null = null,
     /** 世界数据根目录（引擎直读世界文件夹配置用，如形态类别注册表）。冒烟不传时相关功能静默停用。 */
     private dataDir: string = '',
+    /** 话题注册表（话题名→受众词的词汇桥，L5-3）。冒烟不传时匹配退回仅按 scene 原词。 */
+    private topics: TopicRegistry | null = null,
   ) {
     this.view = new WorldView(api, store);
     this.contentSource = contentSource ?? new ContentRouter({ pool: new PoolContentSource() });
@@ -72,6 +75,7 @@ export class StateMachineSystem implements System {
 
     const scanLimit = req<number>(this.tuning, 'reaction.browseScanLimit');
     await this.view.refresh(scanLimit);
+    this.topics?.maybeRefresh(); // 词汇桥快照按真实时间节流刷新（脱钩，不阻塞 tick）
 
     const ctx: EngineCtx = {
       api: this.api,
@@ -85,6 +89,7 @@ export class StateMachineSystem implements System {
       runtime: this.runtime,
       entityMap: this.entityMap,
       rivals: this.rivals,
+      ...(this.topics ? { topics: this.topics } : {}),
       statusQueue: this.statusQueue,
       rpRounds: this.rpRounds,
       simNow,

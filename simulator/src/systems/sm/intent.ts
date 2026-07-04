@@ -5,6 +5,7 @@ import type { WorldPost } from './world-view.js';
 import { req } from './util.js';
 import { affinityTo } from './relationship.js';
 import { isRivalScene, isSameScene, type FactionRivals } from './faction-rivals.js';
+import type { TopicRegistry } from './topic-registry.js';
 
 /**
  * 回复意图决策——状态机最关键的一环：内态（情绪/关系/立场）决定**回不回、什么语气**。
@@ -19,16 +20,21 @@ interface RelevanceWeights {
   baseline: number;
 }
 
-/** 帖子对该 NPC 的相关性（越高越想互动）。 */
-export function relevance(entity: Entity, post: WorldPost, tuning: TuningService, rivals: FactionRivals): number {
+/**
+ * 帖子对该 NPC 的相关性（越高越想互动）。
+ * scene 是库存话题名（"出cos日常"）时账号兴趣词对不上它——经话题注册表的受众词（"coser"）再比一轮，
+ * 否则库存帖对所有人相关性只剩 baseline、没人来回帖，回复库存永远消费不出去（口径定案「显式受众字段」）。
+ */
+export function relevance(entity: Entity, post: WorldPost, tuning: TuningService, rivals: FactionRivals, topics?: TopicRegistry): number {
   const w = req<RelevanceWeights>(tuning, 'reaction.relevanceWeights');
   let score = w.baseline;
   const scene = post.scene;
   const factions = entity.profile.factions;
   if (scene) {
-    if (entity.profile.interests.includes(scene)) score += w.interest;
-    if (factions.includes(scene)) score += w.faction;
-    if (isRivalScene(scene, factions, rivals)) score += w.rivalFaction;
+    const words = [scene, ...(topics?.get(scene)?.audience ?? [])];
+    if (words.some((x) => entity.profile.interests.includes(x))) score += w.interest;
+    if (words.some((x) => factions.includes(x))) score += w.faction;
+    if (words.some((x) => isRivalScene(x, factions, rivals))) score += w.rivalFaction;
   } else {
     score += w.universal; // 灌水 / 无场景帖
   }

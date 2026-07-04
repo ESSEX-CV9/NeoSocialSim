@@ -17,9 +17,12 @@ import { LLMScheduler } from './llm/scheduler.js';
 import { LLM_ROLES, type LlmWorldPolicy } from '@socialsim/shared';
 import { PoolContentSource } from './content-source/pool-content-source.js';
 import { LlmContentSource } from './content-source/llm-content-source.js';
+import { InventoryContentSource } from './content-source/inventory-content-source.js';
 import { ContentRouter } from './content-source/router.js';
 import { StatusWritebackQueue } from './systems/status-writeback-queue.js';
 import { InventoryRefill } from './systems/inventory-refill.js';
+import { PackagePublisher } from './systems/package-publisher.js';
+import { TopicRegistry } from './systems/sm/topic-registry.js';
 import { LifeRunner } from './systems/life-runner.js';
 import { RpRoundRunner } from './systems/rp-round.js';
 import { buildPersonaPrompt, describePersonaDims, readCharacterProfile } from './prompt/persona-prompt.js';
@@ -334,15 +337,20 @@ export class Simulator {
     const runtime = new WorldRuntime();
     // 派系对立表：世界级注册表 data/worlds/<id>/rivals.json，缺省用默认。
     const rivals = this.loadRivals(worldId);
-    // 内容来源：措辞实现按驱动模式路由。模板实现常驻；大模型实现（CA→RP）在 provider 就绪时挂上，
-    // 纯大模型账号即经路由走大模型实时生成（设计：账号类型即驱动模式，无额外开关）。
+    // 话题注册表（L5-3 词汇桥：话题名→受众词，长青文件+活跃话题两源）。首建即刷一次快照。
+    const topicRegistry = new TopicRegistry(this.config.dataDir, this.api, this.config.adminToken, this.tuning);
+    await topicRegistry.refresh();
+    // 内容来源：措辞实现按驱动模式路由。模板实现常驻；库存实现常驻（消费不依赖 LLM——货是先前补进去的）；
+    // 大模型实现（CA→RP）在 provider 就绪时挂上，纯大模型账号即经路由走大模型实时生成。
     const pool = new PoolContentSource();
+    const inventory = new InventoryContentSource(this.npcState, topicRegistry);
     const router = this.llm
       ? new ContentRouter({
           pool,
+          inventory,
           llm: new LlmContentSource(this.llmFacade, this.llmScheduler, this.api, this.config.dataDir, this.config.adminToken),
         })
-      : new ContentRouter({ pool });
+      : new ContentRouter({ pool, inventory });
     // Status 回写异步队列：有 LLM 时创建，无则 null（pure_llm 账号的回写不触发）。
     const statusQueue = this.llm
       ? new StatusWritebackQueue(this.llmFacade, this.llmScheduler, this.tuning, this.traceSink, this.config.dataDir, this.npcState)
@@ -363,7 +371,9 @@ export class Simulator {
     const systems: System[] = [
       // 状态机系统：每 tick 维护内态 + 跑 Activity FSM 驱动真站（取代旧三系统）。
       // 传内容池提供者（取最新）而非固定快照，支持热重载后立即生效。
-      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue, lifeRunner, rpRounds, this.config.dataDir),
+      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue, lifeRunner, rpRounds, this.config.dataDir, topicRegistry),
+      // 打包发布器（L5-3）：库存里的"热帖+配套回复树"按楼层错峰发布（消费不依赖 LLM）。
+      new PackagePublisher(this.api, this.tuning, this.npcState, this.traceSink, runtime, entityMap, rivals, topicRegistry),
     ];
     // 库存水位补水（L5-2）：有 LLM 才补（batch 环节内部再判可用）；无则库存空着、消费端自然落模板。
     if (this.llm) {

@@ -28,10 +28,13 @@ export interface CommitSpec {
   mediaIds?: string[];
 }
 
+/** commitPost 实际用到的上下文子集（打包发布器等无完整 EngineCtx 的调用方按此构造）。 */
+export type CommitCtx = Pick<EngineCtx, 'api' | 'tuning' | 'store' | 'trace' | 'runtime' | 'simNow' | 'log'>;
+
 export async function commitPost(
   entity: Entity,
   spec: CommitSpec,
-  ctx: EngineCtx,
+  ctx: CommitCtx,
 ): Promise<{ id: string; rootId: string; mediaAttached: boolean } | null> {
   const token = entity.auth?.token;
   if (!token) return null;
@@ -70,6 +73,7 @@ export async function commitPost(
     ...(spec.mode !== undefined ? { mode: spec.mode } : {}),
     ...(spec.sentiment !== undefined ? { sentiment: spec.sentiment } : {}),
     ...(spec.topic !== undefined ? { topic: spec.topic } : {}),
+    ...(spec.source !== undefined ? { source: spec.source } : {}),
     birthSceneHeat,
   });
 

@@ -234,7 +234,7 @@ export async function browseAndReact(entity: Entity, ctx: EngineCtx, rng: () => 
     .filter((p) => p.authorId !== entity.profile.userId)
     .map((post) => ({
       post,
-      rel: relevance(entity, post, ctx.tuning, ctx.rivals),
+      rel: relevance(entity, post, ctx.tuning, ctx.rivals, ctx.topics),
       vis: visibilityMult(entity, post, ctx),
       sat: topicSaturationMult(entity, post.scene, ctx.tuning),
     }))
@@ -298,7 +298,7 @@ export async function watchThread(entity: Entity, ctx: EngineCtx, rng: () => num
     entity.flags.seen.add(post.id);
     acted = true;
     if (!post.topic && !usesLlmContent(entity)) continue; // 模板措辞需要 topic；半 LLM 读父帖原文不需要
-    const rel = relevance(entity, post, ctx.tuning, ctx.rivals);
+    const rel = relevance(entity, post, ctx.tuning, ctx.rivals, ctx.topics);
     if (rel < ignore) continue;
     let p = replyProb(entity, rel, t) * relationshipPull(entity, post.authorId, ctx.tuning);
     if (repliedToRecently(entity, post.authorId, ctx.simNow, ctx.tuning)) p *= req<number>(ctx.tuning, 'memory.replyNoveltyPenalty');

@@ -34,6 +34,8 @@ export interface SimPostMeta {
   topic?: PostTopic;
   birthSceneHeat?: number;
   rootId?: string;
+  /** 正文来源（模板 pool / 库存 inventory / 大模型 llm）。半 LLM 回帖路由要看父帖来源——罐头回复只应罐头帖。 */
+  source?: 'pool' | 'llm' | 'inventory';
   createdAtSim: number;
 }
 
@@ -179,6 +181,52 @@ function rowToInventoryView(r: InventoryRow): InventoryItemView {
   };
 }
 
+/** 打包树拍平后的一楼（发布顺序即数组序；parentIdx=-1 为根帖）。 */
+export interface PublishPlanNode {
+  text: string;
+  stance: InventoryStance;
+  genre?: string;
+  parentIdx: number;
+}
+
+/** 已发布一楼的落点（null = 该楼被跳过，如无立场相容账号，连带子树跳过）。 */
+export type PublishProgressEntry = { postId: string; userId: string } | null;
+
+export interface PublishPlan {
+  id: number;
+  itemId: number;
+  topic: string;
+  state: 'active' | 'done' | 'aborted';
+  nodes: PublishPlanNode[];
+  progress: PublishProgressEntry[];
+  nextAtSim: number;
+  createdAtSim: number;
+}
+
+interface PublishPlanRow {
+  id: number;
+  item_id: number;
+  topic: string;
+  state: string;
+  nodes_json: string;
+  progress_json: string;
+  next_at_sim: number;
+  created_at_sim: number;
+}
+
+function rowToPublishPlan(r: PublishPlanRow): PublishPlan {
+  return {
+    id: r.id,
+    itemId: r.item_id,
+    topic: r.topic,
+    state: r.state as PublishPlan['state'],
+    nodes: JSON.parse(r.nodes_json) as PublishPlanNode[],
+    progress: JSON.parse(r.progress_json) as PublishProgressEntry[],
+    nextAtSim: r.next_at_sim,
+    createdAtSim: r.created_at_sim,
+  };
+}
+
 export class NpcStateStore {
   private db: Database.Database | null = null;
   private upsertStmt: Database.Statement | null = null;
@@ -221,7 +269,8 @@ export class NpcStateStore {
           created_at_sim INTEGER NOT NULL,
           injected_likes INTEGER NOT NULL DEFAULT 0,
           injected_views INTEGER NOT NULL DEFAULT 0,
-          injected_reposts INTEGER NOT NULL DEFAULT 0
+          injected_reposts INTEGER NOT NULL DEFAULT 0,
+          source TEXT
         );
         CREATE TABLE IF NOT EXISTS life_line (
           user_id TEXT NOT NULL,
@@ -265,9 +314,23 @@ export class NpcStateStore {
           retired INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_inventory_pick ON inventory_item (topic, shape, retired);
+        CREATE TABLE IF NOT EXISTS inventory_publish (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          item_id INTEGER NOT NULL,
+          topic TEXT NOT NULL,
+          state TEXT NOT NULL DEFAULT 'active',
+          nodes_json TEXT NOT NULL,
+          progress_json TEXT NOT NULL DEFAULT '[]',
+          next_at_sim INTEGER NOT NULL,
+          created_at_sim INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_publish_active ON inventory_publish (state, next_at_sim);
       `);
-      if ((db.pragma('user_version', { simple: true }) as number) < 4) {
-        db.pragma('user_version = 4'); // v1=仅 npc_state；v2=+sim_post_meta；v3=+life_line/life_intent；v4=+inventory_item
+      // v5：sim_post_meta 加 source 列（旧库 ALTER，新库建表已含）+ inventory_publish 打包发布进度表。
+      if ((db.pragma('user_version', { simple: true }) as number) < 5) {
+        const metaCols = db.pragma('table_info(sim_post_meta)') as Array<{ name: string }>;
+        if (!metaCols.some((c) => c.name === 'source')) db.exec('ALTER TABLE sim_post_meta ADD COLUMN source TEXT');
+        db.pragma('user_version = 5'); // v1=仅 npc_state；v2=+sim_post_meta；v3=+life_line/life_intent；v4=+inventory_item；v5=+meta.source/inventory_publish
       }
       this.upsertStmt = db.prepare(`
         INSERT INTO npc_state
@@ -285,12 +348,12 @@ export class NpcStateStore {
       this.selectStmt = db.prepare('SELECT * FROM npc_state WHERE user_id = ?');
       this.metaGetStmt = db.prepare('SELECT * FROM sim_post_meta WHERE post_id = ?');
       this.metaPutStmt = db.prepare(`
-        INSERT INTO sim_post_meta (post_id, scene, mode, sentiment, topic_json, birth_scene_heat, root_id, created_at_sim)
-        VALUES (@post_id, @scene, @mode, @sentiment, @topic_json, @birth_scene_heat, @root_id, @created_at_sim)
+        INSERT INTO sim_post_meta (post_id, scene, mode, sentiment, topic_json, birth_scene_heat, root_id, source, created_at_sim)
+        VALUES (@post_id, @scene, @mode, @sentiment, @topic_json, @birth_scene_heat, @root_id, @source, @created_at_sim)
         ON CONFLICT(post_id) DO UPDATE SET
           scene = excluded.scene, mode = excluded.mode, sentiment = excluded.sentiment,
           topic_json = excluded.topic_json, birth_scene_heat = excluded.birth_scene_heat,
-          root_id = excluded.root_id, created_at_sim = excluded.created_at_sim
+          root_id = excluded.root_id, source = excluded.source, created_at_sim = excluded.created_at_sim
       `);
       this.db = db;
       this.worldId = worldId;
@@ -311,7 +374,7 @@ export class NpcStateStore {
     if (!this.metaGetStmt) return undefined;
     try {
       const r = this.metaGetStmt.get(postId) as
-        | { post_id: string; scene: string | null; mode: string | null; sentiment: string | null; topic_json: string | null; birth_scene_heat: number | null; root_id: string | null; created_at_sim: number }
+        | { post_id: string; scene: string | null; mode: string | null; sentiment: string | null; topic_json: string | null; birth_scene_heat: number | null; root_id: string | null; source: string | null; created_at_sim: number }
         | undefined;
       if (!r) return undefined;
       const out: SimPostMeta = { postId: r.post_id, createdAtSim: r.created_at_sim };
@@ -321,6 +384,7 @@ export class NpcStateStore {
       if (r.topic_json !== null) out.topic = JSON.parse(r.topic_json) as PostTopic;
       if (r.birth_scene_heat !== null) out.birthSceneHeat = r.birth_scene_heat;
       if (r.root_id !== null) out.rootId = r.root_id;
+      if (r.source !== null) out.source = r.source as 'pool' | 'llm' | 'inventory';
       return out;
     } catch (err) {
       logger.error(`sim_post_meta get failed for ${postId}:`, err);
@@ -340,6 +404,7 @@ export class NpcStateStore {
         topic_json: meta.topic ? JSON.stringify(meta.topic) : null,
         birth_scene_heat: meta.birthSceneHeat ?? null,
         root_id: meta.rootId ?? null,
+        source: meta.source ?? null,
         created_at_sim: meta.createdAtSim,
       });
     } catch (err) {
@@ -625,6 +690,84 @@ export class NpcStateStore {
       return r.changes;
     } catch {
       return 0;
+    }
+  }
+
+  /**
+   * 可领取的松散条目（消费端，设计 m5-content-production.md §3.4 复用闸）：
+   * 未退役 + 立场在给定集合内 + 距上次取用已过最低重复间隔。挑哪条由调用方持 rng 决定，
+   * 选定后调 markInventoryUse 记账（单线程同步库，两步无竞态）。
+   */
+  listLeasableInventory(topic: string, shape: InventoryShape, stances: readonly InventoryStance[], simNow: number, reuseIntervalMs: number): InventoryItemView[] {
+    if (!this.db || !stances.length) return [];
+    try {
+      const marks = stances.map(() => '?').join(', ');
+      const rows = this.db
+        .prepare(`
+          SELECT * FROM inventory_item
+          WHERE kind = 'loose' AND topic = ? AND shape = ? AND retired = 0
+            AND stance IN (${marks})
+            AND (used_count = 0 OR last_used_at_sim + ? <= ?)
+        `)
+        .all(topic, shape, ...stances, reuseIntervalMs, simNow) as InventoryRow[];
+      return rows.map(rowToInventoryView);
+    } catch (err) {
+      logger.error('inventory leasable query failed:', err);
+      return [];
+    }
+  }
+
+  // —— 打包发布进度（L5-3，设计 m5-content-production.md §3.5/§4：整串按楼层关系发布、错峰、进度持久化）——
+
+  /** 还没建过发布计划的打包条目（未退役；建计划时即记取用退役，天然防重）。 */
+  pickUnpublishedPackage(): InventoryItemView | null {
+    if (!this.db) return null;
+    try {
+      const r = this.db
+        .prepare("SELECT * FROM inventory_item WHERE kind = 'package' AND retired = 0 ORDER BY id ASC LIMIT 1")
+        .get() as InventoryRow | undefined;
+      return r ? rowToInventoryView(r) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** 建发布计划（nodes = 打包树拍平后的楼层序列）。返回计划 id；库不可用返回 null。 */
+  createPublishPlan(itemId: number, topic: string, nodes: PublishPlanNode[], nextAtSim: number, simNow: number): number | null {
+    if (!this.db) return null;
+    try {
+      const r = this.db
+        .prepare('INSERT INTO inventory_publish (item_id, topic, nodes_json, next_at_sim, created_at_sim) VALUES (?, ?, ?, ?, ?)')
+        .run(itemId, topic, JSON.stringify(nodes), nextAtSim, simNow);
+      return Number(r.lastInsertRowid);
+    } catch (err) {
+      logger.error('publish plan create failed:', err);
+      return null;
+    }
+  }
+
+  /** 进行中的发布计划（按 next_at_sim 升序）。 */
+  listActivePublishPlans(): PublishPlan[] {
+    if (!this.db) return [];
+    try {
+      const rows = this.db
+        .prepare("SELECT * FROM inventory_publish WHERE state = 'active' ORDER BY next_at_sim ASC")
+        .all() as PublishPlanRow[];
+      return rows.map(rowToPublishPlan);
+    } catch {
+      return [];
+    }
+  }
+
+  /** 推进发布进度：progress 追加一格（或标 skipped），并更新下次发布时刻 / 完结状态。 */
+  advancePublishPlan(id: number, progress: PublishProgressEntry[], nextAtSim: number, state: 'active' | 'done' | 'aborted'): void {
+    if (!this.db) return;
+    try {
+      this.db
+        .prepare('UPDATE inventory_publish SET progress_json = ?, next_at_sim = ?, state = ? WHERE id = ?')
+        .run(JSON.stringify(progress), nextAtSim, state, id);
+    } catch (err) {
+      logger.error(`publish plan advance failed for #${id}:`, err);
     }
   }
 

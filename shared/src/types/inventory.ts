@@ -57,6 +57,12 @@ export interface InventoryItemView {
 export interface EvergreenTopicDef {
   /** 写给批量写手看的话题说明（人话，讲清这个话题下大家一般聊什么、什么口吻）。 */
   desc: string;
+  /**
+   * 这个话题是哪群人聊的（词汇 = 账号 factions/interests 的同一套词，如 ["coser", "二次元"]）。
+   * 账号兴趣与之有交集才有资格领该话题的顶层帖库存；也供"帖子与我相关吗"的判定经它对上兴趣。
+   * 缺省/空 = 谁都不能领（同 Pool.allowedModes 先例：显式列举，不靠规则推断）。
+   */
+  audience?: string[];
   /** 可选：参考关键词 / 常见说法，帮写手贴住世界口味。 */
   keywords?: string[];
   /** 可选：水位覆盖（缺省用 tuning inventory.watermark）。 */

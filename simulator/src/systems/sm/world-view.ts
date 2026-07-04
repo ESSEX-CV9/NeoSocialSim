@@ -24,6 +24,8 @@ export interface WorldPost {
   sentiment?: Sentiment;
   topic?: PostTopic;
   birthSceneHeat?: number;
+  /** 正文来源注解（我们发的帖才有）：半 LLM 回帖路由按它判"父帖是不是罐头/模板贴"。真人帖无此字段。 */
+  source?: 'pool' | 'llm' | 'inventory';
   /** 真实计数（来自 PostView，Phase 2 可见度直接用真实曝光；Phase 3 注水叠加于其上）。 */
   likeCount: number;
   replyCount: number;
@@ -129,6 +131,7 @@ export class WorldView {
     if (meta?.sentiment !== undefined) wp.sentiment = meta.sentiment as Sentiment;
     if (meta?.topic !== undefined) wp.topic = meta.topic;
     if (meta?.birthSceneHeat !== undefined) wp.birthSceneHeat = meta.birthSceneHeat;
+    if (meta?.source !== undefined) wp.source = meta.source;
     return wp;
   }
 }
