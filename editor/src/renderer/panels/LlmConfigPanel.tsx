@@ -116,6 +116,59 @@ function ParamsEditor({ value, onChange }: { value: LlmCallParams | undefined; o
   );
 }
 
+/** 拉取模型结果弹窗：服务方列表可能很长（Gemini 60+），逐个勾选要加入的；已在列表的标灰不可重复加入。 */
+function ModelPickModal({ title, fetched, existing, onConfirm, onClose }: {
+  title: string;
+  fetched: string[];
+  existing: Set<string>;
+  onConfirm: (ids: string[]) => void;
+  onClose: () => void;
+}) {
+  const [q, setQ] = useState('');
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const list = fetched.filter((id) => !q || id.toLowerCase().includes(q.toLowerCase()));
+  const selectable = list.filter((id) => !existing.has(id));
+  const toggle = (id: string) =>
+    setSel((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center" onClick={onClose}>
+      <div className="w-120 max-h-[80vh] bg-(--panel) border border-(--border) rounded-xl p-4 flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+        <div className="font-semibold text-sm">{title}</div>
+        <div className="flex items-center gap-2">
+          <input className={`${input} flex-1`} autoFocus placeholder="搜索模型 id…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <button className={btn} onClick={() => setSel((s) => new Set([...s, ...selectable]))}>全选</button>
+          <button className={btn} onClick={() => setSel(new Set())}>清空</button>
+        </div>
+        <div className="overflow-y-auto space-y-0.5 min-h-24">
+          {list.map((id) =>
+            existing.has(id) ? (
+              <div key={id} className="flex items-center gap-2 px-2 py-1 text-xs font-mono text-(--dim) opacity-60">
+                <i className="ri-check-line" /> {id}
+                <span className="ml-auto text-[10px]">已在列表</span>
+              </div>
+            ) : (
+              <Checkbox key={id} className="px-2 py-1" checked={sel.has(id)} onChange={() => toggle(id)}>
+                <span className="text-xs font-mono">{id}</span>
+              </Checkbox>
+            ),
+          )}
+          {!list.length && <div className="text-(--dim) text-xs p-2">没有匹配的模型</div>}
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] text-(--dim) mr-auto">共 {fetched.length} 个，已选 {sel.size} 个</span>
+          <button className={btn} onClick={onClose}>取消</button>
+          <button className={btnPrimary} disabled={sel.size === 0} onClick={() => onConfirm([...sel])}>加入所选</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * 自定义请求头编辑（走网关/中转时附带的额外请求头）。
  * 行列表是本地草稿：新加的空行留在界面上让用户填，往上提交时才过滤空键——
@@ -153,6 +206,8 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
   const [openModels, setOpenModels] = useState<Set<string>>(new Set());
   const [showDefaults, setShowDefaults] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+  /** 拉取模型的弹窗态：拉到的列表待用户勾选加入。 */
+  const [pickModels, setPickModels] = useState<{ providerId: string; fetched: string[] } | null>(null);
   const [testing, setTesting] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
   // 作用域：全局设定（llm-config.json）/ 本世界覆盖（llm-policy.json）——策略卡与看图能力卡各自独立切换
@@ -238,15 +293,12 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
         body: JSON.stringify({ source: p.dialect === 'openai' && p.baseUrl.includes('deepseek') ? 'deepseek' : p.dialect, apiKey: p.apiKey, baseUrl: p.baseUrl || undefined, providerId: p.id }),
       });
       const data = (await res.json()) as { models?: string[]; error?: string };
-      if (data.error || !res.ok) {
-        setNotice({ kind: 'error', text: `「${p.name}」拉取模型失败：${data.error ?? res.status}（检查 Key / 地址 / 网络）` });
+      if (data.error || !res.ok || !data.models?.length) {
+        setNotice({ kind: 'error', text: `「${p.name}」拉取模型失败：${data.error ?? (res.ok ? '返回为空' : res.status)}——检查 Key / 地址 / 网络` });
         return;
       }
-      // 合并不覆盖：已有条目的能看图标记与参数保留，新模型追加
-      const existing = new Set(p.models.map((m) => m.id));
-      const added = (data.models ?? []).filter((id) => !existing.has(id)).map((id): LlmModelEntry => ({ id }));
-      setProvider(p.id, { models: [...p.models, ...added] });
-      setNotice({ kind: 'ok', text: `「${p.name}」拉取到 ${data.models?.length ?? 0} 个模型（新增 ${added.length}，已有条目未动）。` });
+      // 不直接入列表：弹窗让用户勾选要加入的（服务方列表可能很长）
+      setPickModels({ providerId: p.id, fetched: data.models });
     } catch (e) {
       setNotice({ kind: 'error', text: `拉取模型失败：${String(e)}` });
     }
@@ -681,6 +733,24 @@ export function LlmConfigPanel(_props: IDockviewPanelProps) {
         </button>
         <span className={lbl}>全局设定与本世界设置各自保存；保存后模拟器自动加载，无需重启</span>
       </div>
+
+      {pickModels && (() => {
+        const p = cfg.providers.find((x) => x.id === pickModels.providerId);
+        if (!p) return null;
+        return (
+          <ModelPickModal
+            title={`「${p.name}」拉取到 ${pickModels.fetched.length} 个模型，勾选要加入的`}
+            fetched={pickModels.fetched}
+            existing={new Set(p.models.map((m) => m.id))}
+            onConfirm={(ids) => {
+              setProvider(p.id, { models: [...p.models, ...ids.map((id): LlmModelEntry => ({ id }))] });
+              setPickModels(null);
+              setNotice({ kind: 'ok', text: `已加入 ${ids.length} 个模型，保存后生效。` });
+            }}
+            onClose={() => setPickModels(null)}
+          />
+        );
+      })()}
     </div>
   );
 }
