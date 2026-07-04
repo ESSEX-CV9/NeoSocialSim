@@ -251,8 +251,9 @@ export async function browseAndReact(entity: Entity, ctx: EngineCtx, rng: () => 
     }
   }
 
-  // ① 回复（至多一条）：取最相关、有话题、还没考虑过回复的帖。
-  const replyCand = candidates.find((x) => x.post.topic && !entity.flags.seen.has(x.post.id));
+  // ① 回复（至多一条）：取最相关、还没考虑过回复的帖。「有话题」是模板措辞的需要（组装靠 topic 贴合父帖）；
+  // 半 LLM 措辞读父帖原文，不依赖 topic——LLM 帖（无 sim_post_meta topic）也可被它回。
+  const replyCand = candidates.find((x) => (x.post.topic || usesLlmContent(entity)) && !entity.flags.seen.has(x.post.id));
   if (replyCand) {
     entity.flags.seen.add(replyCand.post.id);
     let p = replyProb(entity, replyCand.rel, t) * relationshipPull(entity, replyCand.post.authorId, ctx.tuning) * replyCand.vis * replyCand.sat;
@@ -296,7 +297,7 @@ export async function watchThread(entity: Entity, ctx: EngineCtx, rng: () => num
     if (post.authorId === entity.profile.userId || entity.flags.seen.has(post.id)) continue;
     entity.flags.seen.add(post.id);
     acted = true;
-    if (!post.topic) continue;
+    if (!post.topic && !usesLlmContent(entity)) continue; // 模板措辞需要 topic；半 LLM 读父帖原文不需要
     const rel = relevance(entity, post, ctx.tuning, ctx.rivals);
     if (rel < ignore) continue;
     let p = replyProb(entity, rel, t) * relationshipPull(entity, post.authorId, ctx.tuning);

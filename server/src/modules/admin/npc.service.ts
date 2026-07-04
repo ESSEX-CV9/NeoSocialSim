@@ -9,6 +9,7 @@ export type { NpcProfile };
 
 const DRIVING_MODE_KEYS = new Set<string>(DRIVING_MODES.map((m) => m.key));
 const CHRONOTYPES = new Set<string>(['early', 'balanced', 'night']);
+const ARCHETYPES = new Set<string>(['kol', 'active', 'regular', 'lurker']);
 const num = (v: unknown, dflt: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : dflt);
 
 interface NpcProfilesFile {
@@ -69,6 +70,7 @@ export class NpcService {
       interests: input.interests ?? [],
       factions: input.factions ?? [],
       chronotype,
+      ...(input.postingArchetype !== undefined && ARCHETYPES.has(input.postingArchetype) ? { postingArchetype: input.postingArchetype } : {}),
       ...(input.personaOverrides !== undefined ? { personaOverrides: input.personaOverrides } : {}),
       ...(input.stances !== undefined ? { stances: input.stances } : {}),
       ...(input.poolAffinities !== undefined ? { poolAffinities: input.poolAffinities } : {}),
