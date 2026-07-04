@@ -2,13 +2,14 @@ import { HANDLE_REGEX, looksLikeBotHandle } from '@socialsim/shared';
 import { loadConfig } from '../../config.js';
 import { loadIdentity } from './word-banks.js';
 import { generateIdentity } from './assembler.js';
+import type { GeneratedIdentity } from './types.js';
 
 /**
  * 氛围号身份生成器冒烟（纯本地、用仓库 global-config/identity 真数据）：
- *  A 造几百个身份——handle 全合法 / 不踩建号守卫 / 批内不撞 / displayName 非空 / style 合法；
- *  B 风格分布——三风格都能抽到，且大头是权重高的两种；
- *  C 确定性——同种子同批可复现；
- *  D 空语法保护——语法为空返回 null。
+ *  A 逐语言造一批——@ID 合法 / 不踩守卫 / 批内不撞 / 昵称非空 / 语言回填正确 / 风格合法；
+ *  B 名字机制——@ID 含名字英文拼法；对得上的号昵称含名字显示形；对不上的号也存在；对得上比例≈配置；
+ *  C 确定性——同语言同种子可复现；
+ *  D 保护——空语法返回 null；未知语言回落默认语言。
  * 跑：npm run smoke:identity -w @socialsim/simulator
  */
 
@@ -29,39 +30,53 @@ function mulberry32(seed: number): () => number {
 }
 
 const cfg = loadConfig();
-const { grammar, banks } = loadIdentity(cfg.dataDir, '__none__'); // 无该世界 → 纯全局数据
+const { grammar, banks, seedBanks } = loadIdentity(cfg.dataDir, '__none__'); // 无该世界 → 纯全局数据
 
-console.log('A/B/C. 批量生成');
-const N = 400;
-function batch(seed: number): Array<{ handle: string; displayName: string; style: string }> {
+const N = 200;
+function batch(language: string, seed: number): GeneratedIdentity[] {
   const rng = mulberry32(seed);
   const taken = new Set<string>();
-  const out = [];
+  const out: GeneratedIdentity[] = [];
   for (let i = 0; i < N; i++) {
-    const id = generateIdentity(grammar, banks, rng, taken);
+    const id = generateIdentity(grammar, seedBanks, banks, language, rng, taken);
     if (id) out.push(id);
   }
   return out;
 }
 
-const b1 = batch(1234);
-ok(b1.length >= N * 0.95, `A1 生成率高（${b1.length}/${N}）`);
-ok(b1.every((x) => HANDLE_REGEX.test(x.handle)), 'A2 handle 全合法 ASCII 2–20 位');
-ok(b1.every((x) => !looksLikeBotHandle(x.handle)), 'A3 无一踩建号命名守卫');
-ok(new Set(b1.map((x) => x.handle.toLowerCase())).size === b1.length, 'A4 批内 handle 不撞');
-ok(b1.every((x) => x.displayName.trim().length > 0), 'A5 displayName 非空');
-ok(b1.every((x) => x.style in grammar.styles), 'A6 style 合法');
+const LANGS = ['zh', 'en', 'ja', 'ko'];
+for (const L of LANGS) {
+  console.log(`\n${L}. 批量生成`);
+  const lang = grammar.languages[L]!;
+  const b = batch(L, 1234);
+  ok(b.length >= N * 0.9, `A1 生成率高（${b.length}/${N}）`);
+  ok(b.every((x) => HANDLE_REGEX.test(x.handle)), 'A2 @ID 全合法 ASCII 2–20 位');
+  ok(b.every((x) => !looksLikeBotHandle(x.handle)), 'A3 无一踩建号守卫');
+  ok(new Set(b.map((x) => x.handle.toLowerCase())).size === b.length, 'A4 批内 @ID 不撞');
+  ok(b.every((x) => x.displayName.trim().length > 0), 'A5 昵称非空');
+  ok(b.every((x) => x.language === L), 'A6 语言回填正确');
+  ok(b.every((x) => x.style in lang.styles), 'A7 风格合法');
 
-const styleCount = new Map<string, number>();
-for (const x of b1) styleCount.set(x.style, (styleCount.get(x.style) ?? 0) + 1);
-ok(styleCount.size === 3, `B1 三种风格都出现（${[...styleCount.keys()].join('/')}）`);
-ok((styleCount.get('中文本名') ?? 0) > (styleCount.get('中英混') ?? 0), 'B2 高权重风格占比更大（本名 > 中英混）');
+  ok(b.every((x) => x.handle.toLowerCase().includes(x.seed.a.toLowerCase())), 'B1 @ID 含名字的英文拼法');
+  const matched = b.filter((x) => x.matched);
+  ok(matched.length > 0, 'B2 有对得上的号');
+  ok(matched.every((x) => x.displayName.includes(x.seed.d)), 'B3 对得上的号昵称露了名字（含显示形）');
+  ok(b.some((x) => !x.matched), 'B4 有对不上的号');
+  const rate = matched.length / b.length;
+  const cfgRate = lang.matchRate ?? grammar.matchRate;
+  ok(Math.abs(rate - cfgRate) <= 0.15, `B5 对得上比例≈${cfgRate}（实测 ${rate.toFixed(2)}）`);
+}
 
-const b2 = batch(1234);
-ok(JSON.stringify(b1) === JSON.stringify(b2), 'C1 同种子同批可复现');
+console.log('\nC. 确定性');
+ok(JSON.stringify(batch('zh', 777)) === JSON.stringify(batch('zh', 777)), 'C1 同语言同种子可复现');
 
-console.log('D. 空语法保护');
-ok(generateIdentity({ handle: [], styles: {} }, {}, mulberry32(1), new Set()) === null, 'D1 空语法返回 null');
+console.log('\nD. 保护');
+ok(
+  generateIdentity({ matchRate: 0.35, defaultLanguage: 'zh', languages: {} }, {}, {}, 'zh', mulberry32(1), new Set()) === null,
+  'D1 空语法返回 null',
+);
+const unk = batch('xx', 42); // 未知语言 → 回落 defaultLanguage(zh)
+ok(unk.length > 0 && unk.every((x) => x.language === 'zh'), 'D2 未知语言回落默认语言');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

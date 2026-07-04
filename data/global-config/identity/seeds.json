@@ -1,0 +1,52 @@
+{
+  "pinyinSurname": [
+    { "d": "林", "a": "lin" }, { "d": "张", "a": "zhang" }, { "d": "刘", "a": "liu" },
+    { "d": "陈", "a": "chen" }, { "d": "王", "a": "wang" }, { "d": "周", "a": "zhou" },
+    { "d": "吴", "a": "wu" }, { "d": "郑", "a": "zheng" }, { "d": "孙", "a": "sun" },
+    { "d": "赵", "a": "zhao" }, { "d": "李", "a": "li" }, { "d": "何", "a": "he" },
+    { "d": "徐", "a": "xu" }, { "d": "高", "a": "gao" }, { "d": "黄", "a": "huang" },
+    { "d": "杨", "a": "yang" }, { "d": "朱", "a": "zhu" }, { "d": "郭", "a": "guo" },
+    { "d": "罗", "a": "luo" }, { "d": "唐", "a": "tang" }
+  ],
+  "pinyinGiven": [
+    { "d": "阳", "a": "yang" }, { "d": "辰", "a": "chen" }, { "d": "宇", "a": "yu" },
+    { "d": "睿", "a": "rui" }, { "d": "静", "a": "jing" }, { "d": "欣", "a": "xin" },
+    { "d": "梦", "a": "meng" }, { "d": "佳", "a": "jia" }, { "d": "浩", "a": "hao" },
+    { "d": "婷", "a": "ting" }, { "d": "磊", "a": "lei" }, { "d": "楠", "a": "nan" },
+    { "d": "悦", "a": "yue" }, { "d": "琪", "a": "qi" }, { "d": "涵", "a": "han" },
+    { "d": "博", "a": "bo" }, { "d": "妍", "a": "yan" }, { "d": "泽", "a": "ze" },
+    { "d": "子墨", "a": "zimo" }, { "d": "雨欣", "a": "yuxin" }, { "d": "梓萱", "a": "zixuan" },
+    { "d": "一鸣", "a": "yiming" }, { "d": "思远", "a": "siyuan" }
+  ],
+  "englishFirst": [
+    { "d": "Yuki", "a": "yuki" }, { "d": "Aki", "a": "aki" }, { "d": "Momo", "a": "momo" },
+    { "d": "Neko", "a": "neko" }, { "d": "Lynn", "a": "lynn" }, { "d": "Sora", "a": "sora" },
+    { "d": "Rui", "a": "rui" }, { "d": "Mika", "a": "mika" }, { "d": "Nana", "a": "nana" },
+    { "d": "Koko", "a": "koko" }, { "d": "Cino", "a": "cino" }, { "d": "Luna", "a": "luna" },
+    { "d": "Kira", "a": "kira" }, { "d": "Rin", "a": "rin" }, { "d": "Jake", "a": "jake" },
+    { "d": "Sarah", "a": "sarah" }, { "d": "Emma", "a": "emma" }, { "d": "Leo", "a": "leo" },
+    { "d": "Mia", "a": "mia" }, { "d": "Ryan", "a": "ryan" }, { "d": "Chloe", "a": "chloe" },
+    { "d": "Ivy", "a": "ivy" }, { "d": "Zoe", "a": "zoe" }, { "d": "Nova", "a": "nova" }
+  ],
+  "kanaName": [
+    { "d": "みるく", "a": "miruku" }, { "d": "ゆらり", "a": "yurari" }, { "d": "ここあ", "a": "kokoa" },
+    { "d": "ぷりん", "a": "purin" }, { "d": "かなで", "a": "kanade" }, { "d": "あおい", "a": "aoi" },
+    { "d": "そら", "a": "sora" }, { "d": "ゆき", "a": "yuki" }, { "d": "もも", "a": "momo" },
+    { "d": "ひなた", "a": "hinata" }, { "d": "つむぎ", "a": "tsumugi" }, { "d": "のあ", "a": "noa" },
+    { "d": "りん", "a": "rin" }, { "d": "ほのか", "a": "honoka" }, { "d": "さくら", "a": "sakura" },
+    { "d": "ましろ", "a": "mashiro" }, { "d": "ひより", "a": "hiyori" }, { "d": "こはる", "a": "koharu" }
+  ],
+  "hangulRoman": [
+    { "d": "민준", "a": "minjun" }, { "d": "지우", "a": "jiwoo" }, { "d": "하은", "a": "haeun" },
+    { "d": "서연", "a": "seoyeon" }, { "d": "도윤", "a": "doyoon" }, { "d": "하린", "a": "harin" },
+    { "d": "예준", "a": "yejun" }, { "d": "지호", "a": "jiho" }, { "d": "수아", "a": "sua" },
+    { "d": "시우", "a": "siwoo" }, { "d": "유나", "a": "yuna" }, { "d": "은우", "a": "eunwoo" },
+    { "d": "서준", "a": "seojun" }, { "d": "아린", "a": "arin" }
+  ],
+  "koEnglish": [
+    { "d": "luna", "a": "luna" }, { "d": "aeri", "a": "aeri" }, { "d": "moon", "a": "moon" },
+    { "d": "star", "a": "star" }, { "d": "cherry", "a": "cherry" }, { "d": "honey", "a": "honey" },
+    { "d": "lilac", "a": "lilac" }, { "d": "velvet", "a": "velvet" }, { "d": "peach", "a": "peach" },
+    { "d": "angel", "a": "angel" }, { "d": "dolly", "a": "dolly" }, { "d": "coco", "a": "coco" }
+  ]
+}

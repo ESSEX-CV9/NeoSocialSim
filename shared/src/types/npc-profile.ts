@@ -111,6 +111,8 @@ export interface NpcProfile {
   degradePolicy: DegradePolicy;
   /** 半 LLM 的库存使用策略（三选一，缺省 `degrade`）。其余驱动模式不读。 */
   inventoryPolicy?: InventoryPolicy;
+  /** 可选：内容语言代码（zh/en/ja/ko…）。设了则 LLM 提示词加"只用该语言发帖"一句；缺省不加（由人设文件的语言隐式决定）。 */
+  language?: string;
   /** 性格的根：善恶（morality）/ 秩序（lawfulness）双轴，各 -100..100；其余性格细项由它派生。 */
   alignment: { lawfulness: number; morality: number };
   /** 可选：覆盖派生出的性格细项。 */

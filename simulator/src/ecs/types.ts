@@ -21,6 +21,8 @@ export interface ProfileComponent {
   degradePolicy: DegradePolicy;
   /** 半 LLM 库存使用策略（off/degrade/daily，缺省 degrade）。其余模式不读。 */
   inventoryPolicy: InventoryPolicy;
+  /** 可选：内容语言代码（zh/en/ja/ko…）。设了则 LLM 提示词加"只用该语言发帖"一句。 */
+  language?: string;
   /** 性格的根：善恶 / 秩序双轴。 */
   alignment: { lawfulness: number; morality: number };
   /** 由 alignment 派生（可被作者覆盖）的性格细项。 */

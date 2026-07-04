@@ -1,17 +1,81 @@
 {
-  "handle": ["{stem}", "{stem}{num}", "{stem}_{num}", "{stem}{alpha}", "{stem}_{alpha}"],
-  "styles": {
-    "中文本名": {
-      "weight": 0.4,
-      "displayName": ["{姓}{名}", "{姓}{名}"]
+  "matchRate": 0.35,
+  "defaultLanguage": "zh",
+  "languages": {
+    "zh": {
+      "label": "中文",
+      "matchRate": 0.35,
+      "seedKinds": {
+        "pinyin": { "compose": ["pinyinSurname", "pinyinGiven"], "weight": 0.6 },
+        "english": { "compose": ["englishFirst"], "weight": 0.3 },
+        "romaji": { "compose": ["kanaName"], "weight": 0.1 },
+        "pinyinGiven": { "compose": ["pinyinGiven"] }
+      },
+      "handle": ["{seed}", "{seed}{num}", "{seed}_{num}", "{seed}{alpha}", "{seed}_{alpha}"],
+      "decorationProb": 0.12,
+      "decoration": ["⋆˚{name}˚⋆", "{name}✿", "{name}♡", "୨୧{name}", "{name}ᵕ̈", "_{name}_"],
+      "styles": {
+        "厨力二次元": { "weight": 0.18, "match": false, "displayName": ["{语气}{角色}", "{角色}的狗", "{角色}厨", "我永远喜欢{角色}", "{作品}萌新"] },
+        "抽象热梗": { "weight": 0.14, "match": false, "displayName": ["{梗}"] },
+        "自嘲状态": { "weight": 0.12, "match": false, "displayName": ["{自嘲}"] },
+        "食物动物": { "weight": 0.12, "match": false, "displayName": ["{食物}"] },
+        "文艺emo": { "weight": 0.10, "match": false, "displayName": ["{文艺}"] },
+        "叠字小名": { "weight": 0.10, "match": false, "displayName": ["{叠字}"] },
+        "中日混": { "weight": 0.05, "match": false, "displayName": ["{英}酱", "{kana2}", "{kana2}ちゃん", "{英}桑"] },
+        "中英混": { "weight": 0.04, "match": false, "displayName": ["{英}酱", "是{英}呀", "{英}的小迷妹"] },
+        "英文名型": { "weight": 0.55, "match": true, "seedKind": "english", "displayName": ["{seedDisplay}酱", "{seedDisplay}", "{seedDisplay}子"] },
+        "小名化真名": { "weight": 0.35, "match": true, "seedKind": "pinyinGiven", "displayName": ["阿{seedDisplay}", "小{seedDisplay}", "{seedDisplay}{seedDisplay}", "{seedDisplay}同学"] },
+        "罗马音型": { "weight": 0.10, "match": true, "seedKind": "romaji", "displayName": ["{seedDisplay}", "{seedDisplay}ちゃん"] }
+      }
     },
-    "二次元": {
-      "weight": 0.4,
-      "displayName": ["{角色}", "{作品}{角色}", "{角色}厨", "{语气}{角色}", "{角色}的狗"]
+    "en": {
+      "label": "英文",
+      "matchRate": 0.5,
+      "seedKinds": {
+        "english": { "compose": ["englishFirst"], "weight": 1 }
+      },
+      "handle": ["{seed}", "{seed}{num}", "{seed}_{alpha}", "xX{seed}Xx", "{seed}{alphaEn}", "{seed}_{num}"],
+      "decorationProb": 0.05,
+      "decoration": ["{name}⋆", "˚{name}˚"],
+      "styles": {
+        "aesthetic": { "weight": 0.3, "match": false, "displayName": ["{enAesthetic}"] },
+        "cute": { "weight": 0.25, "match": false, "displayName": ["{enCute}", "{enCute}{num}"] },
+        "funny": { "weight": 0.25, "match": false, "displayName": ["{enFunny}"] },
+        "gaming": { "weight": 0.2, "match": false, "displayName": ["{enGaming}", "{enGaming}{num}"] },
+        "realname": { "weight": 1, "match": true, "seedKind": "english", "displayName": ["{seedDisplay}"] }
+      }
     },
-    "中英混": {
-      "weight": 0.2,
-      "displayName": ["{名}{英}", "{英}酱", "{英}{num}", "{英}_{名}"]
+    "ja": {
+      "label": "日文",
+      "matchRate": 0.5,
+      "seedKinds": {
+        "romaji": { "compose": ["kanaName"], "weight": 1 }
+      },
+      "handle": ["{seed}", "{seed}{num}", "{seed}_{alpha}", "{seed}{alpha}"],
+      "decorationProb": 0.1,
+      "decoration": ["{name}₊˚", "⑅{name}"],
+      "styles": {
+        "假名可爱名": { "weight": 0.45, "match": false, "displayName": ["{kana2}{kanaDeco}", "{kana2}", "{kana2}ちゃん"] },
+        "推し名": { "weight": 0.3, "match": false, "displayName": ["{角色}垢", "{角色}推し", "{角色}こ"] },
+        "食物ちゃん": { "weight": 0.25, "match": false, "displayName": ["{jpFood}", "{jpFood}ちゃん"] },
+        "罗马音echo": { "weight": 1, "match": true, "seedKind": "romaji", "displayName": ["{seedDisplay}", "{seedDisplay}ちゃん"] }
+      }
+    },
+    "ko": {
+      "label": "韩文",
+      "matchRate": 0.4,
+      "seedKinds": {
+        "koreanName": { "compose": ["hangulRoman"], "weight": 0.6 },
+        "koEng": { "compose": ["koEnglish"], "weight": 0.4 }
+      },
+      "handle": ["{seed}{num}", "{seed}_", "{seed}", "{seed}_{alpha}"],
+      "decorationProb": 0.08,
+      "decoration": ["{name}ᐟ", "⟡{name}"],
+      "styles": {
+        "英文美学": { "weight": 0.55, "match": false, "displayName": ["{koAes}", "{koAes}{num}"] },
+        "谚文名": { "weight": 0.45, "match": false, "displayName": ["{hangulFree}"] },
+        "罗马化名echo": { "weight": 1, "match": true, "seedKind": "koreanName", "displayName": ["{seedDisplay}"] }
+      }
     }
   }
 }

@@ -66,6 +66,8 @@ export class NpcService {
       ...(input.inventoryPolicy !== undefined
         ? { inventoryPolicy: input.inventoryPolicy === 'off' || input.inventoryPolicy === 'daily' ? input.inventoryPolicy : 'degrade' }
         : {}),
+      // 内容语言：非空字符串才落盘（缺省不写，LLM 侧按无处理）。
+      ...(typeof input.language === 'string' && input.language.trim() ? { language: input.language.trim() } : {}),
       alignment: { lawfulness: num(al.lawfulness, 0), morality: num(al.morality, 0) },
       interests: input.interests ?? [],
       factions: input.factions ?? [],

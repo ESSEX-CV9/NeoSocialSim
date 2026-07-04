@@ -180,6 +180,9 @@ function dimDisplayName(group: Group, dim: string, params: ParamRegistry): strin
  * extras.live = 近期窗口（自我时间线/串上文；缺省不出这些块）；extras.genre = 本次体裁（例帖过滤）；
  * extras.rng = 例帖补足抽样的随机源（实时路径传每帖种子 RNG，使组合每次不同）。
  */
+/** 内容语言代码 → 提示词人话标签；未知代码回落用代码本身。 */
+const LANGUAGE_LABELS: Record<string, string> = { zh: '中文', en: '英文', ja: '日文', ko: '韩文' };
+
 export function buildPersonaPrompt(
   dataDir: string,
   worldId: string,
@@ -334,6 +337,12 @@ export function buildPersonaPrompt(
   // 4) 全局/覆盖的额外说明
   const extra = (ov.extra ?? global.extra ?? '').trim();
   if (extra) sections.push({ title: '补充说明', source: 'persona extra', text: extra });
+
+  // 4b) 内容语言（可选）：档案设了 language 才加，明确约束发帖语言；缺省不加（由人设文件的语言隐式决定）。
+  const lang = entity.profile.language?.trim();
+  if (lang) {
+    sections.push({ title: '语言', source: '账号语言', text: `你只用${LANGUAGE_LABELS[lang] ?? lang}发帖。` });
+  }
 
   // 5) 本次任务
   sections.push({ title: '任务', source: '本次动作', text: task });

@@ -169,6 +169,7 @@ export class PackagePublisher implements System {
       return allowedStancesFor(rel).includes(stance);
     });
     if (sm.length) return sm[Math.floor(rng() * sm.length)] ?? null;
+    // TODO(L5-4)：库存条目长出语言字段后，把该条目的语言作为末参传给 lease（现无则回落世界默认语言）。
     return this.ambient.lease(topic, stance, threadUsed, simNow, rng);
   }
 }

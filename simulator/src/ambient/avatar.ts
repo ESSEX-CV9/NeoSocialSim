@@ -8,19 +8,30 @@ import { logger } from '../logger.js';
  * 比 identicon 真实、复用现成搜图管线、无新基建。**任一步失败静默回落**（网站给新号默认哈希头像），不阻塞建号。
  */
 
-let cachedKeywords: string[] | null = null;
+/** 关键词文件形态：扁平数组（各语言共用），或按语言分桶 `{ "_default": [...], "en": [...] }`（缺该语言回落 _default）。 */
+type AvatarKeywordsFile = string[] | Record<string, string[]>;
+let cachedKeywords: AvatarKeywordsFile | null = null;
 
-function loadAvatarKeywords(dataDir: string): string[] {
-  if (cachedKeywords) return cachedKeywords;
-  try {
-    let text = fs.readFileSync(path.join(dataDir, 'global-config', 'identity', 'avatar-keywords.json'), 'utf-8');
-    if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
-    const arr = JSON.parse(text) as unknown;
-    cachedKeywords = Array.isArray(arr) ? (arr as string[]).filter((x) => typeof x === 'string' && x.trim()) : [];
-  } catch {
-    cachedKeywords = [];
+function toList(v: unknown): string[] {
+  return Array.isArray(v) ? (v as unknown[]).filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : [];
+}
+
+/** 取该语言的头像关键词：分桶文件按 language 取、缺则回落 `_default`；扁平文件各语言共用。 */
+function loadAvatarKeywords(dataDir: string, language?: string): string[] {
+  if (!cachedKeywords) {
+    try {
+      let text = fs.readFileSync(path.join(dataDir, 'global-config', 'identity', 'avatar-keywords.json'), 'utf-8');
+      if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+      const parsed = JSON.parse(text) as unknown;
+      cachedKeywords = Array.isArray(parsed) ? (parsed as string[]) : (parsed as Record<string, string[]>);
+    } catch {
+      cachedKeywords = [];
+    }
   }
-  return cachedKeywords;
+  if (Array.isArray(cachedKeywords)) return toList(cachedKeywords);
+  const buckets = cachedKeywords;
+  const picked = (language && buckets[language]) || buckets['_default'] || [];
+  return toList(picked);
 }
 
 /**
@@ -32,9 +43,10 @@ export async function assignAvatar(
   token: string,
   dataDir: string,
   rng: () => number,
+  language?: string,
   maxTries = 3,
 ): Promise<boolean> {
-  const keywords = loadAvatarKeywords(dataDir);
+  const keywords = loadAvatarKeywords(dataDir, language);
   if (!keywords.length) return false;
   const kw = keywords[Math.floor(rng() * keywords.length)]!;
   let results: Array<{ url?: string; source?: string }>;

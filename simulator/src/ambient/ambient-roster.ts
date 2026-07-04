@@ -29,6 +29,8 @@ export class AmbientRoster {
   private tokens = new Map<string, string>();
   private posters = new Map<string, Poster>();
   private generator: AmbientGenerator | null = null;
+  /** 世界无指定内容语言时的回落（取自身份语法 defaultLanguage）。 */
+  private defaultLanguage = 'zh';
   private dirty = false;
 
   constructor(
@@ -44,6 +46,7 @@ export class AmbientRoster {
   async loadAndLogin(): Promise<number> {
     this.entries = this.readRoster();
     const identity = loadIdentity(this.dataDir, this.worldId);
+    this.defaultLanguage = identity.grammar.defaultLanguage;
     this.generator = new AmbientGenerator(this.api, this.adminToken, identity, this.entries.map((e) => e.handle));
     let ok = 0;
     for (const e of this.entries) {
@@ -63,15 +66,18 @@ export class AmbientRoster {
    * 领一个氛围号发这层。stance=本层立场，topic=所属话题（受众词供防翻脸判定），threadUsed=本串已用账号。
    * 挑"本串没用过 + 过冷却 + 立场不矛盾"里最久没用的；都不合格就现造。领到即记账（次数/时刻/立场），置脏。
    */
-  async lease(topic: TopicInfo | undefined, stance: InventoryStance, threadUsed: Set<string>, simNow: number, rng: () => number): Promise<Poster | null> {
+  async lease(topic: TopicInfo | undefined, stance: InventoryStance, threadUsed: Set<string>, simNow: number, rng: () => number, language?: string): Promise<Poster | null> {
     const factions = topic?.audience ?? [];
     const polarity = leanPolarity(stance);
     const reuseMs = req<number>(this.tuning, 'ambient.reuseIntervalSimMin') * 60_000;
+    // 语言是入参（内容需要什么语言就发什么号）；缺省回落世界默认语言。老名册无语言字段的按默认语言对待。
+    const lang = language ?? this.defaultLanguage;
 
     const eligible = this.entries
       .filter(
         (e) =>
           this.tokens.has(e.userId) &&
+          (e.language ?? this.defaultLanguage) === lang &&
           !threadUsed.has(e.userId) &&
           (e.usedCount === 0 || e.lastUsedAtSim + reuseMs <= simNow) &&
           !conflicts(e, factions, polarity, this.rivals),
@@ -79,7 +85,7 @@ export class AmbientRoster {
       .sort((a, b) => a.lastUsedAtSim - b.lastUsedAtSim);
 
     let entry = eligible[0] ?? null;
-    if (!entry) entry = await this.mintOne(rng);
+    if (!entry) entry = await this.mintOne(rng, lang);
     if (!entry) return null;
 
     entry.usedCount += 1;
@@ -89,10 +95,10 @@ export class AmbientRoster {
     return this.posters.get(entry.userId) ?? null;
   }
 
-  /** 现造一个新号并登录 + 挂头像（失败回落默认头像不阻塞）。成功登记进名册返回条目，否则 null。 */
-  private async mintOne(rng: () => number): Promise<AmbientEntry | null> {
+  /** 现造一个新号并登录 + 挂头像（失败回落默认头像不阻塞）。按目标语言造。成功登记进名册返回条目，否则 null。 */
+  private async mintOne(rng: () => number, language: string): Promise<AmbientEntry | null> {
     if (!this.generator) return null;
-    const skin = await this.generator.mint(rng);
+    const skin = await this.generator.mint(rng, language);
     if (!skin) return null;
     let token: string;
     try {
@@ -103,7 +109,7 @@ export class AmbientRoster {
       return null;
     }
     try {
-      await assignAvatar(this.api, token, this.dataDir, rng);
+      await assignAvatar(this.api, token, this.dataDir, rng, skin.language);
     } catch {
       /* 头像失败回落默认，无所谓 */
     }
@@ -111,6 +117,7 @@ export class AmbientRoster {
       userId: skin.userId,
       handle: skin.handle,
       displayName: skin.displayName,
+      language: skin.language,
       style: skin.style,
       usedCount: 0,
       lastUsedAtSim: 0,

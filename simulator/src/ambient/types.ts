@@ -8,7 +8,9 @@ export interface AmbientEntry {
   userId: string;
   handle: string;
   displayName: string;
-  /** 生成时的风格名（观测用，如 中文本名 / 二次元 / 中英混）。 */
+  /** 内容语言代码（发帖语言，如 zh/en/ja/ko）。造号时由内容需求传入。 */
+  language: string;
+  /** 生成时的风格名（观测用，如 厨力二次元 / 英文名型 / 假名可爱名）。 */
   style: string;
   /** 累计发帖次数（观测 + 轮换参考）。 */
   usedCount: number;
