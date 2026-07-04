@@ -19,6 +19,7 @@
     "smoke:inbound": "tsx src/systems/inbound-mail.smoke.ts",
     "smoke:media": "tsx src/llm/media.smoke.ts",
     "smoke:llm-config": "tsx src/llm/llm-config.smoke.ts",
+    "smoke:halfllm": "tsx src/systems/half-llm.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

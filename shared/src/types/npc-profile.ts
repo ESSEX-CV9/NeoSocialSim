@@ -11,29 +11,39 @@
 
 /**
  * 账号驱动模式（命名预设，引擎内部展开为四条轴，见 docs/m5-account-model.md）。
- * - `pure_sim`（纯模拟器）：内容来自池组装、互动来自引擎、维护持久内态。确定性、零 LLM。
- * - `half_llm`（半 LLM）：内容由 LLM 生成、互动来自引擎、维护持久内态。**待 LLM 行为层接入**。
- * - `pure_llm`（纯 LLM）：内容与互动均由 LLM 产出、维护持久内态、退出确定性互动层。**待 LLM 行为层接入**。
+ * - `pure_sim`（纯模拟器）：调度/立场归状态机，正文领 LLM 预生成库存为主、池组装兜底；互动来自引擎；维护持久内态。
+ * - `half_llm`（半 LLM）：调度/立场归状态机，内容走完整 CA→RP→Status 管线实时生成（库存使用由
+ *   `inventoryPolicy` 三选项配置）；互动来自引擎；维护持久内态。
+ * - `pure_llm`（纯 LLM）：内容与互动均由 LLM 产出（不碰库存也不碰模板池）、维护持久内态、退出确定性互动层。
  *
- * 确定性阶段只有 pure_sim 真正运转（吃内容池）；half_llm / pure_llm 的内容由 LLM 生成，本阶段不接、
- * 设计器暂不开放选择，但类型/schema 已为其留位。一次性氛围账号已退出档案，改由世界级氛围人口规格产。
+ * 一次性氛围账号已退出档案，改由世界级氛围人口规格产。
  */
 export type DrivingMode = 'pure_sim' | 'half_llm' | 'pure_llm';
 
 /**
  * 降级地板（与四轴正交）：资源不足时的兜底策略。
- * - `degrade`（默认）：退到更低档（LLM → 池组装）继续产出，世界变平庸但不停转。
- * - `silent`：跳过本次动作、宁可不出现也不出 OOC（最常用于纯 LLM 核心 NPC）。
+ * - `degrade`（默认）：退到更低档（LLM 实时 → 领库存 → 池组装）继续产出，世界变平庸但不停转。
+ * - `silent`：跳过本次动作、宁可不出现也不出 OOC（最常用于纯 LLM 核心 NPC；纯 LLM 没有可退的档，
+ *   资源不足时事实上恒为 silent）。
  */
 export type DegradePolicy = 'degrade' | 'silent';
+
+/**
+ * 半 LLM 的库存使用策略（docs/llm-layer/m5-content-production.md §6.2，作者按账号三选一）：
+ * - `off`：完全不用库存，每帖实时生成；资源不足按降级策略处理（degrade 时直接退池组装）。
+ * - `degrade`（默认）：日常实时生成；LLM 资源不足时领库存顶上，库存也无货再退池组装。
+ * - `daily`：日常也可领——引擎按配比（tuning）在实时生成与领库存之间选取。
+ * 仅对 half_llm 有意义；pure_sim 恒以库存为主路、pure_llm 恒不碰库存，均不读此字段。
+ */
+export type InventoryPolicy = 'off' | 'degrade' | 'daily';
 
 /** 驱动模式元数据：UI 列项、校验、引擎门槛都从这里取，不在各处散落字面量。 */
 export interface DrivingModeMeta {
   key: DrivingMode;
   label: string;
-  /** 是否消费内容池（确定性拼装）。 */
+  /** 是否消费内容池（确定性拼装）。half_llm 常规路径不吃池子（仅 degrade 触底时借 pure_sim 门退回）。 */
   consumesPools: boolean;
-  /** 确定性阶段引擎能否真正驱动其发帖。half_llm / pure_llm 为 false（待 LLM 层）。 */
+  /** 调度与发帖触发是否归确定性状态机（FSM 掷骰）。pure_llm 为 false——退出确定性触发，行为来自意向表与事件唤起。 */
   deterministic: boolean;
   /** 是否维护持久内态（决定有无 npc-state.db 行）。 */
   persistentState: boolean;
@@ -41,7 +51,7 @@ export interface DrivingModeMeta {
 
 export const DRIVING_MODES: readonly DrivingModeMeta[] = [
   { key: 'pure_sim', label: '纯模拟器', consumesPools: true, deterministic: true, persistentState: true },
-  { key: 'half_llm', label: '半 LLM', consumesPools: false, deterministic: false, persistentState: true },
+  { key: 'half_llm', label: '半 LLM', consumesPools: false, deterministic: true, persistentState: true },
   { key: 'pure_llm', label: '纯 LLM', consumesPools: false, deterministic: false, persistentState: true },
 ];
 
@@ -99,6 +109,8 @@ export interface NpcProfile {
   handle: string;
   drivingMode: DrivingMode;
   degradePolicy: DegradePolicy;
+  /** 半 LLM 的库存使用策略（三选一，缺省 `degrade`）。其余驱动模式不读。 */
+  inventoryPolicy?: InventoryPolicy;
   /** 性格的根：善恶（morality）/ 秩序（lawfulness）双轴，各 -100..100；其余性格细项由它派生。 */
   alignment: { lawfulness: number; morality: number };
   /** 可选：覆盖派生出的性格细项。 */

@@ -13,7 +13,7 @@ import {
   resetBoredom,
   spendEnergy,
 } from './sm/mood.js';
-import { boredomWakeFloor, isAgentDriven, isOnline, lurkingWakeProb, pBrowsingToComposing, setState, stateExpired } from './sm/activity.js';
+import { boredomWakeFloor, isAgentDriven, isOnline, lurkingWakeProb, pBrowsingToComposing, setState, stateExpired, usesLlmContent } from './sm/activity.js';
 import { composeTopPost } from './sm/posting.js';
 import { browseAndReact, watchThread } from './sm/reply.js';
 import { WorldView } from './sm/world-view.js';
@@ -55,6 +55,8 @@ export class StateMachineSystem implements System {
     statusQueue?: StatusWritebackQueue | null,
     private lifeRunner: LifeRunner | null = null,
     private rpRounds: RpRoundRunner | null = null,
+    /** 世界数据根目录（引擎直读世界文件夹配置用，如形态类别注册表）。冒烟不传时相关功能静默停用。 */
+    private dataDir: string = '',
   ) {
     this.view = new WorldView(api, store);
     this.contentSource = contentSource ?? new ContentRouter({ pool: new PoolContentSource() });
@@ -74,6 +76,7 @@ export class StateMachineSystem implements System {
     const ctx: EngineCtx = {
       api: this.api,
       tuning: this.tuning,
+      dataDir: this.dataDir,
       trace: this.trace,
       store: this.store,
       pools: this.getPools,
@@ -97,8 +100,9 @@ export class StateMachineSystem implements System {
       } catch (err) {
         logger.error(`inbound mail scan error for @${e.profile.handle}:`, err);
       }
-      // Status 回写统一触发点：在线的 pure_llm 账号攒的事件满足条件即打包入队（发帖多但不刷时间线的账号也覆盖）。
-      if (this.statusQueue && e.profile.drivingMode === 'pure_llm' && isOnline(e, simNow, this.tuning)) {
+      // Status 回写统一触发点：在线的 LLM 档账号（pure_llm / half_llm——半 LLM 走完整 CA→RP→Status 管线，
+      // 设计 bridge §6.2）攒的事件满足条件即打包入队（发帖多但不刷时间线的账号也覆盖）。
+      if (this.statusQueue && (isAgentDriven(e) || usesLlmContent(e)) && isOnline(e, simNow, this.tuning)) {
         maybeFlushStatusEvents(e, this.statusQueue, this.tuning, simNow);
       }
       // 生活线推演节奏检查（首次/每模拟天/gap；异步跑不阻塞 tick）。不要求在线——日子离线也在过。
@@ -168,6 +172,19 @@ async function stepFsm(entity: Entity, ctx: EngineCtx): Promise<void> {
 
     case 'Composing': {
       if (isAgentDriven(entity)) { setState(entity, 'Browsing', simNow); break; } // 兜底：纯 LLM 不该进此态
+      if (usesLlmContent(entity)) {
+        // 半 LLM：一次生成是完整 CA→RP 管线（几十秒级），不能同步阻塞整个 tick 循环——
+        // 脱钩执行（同 rp-round 范式），agentBusy 防重入（render 入口同步置位）；精力/无聊在成功后结算。
+        if (!entity.flags.agentBusy) {
+          void composeTopPost(entity, ctx, rng)
+            .then((posted) => {
+              if (posted) { spendEnergy(entity, energyCosts(tuning).compose); resetBoredom(entity, tuning); }
+            })
+            .catch((err) => ctx.log(`半 LLM 发帖失败 @${entity.profile.handle}：${String(err)}`));
+        }
+        setState(entity, 'Browsing', simNow);
+        break;
+      }
       const posted = await composeTopPost(entity, ctx, rng);
       if (posted) { spendEnergy(entity, energyCosts(tuning).compose); resetBoredom(entity, tuning); }
       setState(entity, 'Browsing', simNow);

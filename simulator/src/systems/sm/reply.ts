@@ -8,7 +8,7 @@ import { decideReplyIntent, relevance, sentimentOfIntent } from './intent.js';
 import { addMemory, repliedToRecently } from './memory.js';
 import { applyInteraction, relationshipPull } from './relationship.js';
 import { applyMoodEvent, energyCosts, spendEnergy } from './mood.js';
-import { isOnline, setState } from './activity.js';
+import { isOnline, setState, usesLlmContent } from './activity.js';
 import { noteSceneSeen, topicSaturationMult } from './topic.js';
 import { isRivalScene } from './faction-rivals.js';
 import { commitPost } from './commit.js';
@@ -258,6 +258,16 @@ export async function browseAndReact(entity: Entity, ctx: EngineCtx, rng: () => 
     let p = replyProb(entity, replyCand.rel, t) * relationshipPull(entity, replyCand.post.authorId, ctx.tuning) * replyCand.vis * replyCand.sat;
     if (repliedToRecently(entity, replyCand.post.authorId, ctx.simNow, ctx.tuning)) p *= novPenalty;
     if (rng() < p) {
+      if (usesLlmContent(entity)) {
+        // 半 LLM：回复是完整 CA→RP 管线（几十秒级），脱钩执行不阻塞 tick（agentBusy 防重入）。
+        // 不同步进 InThread——成功与否未知；串内跟进靠 receiveReply 的后续事件自然发生。
+        if (!entity.flags.agentBusy) {
+          void doReply(entity, replyCand.post, ctx, rng).catch((err) =>
+            ctx.log(`半 LLM 回复失败 @${entity.profile.handle}：${String(err)}`),
+          );
+        }
+        return outcome;
+      }
       const replied = await doReply(entity, replyCand.post, ctx, rng);
       if (replied) {
         outcome.enteredThreadId = replyCand.post.rootId;
@@ -292,7 +302,15 @@ export async function watchThread(entity: Entity, ctx: EngineCtx, rng: () => num
     let p = replyProb(entity, rel, t) * relationshipPull(entity, post.authorId, ctx.tuning);
     if (repliedToRecently(entity, post.authorId, ctx.simNow, ctx.tuning)) p *= req<number>(ctx.tuning, 'memory.replyNoveltyPenalty');
     if (rng() < p) {
-      await doReply(entity, post, ctx, rng);
+      if (usesLlmContent(entity)) {
+        if (!entity.flags.agentBusy) {
+          void doReply(entity, post, ctx, rng).catch((err) =>
+            ctx.log(`半 LLM 追串回复失败 @${entity.profile.handle}：${String(err)}`),
+          );
+        }
+      } else {
+        await doReply(entity, post, ctx, rng);
+      }
       break;
     }
   }

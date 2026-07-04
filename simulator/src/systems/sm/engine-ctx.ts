@@ -18,6 +18,8 @@ import type { RpRoundRunner } from '../rp-round.js';
 export interface EngineCtx {
   api: ApiClient;
   tuning: TuningService;
+  /** 世界数据根目录（引擎直读世界文件夹配置用，如形态类别注册表）。冒烟等未传时为 ''（相关功能静默停用）。 */
+  dataDir: string;
   trace: TraceSink;
   store: NpcStateStore;
   pools: () => LoadedPools;

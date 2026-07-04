@@ -8,7 +8,7 @@
  * 经 TuningService 派生（见 ecs/derive-npc.ts）；运行层情绪/关系/记忆属状态机层、暂以占位组件存。
  */
 
-import type { DrivingMode, NpcProfile, PersonaTraits, StatusEvent } from '@socialsim/shared';
+import type { DegradePolicy, DrivingMode, InventoryPolicy, NpcProfile, PersonaTraits, StatusEvent } from '@socialsim/shared';
 import type { Mood, Edge, MemoryEntry, SceneSeen, Activity, Attention, RuntimeFlags, PostingArchetype, ScheduleOverride } from '../state/inner-state.js';
 
 export interface ProfileComponent {
@@ -17,6 +17,10 @@ export interface ProfileComponent {
   displayName: string;
   /** 账号默认驱动模式（账号类型）。选池准用门槛按此过滤，见 docs/m5-account-model.md。 */
   drivingMode: DrivingMode;
+  /** 降级地板：LLM 资源不足时 degrade=退低档继续产出、silent=跳过本次（内容来源路由消费）。 */
+  degradePolicy: DegradePolicy;
+  /** 半 LLM 库存使用策略（off/degrade/daily，缺省 degrade）。其余模式不读。 */
+  inventoryPolicy: InventoryPolicy;
   /** 性格的根：善恶 / 秩序双轴。 */
   alignment: { lawfulness: number; morality: number };
   /** 由 alignment 派生（可被作者覆盖）的性格细项。 */
@@ -90,6 +94,8 @@ export interface Entity {
   recentEvents: StatusEvent[];
   /** 作息临时覆盖（生活线推演产出，到期回落派生曲线；随内态持久化）。 */
   scheduleOverride: ScheduleOverride | null;
+  /** 半 LLM 近期发帖形态记录（新在后；形态抽样近期降权的数据源，随内态持久化）。 */
+  recentForms: string[];
   /** 运行时标量与瞬态标记（lastPostAt/合成涨粉持久化；seen/agentBusy 瞬态）。 */
   flags: RuntimeFlags;
 }

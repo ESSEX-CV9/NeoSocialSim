@@ -92,7 +92,7 @@ async function run(): Promise<void> {
   const fakeRounds = { maybeRunReact: (_e: Entity, ev: StatusEvent, parent: WorldPost) => { wakes.push({ ev, parent }); } } as unknown as RpRoundRunner;
   const dummyQueue = {} as StatusWritebackQueue;
   const ctx: EngineCtx = {
-    api: api as unknown as ApiClient, tuning, trace, store, pools: () => ({} as LoadedPools),
+    api: api as unknown as ApiClient, tuning, dataDir: '', trace, store, pools: () => ({} as LoadedPools),
     contentSource: { render: () => Promise.resolve(null) }, view: new WorldView(api as unknown as ApiClient, store),
     runtime: new WorldRuntime(), entityMap, rivals: DEFAULT_FACTION_RIVALS,
     statusQueue: dummyQueue, rpRounds: fakeRounds, simNow: NOW, tickNumber: 1, log: () => {},

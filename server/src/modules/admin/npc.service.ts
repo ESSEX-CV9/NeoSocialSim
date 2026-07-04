@@ -61,6 +61,10 @@ export class NpcService {
       handle: user.handle,
       drivingMode,
       degradePolicy: input.degradePolicy === 'silent' ? 'silent' : 'degrade',
+      // 半 LLM 库存三选项（off/degrade/daily，非法值归 degrade）；只在显式给出时落盘，缺省由消费方按 degrade 处理。
+      ...(input.inventoryPolicy !== undefined
+        ? { inventoryPolicy: input.inventoryPolicy === 'off' || input.inventoryPolicy === 'daily' ? input.inventoryPolicy : 'degrade' }
+        : {}),
       alignment: { lawfulness: num(al.lawfulness, 0), morality: num(al.morality, 0) },
       interests: input.interests ?? [],
       factions: input.factions ?? [],

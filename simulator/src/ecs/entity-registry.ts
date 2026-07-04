@@ -28,6 +28,8 @@ export class EntityRegistry {
         handle: p.handle,
         displayName: account.displayName,
         drivingMode: p.drivingMode,
+        degradePolicy: p.degradePolicy ?? 'degrade',
+        inventoryPolicy: p.inventoryPolicy ?? 'degrade',
         alignment: p.alignment,
         persona,
         archetype,
@@ -51,6 +53,7 @@ export class EntityRegistry {
       attention: null,
       recentEvents: [],
       scheduleOverride: null,
+      recentForms: [],
       flags: emptyRuntimeFlags(),
     };
     this.entities.set(account.userId, entity);

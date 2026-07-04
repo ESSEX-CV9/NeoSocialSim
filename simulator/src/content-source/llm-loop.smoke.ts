@@ -117,9 +117,10 @@ async function run(): Promise<void> {
   // 纯大模型账号 + 系统接了大模型 → 走 llm。
   const withLlm = new ContentRouter({ pool: poolStub, llm });
   ok((await withLlm.render(req, ctx, () => 0.5))?.source === 'llm', '纯大模型账号 + 有 llm 实现 → 路由到 llm');
-  // 同账号但系统没接大模型（无 llm 实现）→ 回落 pool（没配 key 即此路，不花 token）。
+  // 同账号但系统没接大模型（无 llm 实现）→ null 跳过：纯 LLM 不碰库存也不碰模板池、没有可退的档
+  // （m5-content-production.md §6；没配 key 即此路，不花 token 也不出模板腔）。
   const noLlm = new ContentRouter({ pool: poolStub });
-  ok((await noLlm.render(req, ctx, () => 0.5))?.text === 'POOL', '纯大模型账号 + 无 llm 实现 → 回落 pool');
+  ok((await noLlm.render(req, ctx, () => 0.5)) === null, '纯大模型账号 + 无 llm 实现 → null 跳过（不碰模板池）');
   // 非纯大模型账号（如纯模拟器）即便有 llm 实现也走 pool。
   const simEntity = { ...e, profile: { ...e.profile, drivingMode: 'pure_sim' } } as typeof e;
   ok((await withLlm.render({ entity: simEntity, shape: 'standalone' }, ctx, () => 0.5))?.text === 'POOL', '非纯大模型账号 → 走 pool');

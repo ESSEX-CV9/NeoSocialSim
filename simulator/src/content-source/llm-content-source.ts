@@ -44,6 +44,10 @@ export function buildTask(request: ContentRequest, target?: PromptTarget): strin
   }
   const parts: string[] = [];
   parts.push(parent ? `回复 ${who}这条帖：「${parent.text}」` : '发一条顶层帖');
+  // 形态指令（§5.3）：类别与篇幅由引擎抽样定好，RP 只把它演丰满；配图张数走下面的 media 行 + 工具注入。
+  if (request.form) {
+    parts.push(`形态：${request.form.category}（${request.form.desc}），篇幅：${request.form.lengthTier}`);
+  }
   if (request.intent) parts.push(`立场：${INTENT_ZH[request.intent]}——立场已由引擎定好，把它演丰满，不要自行改变敌友态度`);
   if (request.topic) {
     const bound = Object.values(request.topic.bindings);

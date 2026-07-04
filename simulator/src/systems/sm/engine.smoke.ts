@@ -121,7 +121,7 @@ const runtime = new WorldRuntime();
 const view = new WorldView(api as unknown as ApiClient, store);
 const contentSource = new ContentRouter({ pool: new PoolContentSource() });
 const ctxAt = (simNow: number, tick: number): EngineCtx => ({
-  api: api as unknown as ApiClient, tuning, trace, store, pools: () => pools, contentSource, view, runtime, entityMap, rivals,
+  api: api as unknown as ApiClient, tuning, dataDir: '', trace, store, pools: () => pools, contentSource, view, runtime, entityMap, rivals,
   statusQueue: null, rpRounds: null,
   simNow, tickNumber: tick, log: () => {},
 });

@@ -2,14 +2,15 @@ import type { EngineCtx } from '../systems/sm/engine-ctx.js';
 import type { ContentRequest, ContentSource, RenderedContent } from './types.js';
 
 /**
- * 内容来源路由：按账号 drivingMode 选措辞实现（设计 §6.2 的「按驱动模式切档」）。
+ * 内容来源路由：按账号 drivingMode + 降级策略选措辞实现
+ * （设计 bridge §6.2 切档、§6.4 实现选取；m5-content-production.md §6 消费）。
  *
- * 路由由账号的 drivingMode 直接决定（账号类型即「用不用大模型」，设计文档如此，不另设开关）：
- * - 纯大模型（pure_llm）且系统接了大模型（llm 实现存在）→ 交给 llm（CA→RP 实时生成）。
- * - 其余一律走模板池 pool。
- *
- * 没配大模型 key 时 llm 实现为空，纯大模型账号自然回落 pool；而顶层模板池不放行纯大模型账号，
- * 于是它取不到内容、跳过本次发帖（与其 degrade='silent' 一致：宁可不出现也不出戏），不花 token。
+ * - 纯 LLM（pure_llm）：恒实时生成，不碰库存也不碰模板池——资源不足没有可退的档，产不出即跳过
+ *   （与其常配 degrade='silent' 一致：宁可不出现也不出戏，不花 token）。
+ * - 半 LLM（half_llm）：走完整 CA→RP→Status 管线实时生成；产不出时按账号 degradePolicy——
+ *   silent 跳过；degrade 走降级链 库存（inventory，L5-3）→ 模板池（借 pure_sim 池门，content.ts）。
+ *   日常领库存（inventoryPolicy='daily'）的配比路由随 L5-3 库存实现接通。
+ * - 纯模拟器 / 一次性氛围：主路领 LLM 预生成库存（L5-3），无货落模板池兜底。
  */
 export interface ContentImpls {
   pool: ContentSource;
@@ -20,14 +21,30 @@ export interface ContentImpls {
 export class ContentRouter implements ContentSource {
   constructor(private impls: ContentImpls) {}
 
-  render(req: ContentRequest, ctx: EngineCtx, rng: () => number): Promise<RenderedContent | null> {
-    return this.pick(req).render(req, ctx, rng);
+  async render(req: ContentRequest, ctx: EngineCtx, rng: () => number): Promise<RenderedContent | null> {
+    const { drivingMode, degradePolicy } = req.entity.profile;
+
+    if (drivingMode === 'pure_llm') {
+      if (!this.impls.llm) return null;
+      return this.impls.llm.render(req, ctx, rng);
+    }
+
+    if (drivingMode === 'half_llm') {
+      const live = this.impls.llm ? await this.impls.llm.render(req, ctx, rng) : null;
+      if (live) return live;
+      if (degradePolicy === 'silent') return null; // 宁缺毋 OOC
+      return this.fromInventoryOrPool(req, ctx, rng);
+    }
+
+    // pure_sim / ambient：库存主路 → 模板兜底
+    return this.fromInventoryOrPool(req, ctx, rng);
   }
 
-  private pick(req: ContentRequest): ContentSource {
-    if (req.entity.profile.drivingMode === 'pure_llm' && this.impls.llm) return this.impls.llm;
-    // 半大模型（half_llm）的内容按设计本应走「批量囤好的库存」，但库存机制属后续《内容分层与发布》片、
-    // 尚未建，故现仍回落模板池——这是被后续片挡着、不是简化。
-    return this.impls.pool;
+  private async fromInventoryOrPool(req: ContentRequest, ctx: EngineCtx, rng: () => number): Promise<RenderedContent | null> {
+    if (this.impls.inventory) {
+      const stocked = await this.impls.inventory.render(req, ctx, rng);
+      if (stocked) return stocked;
+    }
+    return this.impls.pool.render(req, ctx, rng);
   }
 }

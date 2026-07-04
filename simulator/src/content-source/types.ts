@@ -29,9 +29,14 @@ export interface ContentRequest {
   /** 被回复 / 被引用帖（回复 / 引用形态）。大模型实现要读父帖；模板实现一般用 topic。 */
   parentPost?: WorldPost;
   /**
+   * 半 LLM 形态指令（context-assembly §5.3）：引擎按形态类别注册表种子化抽样产出，类别/篇幅进任务块，
+   * RP 被告知形态、只把它演丰满。纯 LLM 无此字段（形态由语境塑形、她自决）。
+   */
+  form?: { category: string; desc: string; lengthTier: string };
+  /**
    * 半 LLM 配图注入闸（设计 §6.2）：引擎定"本帖配图、找几张"，有此字段才给措辞方注入媒体工具；
    * 无此字段不注入，措辞方无从配图（能力边界=工具边界，不靠"不要配图"式叮嘱）。
-   * 纯 LLM 不看此字段（媒体工具恒注入，配不配归她）。取值由形态抽样产出（L5），当前可经剧本/控制口指定。
+   * 纯 LLM 不看此字段（媒体工具恒注入，配不配归她）。取值由形态抽样产出（sm/forms.ts），也可经剧本/控制口指定。
    */
   media?: { count: number };
 }

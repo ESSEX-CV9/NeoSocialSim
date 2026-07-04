@@ -51,6 +51,8 @@ interface InnerBlob {
   lastSeenNotificationId?: number;
   /** 作息临时覆盖（旧行缺省 null）。 */
   scheduleOverride?: ScheduleOverride | null;
+  /** 半 LLM 近期发帖形态记录（形态抽样近期降权数据源；旧行缺省 []）。 */
+  recentForms?: string[];
 }
 
 interface StateRow {
@@ -432,6 +434,7 @@ export class NpcStateStore {
         e.activity = blob.activity;
         e.recentEvents = blob.recentEvents ?? [];
         e.scheduleOverride = blob.scheduleOverride ?? null;
+        e.recentForms = blob.recentForms ?? [];
         e.flags.lastLifeRunAt = blob.lastLifeRunAt ?? 0;
         e.flags.lastSeenNotificationId = blob.lastSeenNotificationId ?? -1;
         e.flags.lastPostAt = blob.lastPostAt;
@@ -478,6 +481,7 @@ export class NpcStateStore {
       lastLifeRunAt: e.flags.lastLifeRunAt,
       lastSeenNotificationId: e.flags.lastSeenNotificationId,
       scheduleOverride: e.scheduleOverride,
+      recentForms: e.recentForms,
     };
     return {
       user_id: e.profile.userId,

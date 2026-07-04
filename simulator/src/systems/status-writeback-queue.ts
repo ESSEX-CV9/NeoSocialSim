@@ -161,7 +161,7 @@ export function relationsDesc(entity: Entity, events: StatusEvent[]): string | n
 /**
  * 记一条发生在角色身上的事，双落点：
  * ① 近身事件流水 entity.recentEvents（带原文、喂 RP 上下文，随内态持久化，环形上限 context.recentEventsCap）——所有被驱动账号都记；
- * ② pure_llm 账号的待回写列表（经 accumulateStatusEvent，供 Status agent 攒批判断）。
+ * ② LLM 档账号（pure_llm / half_llm）的待回写列表（经 accumulateStatusEvent，供 Status agent 攒批判断）。
  * forStatus=false 的事件（如点赞，量大不值得逐条让 LLM 判断）只进流水不进回写列表。
  */
 export function recordNpcEvent(
@@ -179,7 +179,8 @@ export function recordNpcEvent(
 }
 
 /**
- * 攒一条待回写事件。只对 pure_llm 且系统接了大模型（queue 非 null）的账号生效——
+ * 攒一条待回写事件。只对 LLM 档账号（pure_llm / half_llm——半 LLM 走完整 CA→RP→Status 管线，
+ * 设计 bridge §6.2）且系统接了大模型（queue 非 null）时生效——
  * 无 LLM 时不攒，避免列表无人消费越积越多。列表满（status.maxPendingEvents）丢最旧。
  */
 export function accumulateStatusEvent(
@@ -188,7 +189,8 @@ export function accumulateStatusEvent(
   queue: StatusWritebackQueue | null,
   tuning: TuningService,
 ): void {
-  if (entity.profile.drivingMode !== 'pure_llm' || !queue) return;
+  const mode = entity.profile.drivingMode;
+  if ((mode !== 'pure_llm' && mode !== 'half_llm') || !queue) return;
   const cap = req<number>(tuning, 'status.maxPendingEvents');
   const pending = entity.flags.pendingStatusEvents;
   while (pending.length >= cap) pending.shift();

@@ -114,7 +114,7 @@ async function run(): Promise<void> {
   const spyCalls: string[] = [];
   const spySource: ContentSource = { render: (req2) => { spyCalls.push(req2.entity.profile.handle); return Promise.resolve(null); } };
   const ctx: EngineCtx = {
-    api: api as unknown as ApiClient, tuning, trace, store, pools: () => ({} as LoadedPools),
+    api: api as unknown as ApiClient, tuning, dataDir: '', trace, store, pools: () => ({} as LoadedPools),
     contentSource: spySource, view, runtime, entityMap, rivals: DEFAULT_FACTION_RIVALS,
     statusQueue: null, rpRounds: rounds, simNow: NOW, tickNumber: 1, log: () => {},
   };

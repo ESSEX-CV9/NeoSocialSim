@@ -90,6 +90,10 @@
     "valenceBias": { "分享": 0.02, "吐槽": -0.02, "观点": 0.008, "求讨论": -0.006 },
     "confidenceBias": { "观点": 0.03, "测评": 0.015, "分享": 0.008, "求讨论": -0.035 }
   },
+  "forms": {
+    "recentWindow": 5,
+    "noveltyPenalty": 0.35
+  },
   "intent": {
     "hostility": {
       "base": -0.2,
