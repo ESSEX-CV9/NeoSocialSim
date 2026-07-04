@@ -1,5 +1,4 @@
 import type { PoolShape } from '@socialsim/shared';
-import type { Entity } from '../../ecs/types.js';
 import type { PostTopic, ReplyIntent, Sentiment } from '../../state/inner-state.js';
 import type { EngineCtx } from './engine-ctx.js';
 import { req } from './util.js';
@@ -31,8 +30,18 @@ export interface CommitSpec {
 /** commitPost 实际用到的上下文子集（打包发布器等无完整 EngineCtx 的调用方按此构造）。 */
 export type CommitCtx = Pick<EngineCtx, 'api' | 'tuning' | 'store' | 'trace' | 'runtime' | 'simNow' | 'log'>;
 
+/**
+ * 发布者最小接口：commitPost 只用 token / handle / userId / 活动态。
+ * 完整 Entity 天然满足；"只有皮"的纯氛围号（无情绪/关系/FSM）也可当发布者（activityState 是宽松 string）。
+ */
+export interface Poster {
+  auth?: { token: string };
+  profile: { userId: string; handle: string; displayName: string };
+  activity: { state: string };
+}
+
 export async function commitPost(
-  entity: Entity,
+  entity: Poster,
   spec: CommitSpec,
   ctx: CommitCtx,
 ): Promise<{ id: string; rootId: string; mediaAttached: boolean } | null> {

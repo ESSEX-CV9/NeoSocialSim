@@ -81,6 +81,11 @@ export class ApiClient {
     await this.patch(`/api/media/${id}/alt`, { alt }, token);
   }
 
+  /** 设头像（PATCH /api/users/me，本人 token）——氛围号建号后挂搜来的图。服务端校验 media 属本人（from-url 上传的天然满足）。 */
+  async setAvatar(token: string, avatarMediaId: number): Promise<void> {
+    await this.patch('/api/users/me', { avatarMediaId }, token);
+  }
+
   /** 相对路径 → 绝对地址（取媒体文件字节用；已是绝对地址原样返回）。 */
   absoluteUrl(path: string): string {
     return /^https?:\/\//.test(path) ? path : `${this.baseUrl}${path}`;

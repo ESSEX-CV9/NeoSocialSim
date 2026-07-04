@@ -1,0 +1,17 @@
+{
+  "handle": ["{stem}", "{stem}{num}", "{stem}_{num}", "{stem}{alpha}", "{stem}_{alpha}"],
+  "styles": {
+    "中文本名": {
+      "weight": 0.4,
+      "displayName": ["{姓}{名}", "{姓}{名}"]
+    },
+    "二次元": {
+      "weight": 0.4,
+      "displayName": ["{角色}", "{作品}{角色}", "{角色}厨", "{语气}{角色}", "{角色}的狗"]
+    },
+    "中英混": {
+      "weight": 0.2,
+      "displayName": ["{名}{英}", "{英}酱", "{英}{num}", "{英}_{名}"]
+    }
+  }
+}

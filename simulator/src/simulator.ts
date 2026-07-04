@@ -23,6 +23,7 @@ import { StatusWritebackQueue } from './systems/status-writeback-queue.js';
 import { InventoryRefill } from './systems/inventory-refill.js';
 import { PackagePublisher } from './systems/package-publisher.js';
 import { TopicRegistry } from './systems/sm/topic-registry.js';
+import { AmbientRoster } from './ambient/ambient-roster.js';
 import { LifeRunner } from './systems/life-runner.js';
 import { RpRoundRunner } from './systems/rp-round.js';
 import { buildPersonaPrompt, describePersonaDims, readCharacterProfile } from './prompt/persona-prompt.js';
@@ -340,6 +341,10 @@ export class Simulator {
     // 话题注册表（L5-3 词汇桥：话题名→受众词，长青文件+活跃话题两源）。首建即刷一次快照。
     const topicRegistry = new TopicRegistry(this.config.dataDir, this.api, this.config.adminToken, this.tuning);
     await topicRegistry.refresh();
+    // 纯氛围号名册（L5-3b）：管一池"只有皮"的工具账号，供打包发布器在状态机号不够时补位。切世界时重登拿 token。
+    const ambientRoster = new AmbientRoster(this.config.dataDir, worldId, this.api, this.config.adminToken, this.tuning, rivals);
+    const ambientCount = await ambientRoster.loadAndLogin();
+    if (ambientCount) logger.info(`氛围人口：${ambientCount} 号已登录`);
     // 内容来源：措辞实现按驱动模式路由。模板实现常驻；库存实现常驻（消费不依赖 LLM——货是先前补进去的）；
     // 大模型实现（CA→RP）在 provider 就绪时挂上，纯大模型账号即经路由走大模型实时生成。
     const pool = new PoolContentSource();
@@ -373,7 +378,8 @@ export class Simulator {
       // 传内容池提供者（取最新）而非固定快照，支持热重载后立即生效。
       new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue, lifeRunner, rpRounds, this.config.dataDir, topicRegistry),
       // 打包发布器（L5-3）：库存里的"热帖+配套回复树"按楼层错峰发布（消费不依赖 LLM）。
-      new PackagePublisher(this.api, this.tuning, this.npcState, this.traceSink, runtime, entityMap, rivals, topicRegistry),
+      // 挑人先状态机号、不够用氛围号补位（L5-3b）。
+      new PackagePublisher(this.api, this.tuning, this.npcState, this.traceSink, runtime, entityMap, rivals, topicRegistry, ambientRoster),
     ];
     // 库存水位补水（L5-2）：有 LLM 才补（batch 环节内部再判可用）；无则库存空着、消费端自然落模板。
     if (this.llm) {

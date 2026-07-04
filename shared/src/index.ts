@@ -16,3 +16,4 @@ export * from './types/llm-config.js';
 export * from './types/param-refs.js';
 export * from './types/lifeline.js';
 export * from './types/inventory.js';
+export * from './handle-guard.js';

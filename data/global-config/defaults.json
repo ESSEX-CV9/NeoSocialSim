@@ -107,6 +107,10 @@
     "packageFloorGapSimMin": { "min": 3, "max": 25 },
     "packageMaxConcurrent": 1
   },
+  "ambient": {
+    "reuseIntervalSimMin": 180,
+    "topLevelPostsPerTickPerAccount": 0
+  },
   "scheduler": {
     "softExpireMs": { "normal": 300000, "low": 900000 }
   },

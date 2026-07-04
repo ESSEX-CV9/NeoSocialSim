@@ -22,6 +22,7 @@
     "smoke:halfllm": "tsx src/systems/half-llm.smoke.ts",
     "smoke:inventory": "tsx src/systems/inventory.smoke.ts",
     "smoke:consume": "tsx src/systems/inventory-consume.smoke.ts",
+    "smoke:identity": "tsx src/ambient/identity/identity.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

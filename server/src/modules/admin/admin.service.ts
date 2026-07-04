@@ -8,22 +8,7 @@ import { config } from '../../config.js';
 import { hashPassword } from '../auth/password.js';
 import { postsRepo } from '../posts/posts.repo.js';
 import { followsRepo } from '../follows/follows.repo.js';
-import { normalizeLlmConfig, type SimulatorHeartbeat, type SimulatorStatus, type LlmConfigFile, type LlmProviderEntry } from '@socialsim/shared';
-
-/** 暴露虚拟身份的命名约定——代理建号一律拒绝（见 docs/m5-real-usage-contract.md 账号模型）。
- *  取高精度模式，避免误杀 blink182 / john_k 这类拟真名；模式可在此增删。
- *  系统化的"通用 stem + 序号/字母枚举"无法从单个 handle 可靠区分于真实名，建号方须自负其责。 */
-const BOT_HANDLE_PATTERNS: RegExp[] = [
-  /sim[_-]/i,                                                     // sim_xxx
-  /[_-]amb([_-]|$)/i,                                             // xxx_amb / xxx_amb_1
-  /bot/i,                                                         // 任意位置含 bot
-  /npc/i,                                                         // 任意位置含 npc
-  /^(user|users|acct|account|test|temp|guest|npc|amb|sim)\d+$/i,  // 通用 stem + 序号枚举
-];
-
-function looksLikeBotHandle(handle: string): boolean {
-  return BOT_HANDLE_PATTERNS.some((re) => re.test(handle));
-}
+import { normalizeLlmConfig, looksLikeBotHandle, type SimulatorHeartbeat, type SimulatorStatus, type LlmConfigFile, type LlmProviderEntry } from '@socialsim/shared';
 
 // --- Topic types & repo ---
 

@@ -7,9 +7,10 @@ import type { NpcStateStore, PublishPlan, PublishPlanNode, PublishProgressEntry 
 import type { WorldRuntime } from './sm/world-runtime.js';
 import type { FactionRivals } from './sm/faction-rivals.js';
 import { TopicRegistry, allowedStancesFor, topicRelationOf } from './sm/topic-registry.js';
-import { commitPost, type CommitCtx, type CommitSpec } from './sm/commit.js';
+import { commitPost, type CommitCtx, type CommitSpec, type Poster } from './sm/commit.js';
 import { modeForIntent } from './sm/content.js';
 import { req } from './sm/util.js';
+import type { AmbientRoster } from '../ambient/ambient-roster.js';
 import { logger } from '../logger.js';
 
 /**
@@ -18,8 +19,9 @@ import { logger } from '../logger.js';
  *
  * - 整体按楼层关系发布，不拆散：树拍平成楼层序列（父楼永远先于子楼），每楼挂 replyToId。
  * - 错峰：楼与楼之间隔随机模拟时间（tuning inventory.packageFloorGapSimMin），不一秒冒一整串。
- * - 账号分派：每楼发布时现挑（晚绑定）——立场与人设相容（自家不骂/对家只踩/路人随意，
- *   同话题注册表的立场门）、相邻楼尽量不同号；某楼无相容账号则连同子树跳过，不强行插戏。
+ * - 账号分派（L5-3b 重做，见 devlog）：**先用够条件的状态机号**（立场门 + 本串没出现过），
+ *   **不够才用纯氛围号补位**（冷却/防翻脸/现造，见 AmbientRoster），氛围号也凑不出才跳过该楼连带子树。
+ *   本串同号至多出现一次（threadUsed 硬排除）——自言自语与一人刷屏由此结构性消失。
  * - 进度持久化（npc-state.db inventory_publish 表）：发一半重启接着发，不重发不跳楼。
  * - 打包条目建计划即记取用退役（一套只发一次），天然防重复建计划。
  */
@@ -35,6 +37,7 @@ export class PackagePublisher implements System {
     private entityMap: Map<string, Entity>,
     private rivals: FactionRivals,
     private topics: TopicRegistry,
+    private ambient: AmbientRoster,
   ) {}
 
   async update(_entities: Entity[], tick: TickContext): Promise<void> {
@@ -46,16 +49,21 @@ export class PackagePublisher implements System {
     }
     const maxConcurrent = req<number>(this.tuning, 'inventory.packageMaxConcurrent');
     if (plans.length < maxConcurrent) this.maybeStartPlan(simNow);
+    this.ambient.persist(); // 名册若有现造/记账变动即落盘
   }
 
-  /** 有未发布的打包且并发有余量 → 建发布计划（根楼立即到期）。 */
+  /** 有未发布的打包且并发有余量 → 建发布计划（各楼发布时晚绑定挑人，含氛围号补位，故不预检发布者）。 */
   private maybeStartPlan(simNow: number): void {
     const item = this.store.pickUnpublishedPackage();
     if (!item?.pkg) return;
     const topic = this.topics.get(item.topic);
-    if (!topic) return; // 话题已不在注册表（退潮/文件删除）——条目留着，等 retireInventoryByTopicId 收走
-    // 根楼都没人能发（受众没写/没相容账号）就先不动它，下轮再看——账号或受众词补上即自然开工。
-    if (!this.pickPublisher(item.topic, item.pkg.stance, [], () => 0.5)) return;
+    if (!topic) {
+      // 话题已退潮/消失——该打包内容已死。退役它免得堵住队列（pickUnpublishedPackage 取最老的一条，
+      // 僵尸打包不退役会让所有更新的打包永远排在后面取不到）。
+      this.store.markInventoryUse(item.id, simNow, 1);
+      logger.info(`打包「${item.topic}」话题已不在注册表，退役该僵尸打包（清理队列）`);
+      return;
+    }
     const nodes = flattenPackage(item.pkg);
     this.store.markInventoryUse(item.id, simNow, 1); // 打包一套只发一次，建计划即退役
     const planId = this.store.createPublishPlan(item.id, item.topic, nodes, simNow, simNow);
@@ -89,11 +97,12 @@ export class PackagePublisher implements System {
       return;
     }
 
-    const lastAuthor = [...plan.progress].reverse().find((p) => p !== null)?.userId;
-    const publisher = this.pickPublisher(plan.topic, node.stance, [parent?.userId, lastAuthor], rng);
+    // 本串已用账号（含根帖/父楼作者）——同号一串至多一次，硬排除。
+    const threadUsed = new Set(plan.progress.filter((p): p is NonNullable<PublishProgressEntry> => p !== null).map((p) => p.userId));
+    const publisher = await this.pickPublisher(plan.topic, node.stance, threadUsed, simNow, rng);
     if (!publisher) {
       progress.push(null);
-      logger.info(`打包发布「${plan.topic}」第 ${idx + 1} 楼无立场相容账号（stance=${node.stance}），跳过`);
+      logger.info(`打包发布「${plan.topic}」第 ${idx + 1} 楼凑不出发布者（stance=${node.stance}），跳过`);
       this.finishStep(plan, progress, simNow, rng);
       return;
     }
@@ -146,23 +155,21 @@ export class PackagePublisher implements System {
   }
 
   /**
-   * 晚绑定挑发布账号：pure_sim + 已登录 + 立场门放行；软排除（相邻楼/父楼作者尽量不同号）——
-   * 先排掉全部 avoid，排空则只排父楼作者（avoid[0]），再排空放宽到全体（候选太少时不硬卡）。
+   * 晚绑定挑发布者（L5-3b）：先够条件的状态机号（pure_sim + 已登录 + 立场门放行 + 本串没用过），
+   * 有就用（世界里"真正的人"优先）；一个都没有才让氛围号名册补位（含冷却/防翻脸/现造）。
+   * 都凑不出返回 null（调用方跳过该楼连带子树）。
    */
-  private pickPublisher(topicName: string, stance: PublishPlanNode['stance'], avoid: Array<string | undefined>, rng: () => number): Entity | null {
+  private async pickPublisher(topicName: string, stance: PublishPlanNode['stance'], threadUsed: Set<string>, simNow: number, rng: () => number): Promise<Poster | null> {
     const topic = this.topics.get(topicName);
     if (!topic) return null;
-    const all = [...this.entityMap.values()].filter((e) => {
+    const sm = [...this.entityMap.values()].filter((e) => {
       if (e.profile.drivingMode !== 'pure_sim' || !e.auth?.token) return false;
+      if (threadUsed.has(e.profile.userId)) return false;
       const rel = topicRelationOf(topic, e.profile.factions, e.profile.interests, this.rivals);
       return allowedStancesFor(rel).includes(stance);
     });
-    if (!all.length) return null;
-    const avoidSet = new Set(avoid.filter((x): x is string => x !== undefined));
-    const strict = all.filter((e) => !avoidSet.has(e.profile.userId));
-    const parentOnly = avoid[0] !== undefined ? all.filter((e) => e.profile.userId !== avoid[0]) : all;
-    const pool = strict.length ? strict : parentOnly.length ? parentOnly : all;
-    return pool[Math.floor(rng() * pool.length)] ?? null;
+    if (sm.length) return sm[Math.floor(rng() * sm.length)] ?? null;
+    return this.ambient.lease(topic, stance, threadUsed, simNow, rng);
   }
 }
 

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
-import type { NpcProfile } from '@socialsim/shared';
+import type { InventoryPackageNode, NpcProfile } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
 import { EntityRegistry } from '../ecs/entity-registry.js';
@@ -18,6 +18,8 @@ import type { ContentRequest, ContentSource, RenderedContent } from '../content-
 import { ContentRouter } from '../content-source/router.js';
 import { InventoryContentSource } from '../content-source/inventory-content-source.js';
 import { PackagePublisher, flattenPackage } from './package-publisher.js';
+import { AmbientRoster } from '../ambient/ambient-roster.js';
+import fs from 'node:fs';
 
 /**
  * L5-3 库存消费与发布冒烟（纯本地，自带 fixture 现写现清）：
@@ -50,12 +52,26 @@ function mulberry32(seed: number): () => number {
 
 class FakeApi {
   posts: Array<{ token: string; text: string; replyToId?: string }> = [];
+  minted: Array<{ id: number; handle: string }> = [];
+  private nextId = 900;
   createPost(token: string, text: string, replyToId?: string): Promise<{ id: string }> {
     this.posts.push({ token, text, ...(replyToId !== undefined ? { replyToId } : {}) });
     return Promise.resolve({ id: `p${this.posts.length}` });
   }
   getActiveTopics(): Promise<{ topics: unknown[] }> {
     return Promise.resolve({ topics: [{ id: 7, title: '新展宣布', description: '官宣阵容', tags: ['漫展'] }] });
+  }
+  // —— 氛围号名册用（建号 / 登录 / 搜图）——
+  adminCreateUser(_ak: string, body: { handle: string; displayName: string }): Promise<{ id: number; handle: string; displayName: string; password: string }> {
+    const id = this.nextId++;
+    this.minted.push({ id, handle: body.handle });
+    return Promise.resolve({ id, handle: body.handle, displayName: body.displayName, password: 'x' });
+  }
+  adminLoginAs(_ak: string, userId: number): Promise<{ token: string; userId: number; handle: string; displayName: string }> {
+    return Promise.resolve({ token: `amb:${userId}`, userId, handle: `h${userId}`, displayName: `d${userId}` });
+  }
+  searchMedia(): Promise<{ results: unknown[] }> {
+    return Promise.resolve({ results: [] }); // 无图 → 头像回落默认（不阻塞）
   }
 }
 
@@ -206,7 +222,12 @@ async function run(): Promise<void> {
   const d6 = await new ContentRouter({ pool: poolHit, llm: llmNull, inventory: invHit }).render({ entity: halfOff, shape: 'standalone' }, dctx, lowRng);
   ok(d6?.source === 'pool' && !calls.includes('inv'), 'D6 off：降级也绝不碰库存（实时→模板）');
 
-  console.log('E. 打包发布器');
+  console.log('E. 打包发布器（挑人：状态机号优先 + 氛围号补位）');
+  const runtime = new WorldRuntime();
+  const tickAt = (t: number, n: number): TickContext => ({ simTime: t, tickNumber: n, deltaMs: 1000 });
+  const rosterFile = path.join(worldDir, 'ambient-roster.json');
+  fs.rmSync(rosterFile, { force: true });
+
   const pkg = {
     text: '爆料：本地展定了', stance: 'earnest' as const,
     replies: [
@@ -217,54 +238,68 @@ async function run(): Promise<void> {
   const flat = flattenPackage(pkg);
   ok(flat.length === 4 && flat[0]!.parentIdx === -1 && flat[1]!.parentIdx === 0 && flat[2]!.parentIdx === 1 && flat[3]!.parentIdx === 0,
     'E1 打包树拍平：父楼索引恒小于子楼');
-  store.insertInventoryItems([{ kind: 'package', lifespan: 'evergreen', topic: '出cos日常', shape: 'standalone', stance: pkg.stance, text: pkg.text, pkg }], NOW);
-  const api = new FakeApi();
-  const runtime = new WorldRuntime();
-  const emap = new Map<string, Entity>([[fan.id, fan], [passerby.id, passerby]]);
-  let pub = new PackagePublisher(api as unknown as ApiClient, tuning, store, trace, runtime, emap, rivals, topics);
-  let sim = NOW + 60 * MIN;
-  const tickAt = (t: number, n: number): TickContext => ({ simTime: t, tickNumber: n, deltaMs: 1000 });
-  await pub.update([], tickAt(sim, 1)); // 建计划 + 到期即发根楼？建计划 next=simNow，同 tick 下一轮才发
-  ok(store.pickUnpublishedPackage() === null, 'E2 建计划即退役（不再重复建）');
-  const planAfterCreate = store.listActivePublishPlans()[0];
-  ok(!!planAfterCreate && planAfterCreate.nodes.length === 4, 'E3 计划落库（4 楼）');
-  // 逐 tick 推进（每步跨过最大楼间隔 2 分钟）
-  for (let i = 2; i <= 4 && store.listActivePublishPlans().length; i++) {
-    await pub.update([], tickAt(sim, i));
-    sim += 3 * MIN;
-  }
-  // 模拟重启：关库重开、新发布器实例，接着发完
-  store.close();
-  store = new NpcStateStore(dataDir, tuning);
-  store.setWorld(WORLD);
-  const resumed = store.listActivePublishPlans()[0];
-  ok(!!resumed && resumed.progress.length > 0 && resumed.progress.length < 4, `E4 进度持久化（重启时已发 ${resumed?.progress.length ?? 0}/4 楼）`);
-  pub = new PackagePublisher(api as unknown as ApiClient, tuning, store, trace, runtime, emap, rivals, topics);
-  for (let i = 5; i <= 12 && store.listActivePublishPlans().length; i++) {
-    await pub.update([], tickAt(sim, i));
-    sim += 3 * MIN;
-  }
-  ok(store.listActivePublishPlans().length === 0 && api.posts.length === 4, `E5 重启后续发完整串（共发出 ${api.posts.length}/4 楼，不重发不跳楼）`);
-  ok(api.posts[0]!.replyToId === undefined && api.posts[1]!.replyToId === 'p1' && api.posts[2]!.replyToId === 'p2' && api.posts[3]!.replyToId === 'p1',
-    'E6 楼层挂接正确（根帖顶层、各楼挂对父楼）');
-  const authors = api.posts.map((p) => p.token);
-  ok(authors[1] !== authors[0] && authors[2] !== authors[1] && authors[3] !== authors[0], 'E7 相邻楼不同号');
 
-  // 无相容账号的楼跳过 + 子树连带：只留 fan（不能发 attack），attack 楼及其子楼跳过
-  const pkg2 = {
-    text: '展子开幕了', stance: 'neutral' as const,
-    replies: [{ text: '主办方就是圈钱的', stance: 'attack' as const, replies: [{ text: '楼上说得对', stance: 'support' as const }] }, { text: '现场人好多', stance: 'earnest' as const }],
-  };
-  store.insertInventoryItems([{ kind: 'package', lifespan: 'evergreen', topic: '出cos日常', shape: 'standalone', stance: pkg2.stance, text: pkg2.text, pkg: pkg2 }], sim);
-  const api2 = new FakeApi();
-  const fanOnly = new Map<string, Entity>([[fan.id, fan]]);
-  const pub2 = new PackagePublisher(api2 as unknown as ApiClient, tuning, store, trace, runtime, fanOnly, rivals, topics);
-  for (let i = 20; i <= 30 && (store.pickUnpublishedPackage() || store.listActivePublishPlans().length); i++) {
-    await pub2.update([], tickAt(sim, i));
-    sim += 3 * MIN;
+  // 跑一个打包到完成：新建名册（读 roster 文件 + 重登）+ 发布器，逐 tick 推进跨过楼间隔。返回落点。
+  async function runPackage(pk: InventoryPackageNode, topicName: string, emap: Map<string, Entity>, startSim: number): Promise<{ api: FakeApi; endSim: number }> {
+    const api = new FakeApi();
+    const roster = new AmbientRoster(dataDir, WORLD, api as unknown as ApiClient, 'ak', tuning, rivals);
+    await roster.loadAndLogin();
+    const pub = new PackagePublisher(api as unknown as ApiClient, tuning, store, trace, runtime, emap, rivals, topics, roster);
+    store.insertInventoryItems([{ kind: 'package', lifespan: 'evergreen', topic: topicName, shape: 'standalone', stance: pk.stance, text: pk.text, pkg: pk }], startSim);
+    let sim = startSim;
+    for (let i = 0; i < 40 && (store.pickUnpublishedPackage() || store.listActivePublishPlans().length); i++) {
+      await pub.update([], tickAt(sim, i));
+      sim += 30 * MIN; // 跨过最大楼间隔，一 tick 推一楼
+    }
+    return { api, endSim: sim };
   }
-  ok(api2.posts.length === 2 && api2.posts.map((p) => p.text).join('|') === '展子开幕了|现场人好多',
-    'E8 无相容账号的楼跳过、子树连带跳过（attack 楼与其 support 子楼都没发）');
+
+  // E2–E6：无状态机号 → 全部氛围号补位（现造），整串发满、各楼不同号、挂接正确。
+  let sim = NOW + 60 * MIN;
+  const r1 = await runPackage(pkg, '出cos日常', new Map(), sim);
+  const a1 = r1.api;
+  ok(a1.posts.length === 4, `E2 无状态机号时氛围号补满整串（${a1.posts.length}/4 楼，不再跳过）`);
+  ok(new Set(a1.posts.map((p) => p.token)).size === 4, 'E3 四楼四个不同发布者（无自言自语、无一人多楼）');
+  ok(a1.posts.every((p) => p.token.startsWith('amb:')), 'E4 全由氛围号发（无状态机号可用）');
+  ok(a1.posts[0]!.replyToId === undefined && a1.posts[1]!.replyToId === 'p1' && a1.posts[2]!.replyToId === 'p2' && a1.posts[3]!.replyToId === 'p1',
+    'E5 楼层挂接正确（根帖顶层、各楼挂对父楼）');
+  ok(a1.minted.length === 4 && fs.existsSync(rosterFile), 'E6 现造 4 个氛围号并落名册');
+
+  // E7：有够条件的状态机号 → 优先用它（fan 是 coser 圈，可发根帖 earnest），其余楼氛围号补位。
+  sim = r1.endSim + 10 * MIN;
+  const r2 = await runPackage(pkg, '出cos日常', new Map([[fan.id, fan]]), sim);
+  const fanPosts = r2.api.posts.filter((p) => p.token === `tok:${fan.profile.userId}`);
+  ok(fanPosts.length === 1, `E7 状态机号优先、且本串至多一次（fan 出现 ${fanPosts.length} 次）`);
+  ok(r2.api.posts.filter((p) => p.token.startsWith('amb:')).length === 3, 'E7b 其余三楼氛围号补位');
+
+  // E8：冷却——预置 4 个"刚发过"的号（lastUsedAtSim=T0），冷却内另起串不复用、现造新号。
+  const T0 = NOW + 10_000 * MIN;
+  fs.writeFileSync(rosterFile, JSON.stringify({ entries: [0, 1, 2, 3].map((i) => (
+    { userId: String(700 + i), handle: `seed${i}`, displayName: `种子${i}`, style: '中文本名', usedCount: 1, lastUsedAtSim: T0, pro: [], anti: [] }
+  )) }), 'utf-8');
+  const r3 = await runPackage(pkg, '出cos日常', new Map(), T0 + 10 * MIN); // 距 T0 仅 10min < 冷却(180) → 种子都在冷却
+  ok(r3.api.minted.length === 4, `E8 冷却内老号不复用、现造 4 个新号（minted=${r3.api.minted.length}）`);
+  ok((JSON.parse(fs.readFileSync(rosterFile, 'utf-8')).entries.length as number) === 8, 'E8b 名册累积到 8（4 种子 + 4 新造）');
+
+  // E9：冷却过后老号复用（不再现造）。
+  const r4 = await runPackage(pkg, '出cos日常', new Map(), T0 + 100000 * MIN); // 远超冷却 → 8 个老号全可用
+  ok(r4.api.minted.length === 0 && r4.api.posts.length === 4, `E9 冷却过后复用老号、不再现造（minted=${r4.api.minted.length}）`);
+
+  // E10：防翻脸——预置一个"挺过原神"的号，遇到"挺鸣潮"（原神对家）的楼被记账挡掉、改现造。
+  fs.writeFileSync(rosterFile, JSON.stringify({ entries: [
+    { userId: '800', handle: 'oldfan', displayName: '老原批', style: '中文本名', usedCount: 1, lastUsedAtSim: 0, pro: ['原神'], anti: [] },
+  ] }), 'utf-8');
+  const proMc = { text: '鸣潮这波真的强', stance: 'support' as const, replies: [{ text: '确实', stance: 'support' as const }] };
+  sim = r4.endSim + 100000 * MIN;
+  const r5 = await runPackage(proMc, '产品对线', new Map(), sim); // 产品对线 受众=鸣潮
+  ok(!r5.api.posts.some((p) => p.token === 'amb:800'), 'E10 挺过原神的号不被派去挺鸣潮（记账防翻脸）');
+  ok(r5.api.minted.length >= 1, 'E10b 无相容老号 → 现造新号补位');
+
+  // E11：僵尸打包（话题已退潮/不在注册表）不堵队列——退役清理，后续有效打包照发。
+  store.insertInventoryItems([{ kind: 'package', lifespan: 'topical', topic: '已删话题', shape: 'standalone', stance: 'earnest', text: '没人认得的话题', pkg: { text: 'x', stance: 'earnest', replies: [{ text: 'y', stance: 'support' }] }, sourceTopicId: 555 }], NOW);
+  const rOrphan = await runPackage(pkg, '出cos日常', new Map(), r5.endSim + 100000 * MIN);
+  ok(store.listInventory({ topic: '已删话题', kind: 'package' }).items.length === 0, 'E11 僵尸打包（话题不在注册表）被退役、不堵队列');
+  ok(rOrphan.api.posts.length === 4, 'E11b 僵尸清理后有效打包照常发满');
 
   console.log(`\n${passed} passed, ${failed} failed`);
   store.close();
