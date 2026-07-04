@@ -8,6 +8,7 @@ import type { ContentRequest, ContentSource, RenderedContent } from './types.js'
 import { runContextAssembly } from '../agents/ca.js';
 import { runRpGeneration, type RpMediaTools } from '../agents/rp.js';
 import { MediaSession, createMediaToolExecutor } from '../llm/media-tools.js';
+import { MediaVision } from '../llm/vision.js';
 import { buildPersonaPrompt, readCharacterProfile, type PromptTarget } from '../prompt/persona-prompt.js';
 import { assembleLiveContext } from '../prompt/live-context.js';
 import { req } from '../systems/sm/util.js';
@@ -17,7 +18,7 @@ import { req } from '../systems/sm/util.js';
  * 上下文按 docs/llm-layer/m5-context-assembly.md §3.1 组装：必给块（自我时间线/近身事件/串上文/当下语境）
  * 由确定性代码厚给；CA 只找近期窗口之外的增量。回写 Status 在互动时机单独走。
  * CA / RP 各按自己的调用环节配置解析模型（作者可给备料配便宜档、给内容生成配最强模型）。
- * 仅纯文本（配图属 L4）。无 worldId / token / rp 环节无可用模型时安全返回 null（调用方按 degradePolicy 降级）。
+ * 无 worldId / token / rp 环节无可用模型时安全返回 null（调用方按 degradePolicy 降级）。
  */
 
 const INTENT_ZH: Record<ReplyIntent, string> = {
@@ -130,7 +131,13 @@ export class LlmContentSource implements ContentSource {
       if (entity.profile.drivingMode === 'pure_llm' || request.media) {
         const session = new MediaSession();
         media = {
-          executor: createMediaToolExecutor(this.api, ctx.tuning, session, { store: ctx.store, uid: entity.profile.userId }),
+          executor: createMediaToolExecutor(this.api, ctx.tuning, session, {
+            store: ctx.store,
+            uid: entity.profile.userId,
+            vision: new MediaVision(this.llm, this.api, ctx.tuning),
+            // 直接看图（§6.4 第 4 层）：作者开关 + 本次写手模型带能看图标记
+            directVision: this.llm.media().directVision && rp.vision === true,
+          }),
           session,
           toolContext: { token: entity.auth.token, adminToken: this.adminToken, userId: entity.profile.userId, handle: entity.profile.handle },
           maxSteps: req<number>(ctx.tuning, 'context.rp.maxSteps'),

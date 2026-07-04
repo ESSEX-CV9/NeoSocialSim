@@ -9,6 +9,9 @@ interface DanbooruPost {
   large_file_url?: string;
   preview_file_url?: string;
   tag_string_general?: string;
+  tag_string_character?: string;
+  tag_string_copyright?: string;
+  tag_string_artist?: string;
   fav_count?: number;
   score?: number;
   image_width?: number;
@@ -59,6 +62,17 @@ export class DanbooruAdapter implements SearchAdapter {
         score: p.fav_count ?? p.score ?? 0,
         width: p.image_width ?? 0,
         height: p.image_height ?? 0,
+        // 角色/作品/画师 tag 在前（指认性最强），策展 general tag 随后，全量透传
+        tags: [
+          p.tag_string_character,
+          p.tag_string_copyright,
+          p.tag_string_artist,
+          p.tag_string_general,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .split(' ')
+          .filter(Boolean),
       }));
   }
 }

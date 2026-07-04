@@ -270,7 +270,7 @@ export function MediaLightbox({
           ) : (
             <img
               src={current.url}
-              alt=""
+              alt={current.alt ?? ''}
               onClick={stop}
               className="max-h-full max-w-full object-contain"
               draggable={false}

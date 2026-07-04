@@ -92,7 +92,7 @@ async function run(): Promise<void> {
   const scheduler = new LLMScheduler();
   const provider = new ScriptedProvider();
   // ca 环节给 null（回合无料跑，脚本更可控）；rp/life 用脚本 provider。
-  const resolver: LlmResolver = { resolve: (role) => (role === 'ca' ? null : { provider, model: 'fake' }) };
+  const resolver: LlmResolver = { resolve: (role) => (role === 'ca' ? null : { provider, model: 'fake' }), media: () => ({ captionEnabled: false, directVision: false }) };
 
   const profile: NpcProfile = {
     userId: 9301, handle: HANDLE, drivingMode: 'pure_llm', degradePolicy: 'silent',

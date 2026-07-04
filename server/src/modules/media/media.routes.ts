@@ -1,5 +1,5 @@
 import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
-import { REQUIRE_JWT, ref } from '../../core/openapi/swagger.js';
+import { REQUIRE_JWT, envelope, ref } from '../../core/openapi/swagger.js';
 import { MediaController } from './media.controller.js';
 import type { MediaService } from './media.service.js';
 
@@ -85,6 +85,44 @@ export function registerMediaRoutes(app: FastifyInstance, deps: MediaRoutesDeps)
       },
     },
     controller.library,
+  );
+  // 单条媒体视图（元数据含 alt；文件本体走 /file）
+  app.get<{ Params: { id: number } }>(
+    '/api/media/:id',
+    {
+      preHandler: deps.requireAuth,
+      schema: {
+        tags: ['media'],
+        summary: '单条媒体视图',
+        operationId: 'getMedia',
+        security: REQUIRE_JWT,
+        params: fileParamsSchema,
+        response: { 200: envelope('media', 'MediaView') },
+      },
+    },
+    controller.getOne,
+  );
+  // 替代文字（真实平台的图片 alt；视觉描述沉淀位，仅本人可写，空串清除）
+  app.patch<{ Params: { id: number }; Body: { alt: string } }>(
+    '/api/media/:id/alt',
+    {
+      preHandler: deps.requireAuth,
+      schema: {
+        tags: ['media'],
+        summary: '写替代文字',
+        operationId: 'updateMediaAlt',
+        security: REQUIRE_JWT,
+        params: fileParamsSchema,
+        body: {
+          type: 'object',
+          required: ['alt'],
+          additionalProperties: false,
+          properties: { alt: { type: 'string', maxLength: 1000 } },
+        },
+        response: { 200: envelope('media', 'MediaView') },
+      },
+    },
+    controller.updateAlt,
   );
   // 公开：<img>/<video> 标签无法携带 Authorization 头
   app.get<{ Params: { id: number }; Querystring: { w: string } }>(

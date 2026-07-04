@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import type { MediaView } from '@socialsim/shared';
 import { api, type MediaSearchResult, type VideoSearchResult } from '../api/endpoints';
 import { useI18n } from '../i18n/I18nContext';
 import { useWorld } from '../world/WorldContext';
@@ -50,7 +51,7 @@ export function MediaSearchPanel({
   disabled,
 }: {
   /** 选图入库成功后回调（计入挂帖名额由 Composer 把关） */
-  onPicked: (mediaId: { id: number; type: 'image' | 'video'; url: string; width: number | null; height: number | null }) => void;
+  onPicked: (media: MediaView) => void;
   /** 选视频候选后创建了引入任务（task）或命中嵌入卡（embed），由 Composer 接管 */
   onVideoTask: (result: { taskId?: string; embedUrl?: string }) => void;
   disabled: boolean;

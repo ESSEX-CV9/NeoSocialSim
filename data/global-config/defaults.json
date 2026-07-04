@@ -220,10 +220,12 @@
     }
   },
   "media": {
-    "_note": "RP 媒体工具（docs/llm-layer/m5-context-assembly.md §6）。searchLimit=搜媒体整形后返回给 LLM 的候选条数上限；maxAttachments=一帖附件张数安全阀（记账员闸，内容盲，站方上限 20 之内）；searchRating=搜图分级参数默认值（作者的设置而非审查闸：safe|all|r18）。",
+    "_note": "RP 媒体工具（docs/llm-layer/m5-context-assembly.md §6）。searchLimit=搜媒体整形后返回给 LLM 的候选条数上限；maxAttachments=一帖附件张数安全阀（记账员闸，内容盲，站方上限 20 之内）；searchRating=搜图分级参数默认值（作者的设置而非审查闸：safe|all|r18）；tagsPerCandidate=每条候选透传的源侧标签条数上限（§6.4 第 1 层）；captionMaxTokens=一次批量图片描述的产出上限（§6.4 第 2 层，从宽）。",
     "searchLimit": 12,
     "maxAttachments": 9,
-    "searchRating": "all"
+    "searchRating": "all",
+    "tagsPerCandidate": 12,
+    "captionMaxTokens": 2000
   },
   "signals": {
     "_note": "计数信号（作者公式可引用的世界读数，见 shared SIGNAL_NAMES）。minsSinceLastPostCap=距上帖分钟的封顶（从未发帖/太久没发按此值，防天文数字炸公式）。",

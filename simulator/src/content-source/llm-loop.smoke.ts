@@ -87,7 +87,7 @@ async function run(): Promise<void> {
   const scheduler = new LLMScheduler();
   const provider = new FakeProvider();
   // 环节解析 stub：所有环节都用同一个假 provider（按环节分模型的解析逻辑由下方 LlmRegistry 断言覆盖）。
-  const resolver: LlmResolver = { resolve: () => ({ provider, model: 'fake-model' }) };
+  const resolver: LlmResolver = { resolve: () => ({ provider, model: 'fake-model' }), media: () => ({ captionEnabled: false, directVision: false }) };
 
   const profile: NpcProfile = {
     userId: 6001, handle: HANDLE, drivingMode: 'pure_llm', degradePolicy: 'silent',

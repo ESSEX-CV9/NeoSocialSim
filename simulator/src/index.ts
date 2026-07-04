@@ -1,9 +1,11 @@
 import { Simulator } from './simulator.js';
 import { loadConfig } from './config.js';
+import { applyInstanceProxy } from './net-proxy.js';
 import { logger } from './logger.js';
 
 async function main() {
   const config = loadConfig(process.argv[2]);
+  applyInstanceProxy(config.dataDir);
   const sim = new Simulator(config);
   sim.start();
 

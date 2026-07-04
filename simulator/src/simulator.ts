@@ -74,7 +74,10 @@ export class Simulator {
    * 稳定解析门面：各系统持有它而非注册表本身——配置热重载重建注册表时，系统手里的引用不变
    * （设计 m5-llm-provider-config.md §4）。
    */
-  private readonly llmFacade: LlmResolver = { resolve: (role) => this.llm?.resolve(role) ?? null };
+  private readonly llmFacade: LlmResolver = {
+    resolve: (role) => this.llm?.resolve(role) ?? null,
+    media: () => this.llm?.media() ?? { captionEnabled: false, directVision: false },
+  };
   private llmWatcher: FSWatcher | null = null;
   private llmReloadTimer: ReturnType<typeof setTimeout> | null = null;
   /** 热重载后 LLM 可用性翻转（无→有或有→无）时置位，下个 tick 重建世界会话（子系统的有无随之切换）。 */

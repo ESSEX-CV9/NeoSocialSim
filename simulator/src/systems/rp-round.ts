@@ -10,6 +10,7 @@ import type { ToolDefinition } from '../llm/types.js';
 import type { ToolExecutor } from '../llm/tools.js';
 import { AgentRuntime } from '../llm/agent-runtime.js';
 import { MediaSession, createMediaToolExecutor, mediaToolDefs } from '../llm/media-tools.js';
+import { MediaVision } from '../llm/vision.js';
 import { assembleLiveContext } from '../prompt/live-context.js';
 import { buildPersonaPrompt, readCharacterProfile, type PromptTarget } from '../prompt/persona-prompt.js';
 import { runContextAssembly } from '../agents/ca.js';
@@ -131,6 +132,8 @@ function roundToolDefs(): ToolDefinition[] {
 
 export class RpRoundRunner {
   private inflight = new Set<string>();
+  /** 视觉服务（caption/alt 沉淀）；环节不可用时内部自然降级。 */
+  private readonly vision: MediaVision;
 
   constructor(
     private llm: LlmResolver,
@@ -141,7 +144,9 @@ export class RpRoundRunner {
     private api: ApiClient,
     private dataDir: string,
     private adminToken: string,
-  ) {}
+  ) {
+    this.vision = new MediaVision(llm, api, tuning);
+  }
 
   /** 意向到点：异步唤起回合（不阻塞 tick）。 */
   maybeRunIntent(entity: Entity, intent: LifeIntent, ctx: EngineCtx): void {
@@ -226,7 +231,13 @@ export class RpRoundRunner {
       // 回合工具循环。形态归她：三个发帖工具三种形态，引擎不再按触发类型代订（挂串/引用的对象由工具参数指认）。
       // 媒体工具恒注入（设计 §6.2：纯 LLM 配不配图归她）——编号候选与已选附件在会话侧持有。
       const mediaSession = new MediaSession();
-      const mediaExec = createMediaToolExecutor(this.api, this.tuning, mediaSession, { store: this.store, uid });
+      const mediaExec = createMediaToolExecutor(this.api, this.tuning, mediaSession, {
+        store: this.store,
+        uid,
+        vision: this.vision,
+        // 直接看图（§6.4 第 4 层）：作者开关 + 本回合写手模型带能看图标记
+        directVision: this.llm.media().directVision && rp.vision === true,
+      });
       const outcome: RoundOutcome = { likes: 0, intentsAdded: 0, mediaCount: 0 };
       let replyRootId: string | undefined; // submit_reply 校验时顺手取父帖串根，供 commit 落 meta
       const executor: ToolExecutor = {

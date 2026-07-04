@@ -36,6 +36,8 @@ export class PexelsAdapter implements SearchAdapter {
         title: p.alt || p.photographer || '',
         width: p.width ?? 0,
         height: p.height ?? 0,
+        // pexels 的 alt 是官方人工替代文字，质量高
+        ...(p.alt?.trim() ? { description: p.alt.trim() } : {}),
       }));
   }
 }

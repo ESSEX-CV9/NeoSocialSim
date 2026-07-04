@@ -1,11 +1,22 @@
-import type { ToolDefinition } from './types.js';
+import type { LlmImage, ToolDefinition } from './types.js';
 import { LIVE_TOOL_DEFS } from './tool-defs.js';
 import { shapeSearchResults } from './media-tools.js';
 import type { ApiClient } from '../api-client.js';
 
+/**
+ * 工具执行结果：纯文本，或 文本+附图（直接看图 §6.4 第 4 层——媒体工具结果携带候选缩略图，
+ * agent-runtime 装进 tool_result 的 images，三协议 provider 各按其形态转换）。
+ */
+export type ToolResult = string | { content: string; images?: LlmImage[] };
+
+/** 取工具结果的文本部分（审计日志与包装执行器用）。 */
+export function toolResultText(r: ToolResult): string {
+  return typeof r === 'string' ? r : r.content;
+}
+
 export interface ToolExecutor {
   definitions: ToolDefinition[];
-  execute(name: string, input: Record<string, unknown>, context: ToolContext): Promise<string>;
+  execute(name: string, input: Record<string, unknown>, context: ToolContext): Promise<ToolResult>;
 }
 
 export interface ToolContext {
@@ -23,6 +34,8 @@ export interface ToolExecutorOptions {
   mediaLimit?: number;
   /** search_media 的分级参数（tuning media.searchRating，作者的设置非审查闸）。 */
   mediaRating?: string;
+  /** 每条候选透传的源侧标签条数上限（tuning media.tagsPerCandidate）。 */
+  mediaTagLimit?: number;
 }
 
 /**
@@ -144,7 +157,7 @@ export function createToolExecutor(api: ApiClient, options?: ToolExecutorOptions
             ...(options?.mediaRating ? { rating: options.mediaRating } : {}),
           });
           if (!results.length) return JSON.stringify({ results: [], note: '没搜到，可换关键词或换图源再试' });
-          return JSON.stringify(shapeSearchResults(results, options?.mediaLimit ?? 12));
+          return JSON.stringify(shapeSearchResults(results, options?.mediaLimit ?? 12, options?.mediaTagLimit ?? 10));
         }
         default:
           return JSON.stringify({ error: `Unknown tool: ${name}` });

@@ -499,6 +499,24 @@ export class MediaService {
     return map;
   }
 
+  /** 单条媒体视图（世界内公开可读，同帖子媒体的可见性） */
+  getView(id: number): MediaView {
+    const { db } = this.worldManager.current();
+    const row = mediaRepo.findById(db, id);
+    if (!row) throw new NotFoundError(`媒体 #${id} 不存在`);
+    return this.toView(row);
+  }
+
+  /** 写替代文字（仅本人媒体）；alt 传空串视为清除 */
+  updateAlt(ownerId: number, id: number, alt: string): MediaView {
+    const { db } = this.worldManager.current();
+    const row = mediaRepo.findById(db, id);
+    if (!row) throw new NotFoundError(`媒体 #${id} 不存在`);
+    if (row.owner_id !== ownerId) throw new ValidationError('只能修改自己媒体的替代文字');
+    mediaRepo.setAlt(db, id, alt.trim() || null);
+    return this.toView(mediaRepo.findById(db, id)!);
+  }
+
   private toView(row: MediaRow): MediaView {
     const view: MediaView = {
       id: row.id,
@@ -506,6 +524,7 @@ export class MediaService {
       url: this.fileUrl(row.id),
       width: row.width,
       height: row.height,
+      alt: row.alt,
     };
     if (row.type === 'video') {
       const { worldId } = this.worldManager.current();

@@ -33,6 +33,8 @@ export function MediaLibrary({
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [altEditing, setAltEditing] = useState<number | null>(null);
+  const [altDraft, setAltDraft] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   async function loadLib(reset: boolean): Promise<void> {
@@ -83,6 +85,18 @@ export function MediaLibrary({
     setMsg(res.ok ? (kind === 'avatar' ? '已设为头像' : '已设为横幅') : `设置失败：${res.status}`);
   }
 
+  async function saveAlt(mediaId: number): Promise<void> {
+    const alt = altDraft.trim();
+    const res = await api(`/api/npc/${userId}/media/${mediaId}/alt`, 'PATCH', { alt });
+    if (!res.ok) {
+      setMsg(`描述保存失败：${res.status}`);
+      return;
+    }
+    setItems((prev) => prev.map((m) => (m.id === mediaId ? { ...m, alt: alt || null } : m)));
+    setAltEditing(null);
+    setMsg('描述已保存');
+  }
+
   return (
     <div className="flex flex-col h-full min-h-0">
       <div className="flex items-center gap-1 px-1 pb-2 shrink-0">
@@ -126,23 +140,51 @@ export function MediaLibrary({
           {!items.length && !loading && <p className="text-(--dim) text-xs px-1 py-2">图库为空——上传本地图或去「搜图」存入。</p>}
           <div className="grid grid-cols-3 gap-2">
             {items.map((m) => (
-              <div key={m.id} className="relative group rounded-lg overflow-hidden border border-(--border) bg-(--chip)">
-                <img
-                  src={mediaFileUrl(m.id, worldId)}
-                  alt=""
-                  className={`w-full h-24 object-cover ${mode === 'picker' ? 'cursor-pointer' : ''}`}
-                  onClick={() => mode === 'picker' && onPick?.(m)}
-                />
-                {mode === 'manage' && (
-                  <div className="absolute inset-x-0 bottom-0 flex gap-1 p-1 bg-black/50 opacity-0 group-hover:opacity-100 transition">
-                    <button className="text-[10px] px-1 py-0.5 rounded bg-(--blue) text-white cursor-pointer" onClick={() => void setAs('avatar', m.id)}>
-                      头像
+              <div key={m.id} className="rounded-lg overflow-hidden border border-(--border) bg-(--chip)">
+                <div className="relative group">
+                  <img
+                    src={mediaFileUrl(m.id, worldId)}
+                    alt={m.alt ?? ''}
+                    className={`w-full h-24 object-cover ${mode === 'picker' ? 'cursor-pointer' : ''}`}
+                    onClick={() => mode === 'picker' && onPick?.(m)}
+                  />
+                  {mode === 'manage' && (
+                    <div className="absolute inset-x-0 bottom-0 flex gap-1 p-1 bg-black/50 opacity-0 group-hover:opacity-100 transition">
+                      <button className="text-[10px] px-1 py-0.5 rounded bg-(--blue) text-white cursor-pointer" onClick={() => void setAs('avatar', m.id)}>
+                        头像
+                      </button>
+                      <button className="text-[10px] px-1 py-0.5 rounded bg-(--chip) text-(--text) cursor-pointer" onClick={() => void setAs('banner', m.id)}>
+                        横幅
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {mode === 'manage' &&
+                  (altEditing === m.id ? (
+                    <input
+                      className="w-full px-1 py-0.5 text-[10px] bg-(--bg) text-(--text) border-t border-(--border) outline-none"
+                      value={altDraft}
+                      autoFocus
+                      placeholder="这张图是什么…"
+                      onChange={(e) => setAltDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void saveAlt(m.id);
+                        if (e.key === 'Escape') setAltEditing(null);
+                      }}
+                      onBlur={() => void saveAlt(m.id)}
+                    />
+                  ) : (
+                    <button
+                      className="w-full px-1 py-0.5 text-left text-[10px] truncate cursor-text border-t border-(--border) text-(--dim) hover:text-(--text)"
+                      title={m.alt ?? '点击填写图片描述'}
+                      onClick={() => {
+                        setAltEditing(m.id);
+                        setAltDraft(m.alt ?? '');
+                      }}
+                    >
+                      {m.alt || '填写图片描述…'}
                     </button>
-                    <button className="text-[10px] px-1 py-0.5 rounded bg-(--chip) text-(--text) cursor-pointer" onClick={() => void setAs('banner', m.id)}>
-                      横幅
-                    </button>
-                  </div>
-                )}
+                  ))}
               </div>
             ))}
           </div>

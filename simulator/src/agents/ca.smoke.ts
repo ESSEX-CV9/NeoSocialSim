@@ -7,7 +7,7 @@ import { EntityRegistry } from '../ecs/entity-registry.js';
 import { LLMScheduler } from '../llm/scheduler.js';
 import type { ApiClient } from '../api-client.js';
 import type { LLMProvider, LLMResponse } from '../llm/types.js';
-import { parseSimDate } from '../llm/tools.js';
+import { parseSimDate, toolResultText } from '../llm/tools.js';
 import { NpcStateStore } from '../state/npc-state-store.js';
 import { buildCaUserMessage, createCaToolExecutor, runContextAssembly, type CaBriefing } from './ca.js';
 
@@ -128,13 +128,13 @@ async function run(): Promise<void> {
   ok(names.includes('search_archived_lifelines') && names.includes('search_user_interactions') && names.includes('search_posts'), '执行器定义含三个定向检索工具');
   ok(!names.includes('create_post') && !names.includes('like_post'), '写动作不进 CA 工具面');
   const toolCtx = { token: 'tok', adminToken: 'adm', userId: UID, handle: HANDLE };
-  const archOut = await executor.execute('search_archived_lifelines', { query: '薙刀' }, toolCtx);
+  const archOut = toolResultText(await executor.execute('search_archived_lifelines', { query: '薙刀' }, toolCtx));
   ok(archOut.includes('通宵三天做完') && archOut.includes('4 月为漫展赶工薙刀'), '归档工具命中返回条目全文（含索引与叙述）');
-  const archMiss = await executor.execute('search_archived_lifelines', { query: 'xyz' }, toolCtx);
+  const archMiss = toolResultText(await executor.execute('search_archived_lifelines', { query: 'xyz' }, toolCtx));
   ok(archMiss.includes('note'), '归档工具无命中返回 note 优雅降级');
 
   // ---- 定向检索参数拼装（mock api 捕获）----
-  const spOut = await executor.execute('search_posts', { query: '薙刀', author: HANDLE, sinceDate: '2026-04-01', untilDate: '2026-04-30 23:59' }, toolCtx);
+  const spOut = toolResultText(await executor.execute('search_posts', { query: '薙刀', author: HANDLE, sinceDate: '2026-04-01', untilDate: '2026-04-30 23:59' }, toolCtx));
   const spCall = calls.searchPosts![0] as { filter: { author?: string; from?: number; to?: number } };
   ok(spCall.filter.author === HANDLE, 'search_posts 传 author');
   ok(spCall.filter.from === new Date(2026, 3, 1).getTime() && spCall.filter.to === new Date(2026, 3, 30, 23, 59).getTime(), 'search_posts 日期串转模拟 ms（本地时区）');
@@ -142,7 +142,7 @@ async function run(): Promise<void> {
   await executor.execute('get_user_posts', { handle: HANDLE, sinceDate: '瞎写的' }, toolCtx);
   const upCall = calls.getUserPosts![0] as { range: Record<string, unknown> };
   ok(upCall.range.from === undefined && upCall.range.to === undefined, '非法日期串被容错跳过（不当成过滤条件）');
-  const ixOut = await executor.execute('search_user_interactions', { handle: HANDLE, otherHandle: 'fan', query: '材料', sinceDate: '2026-04-01' }, toolCtx);
+  const ixOut = toolResultText(await executor.execute('search_user_interactions', { handle: HANDLE, otherHandle: 'fan', query: '材料', sinceDate: '2026-04-01' }, toolCtx));
   const ixCall = calls.getUserInteractions![0] as { handle: string; other: string; filter: { q?: string; from?: number } };
   ok(ixCall.handle === HANDLE && ixCall.other === 'fan' && ixCall.filter.q === '材料' && ixCall.filter.from === new Date(2026, 3, 1).getTime(), 'search_user_interactions 双 handle + 关键字 + 日期全传');
   ok(ixOut.includes('inReplyTo') && ixOut.includes('薙刀开工'), '互动输出嵌被回复帖');

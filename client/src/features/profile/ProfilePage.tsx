@@ -293,7 +293,7 @@ export function ProfilePage() {
           onClick={() =>
             setMediaViewer({
               media: [
-                { id: u.bannerMediaId ?? 0, type: 'image', url: u.bannerUrl!, width: null, height: null },
+                { id: u.bannerMediaId ?? 0, type: 'image', url: u.bannerUrl!, width: null, height: null, alt: null },
               ],
               index: 0,
             })
@@ -313,7 +313,7 @@ export function ProfilePage() {
               if (u.avatarUrl) {
                 setMediaViewer({
                   media: [
-                    { id: u.avatarMediaId ?? 0, type: 'image', url: u.avatarUrl, width: null, height: null },
+                    { id: u.avatarMediaId ?? 0, type: 'image', url: u.avatarUrl, width: null, height: null, alt: null },
                   ],
                   index: 0,
                 });

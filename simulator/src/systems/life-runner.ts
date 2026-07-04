@@ -9,6 +9,7 @@ import { readLifelineBaseline, readNarrative, narrativeEventsFor } from '../stat
 import { readCharacterProfile } from '../prompt/persona-prompt.js';
 import { assembleLiveContext } from '../prompt/live-context.js';
 import { runLifeSimulation, type LifeRunReason, type LifeRunResult } from '../agents/life.js';
+import { MediaVision } from '../llm/vision.js';
 import { req } from './sm/util.js';
 import { logger } from '../logger.js';
 
@@ -24,6 +25,8 @@ import { logger } from '../logger.js';
  */
 export class LifeRunner {
   private inflight = new Set<string>();
+  /** 视觉服务（素材候选 caption 与 alt 沉淀）；环节不可用时内部自然降级。 */
+  private readonly vision: MediaVision;
 
   constructor(
     private llm: LlmResolver,
@@ -33,7 +36,9 @@ export class LifeRunner {
     private store: NpcStateStore,
     private api: ApiClient,
     private dataDir: string,
-  ) {}
+  ) {
+    this.vision = new MediaVision(llm, api, tuning);
+  }
 
   /** 此刻该不该推演、以什么理由。不该返回 null。 */
   reasonFor(entity: Entity, simNow: number): LifeRunReason | null {
@@ -98,6 +103,11 @@ export class LifeRunner {
         reason,
       },
       simNow,
+      {
+        vision: this.vision,
+        // 推演的"写手"就是 life 环节模型：作者开关 + 该模型带能看图标记时素材候选直接带缩略图
+        directVision: this.llm.media().directVision && resolved.vision === true,
+      },
     );
 
     entity.flags.lastLifeRunAt = simNow;

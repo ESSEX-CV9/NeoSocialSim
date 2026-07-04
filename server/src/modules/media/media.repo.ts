@@ -18,6 +18,8 @@ export interface MediaRow {
   duration_ms: number | null;
   /** 视频海报图（独立 image media 行，不挂帖） */
   poster_media_id: number | null;
+  /** 替代文字（视觉描述沉淀位，作者可改）；未写为 null */
+  alt: string | null;
 }
 
 export const mediaRepo = {
@@ -73,6 +75,10 @@ export const mediaRepo = {
 
   setPoster(db: WorldDb, id: number, posterMediaId: number): void {
     db.prepare('UPDATE media SET poster_media_id = ? WHERE id = ?').run(posterMediaId, id);
+  },
+
+  setAlt(db: WorldDb, id: number, alt: string | null): void {
+    db.prepare('UPDATE media SET alt = ? WHERE id = ?').run(alt, id);
   },
 
   updateFileName(db: WorldDb, id: number, fileName: string): void {

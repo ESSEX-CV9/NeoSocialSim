@@ -293,6 +293,14 @@ const migrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 15,
+    name: 'media-alt',
+    // 替代文字（对应真实平台的图片 alt）：作者/前端可见可改；同图的视觉描述只沉淀一次，下游直接读
+    sql: `
+      ALTER TABLE media ADD COLUMN alt TEXT;
+    `,
+  },
 ];
 
 export function migrate(db: WorldDb): void {

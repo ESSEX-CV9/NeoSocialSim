@@ -166,6 +166,7 @@ export async function runContextAssembly(
       timelineLimit,
       mediaLimit: req<number>(tuning, 'media.searchLimit'),
       mediaRating: req<string>(tuning, 'media.searchRating'),
+      mediaTagLimit: req<number>(tuning, 'media.tagsPerCandidate'),
     }),
   );
   const res = await scheduler.enqueue('normal', `CA:${entity.profile.handle}`, () =>

@@ -63,11 +63,32 @@ export class ApiClient {
    * 外链下载入库（本人 token）→ MediaView（id 供带 mediaIds 发帖；pixiv 等防盗链 Referer 由服务端按 host 规则处理）。
    * 服务端实际响应是 `201 { media: MediaView }` 包装（controller 核对过，勿按 OpenAPI 摘要臆测）。
    */
-  async mediaFromUrl(token: string, url: string, source?: string): Promise<{ id: number; type: string; url: string }> {
+  async mediaFromUrl(token: string, url: string, source?: string): Promise<{ id: number; type: string; url: string; alt?: string | null }> {
     const body: Record<string, string> = { url };
     if (source) body.source = source;
-    const res = await this.post('/api/media/from-url', body, token) as { media: { id: number; type: string; url: string } };
+    const res = await this.post('/api/media/from-url', body, token) as { media: { id: number; type: string; url: string; alt?: string | null } };
     return res.media;
+  }
+
+  /** 单条媒体视图（GET /api/media/:id，`{ media }` 包装）——读已入库媒体的 alt/缩略图地址用。 */
+  async getMedia(token: string, id: string): Promise<{ id: number; type: string; url: string; alt?: string | null }> {
+    const res = await this.get(`/api/media/${id}`, token) as { media: { id: number; type: string; url: string; alt?: string | null } };
+    return res.media;
+  }
+
+  /** 写媒体替代文字（PATCH /api/media/:id/alt，本人）——视觉描述沉淀（同图只看一次）。 */
+  async updateMediaAlt(token: string, id: string, alt: string): Promise<void> {
+    await this.patch(`/api/media/${id}/alt`, { alt }, token);
+  }
+
+  /** 相对路径 → 绝对地址（取媒体文件字节用；已是绝对地址原样返回）。 */
+  absoluteUrl(path: string): string {
+    return /^https?:\/\//.test(path) ? path : `${this.baseUrl}${path}`;
+  }
+
+  /** 外链图经服务端预览代理取字节的地址（防盗链 Referer 与出网代理都在服务端处理）。 */
+  previewProxyUrl(url: string): string {
+    return `${this.baseUrl}/api/media-search/preview?url=${encodeURIComponent(url)}`;
   }
 
   async likePost(token: string, postId: string): Promise<void> {
@@ -266,6 +287,20 @@ export class ApiClient {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) throw new ApiError(res.status, await res.text(), path);
+  }
+
+  private async patch(path: string, body: unknown, token?: string): Promise<unknown> {
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new ApiError(res.status, await res.text(), path);
+    const text = await res.text();
+    return text ? JSON.parse(text) : undefined;
   }
 }
 

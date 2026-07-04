@@ -273,6 +273,28 @@ try {
   $chainIds = @($pbChain.children | ForEach-Object { $_.id })
   Assert "chain descent covers back-and-forth" ((@($chainIds).Count -eq 3) -and ($chainIds[0] -eq $pC.id) -and ($chainIds[1] -eq $pF.id) -and ($chainIds -contains $pE.id))
 
+  # === Media Alt (L4c: 替代文字 = 视觉描述沉淀位) ===
+  Write-Output "`n--- Media Alt ---"
+  $pngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+  $pngPath = Join-Path $env:TEMP 'm5-verify-alt.png'
+  [System.IO.File]::WriteAllBytes($pngPath, [Convert]::FromBase64String($pngB64))
+  $aliceTok = $aliceNew.token
+  $bobLogin = Invoke-RestMethod -Method Post -Uri "$api/auth/login" -ContentType $json -Body '{"handle":"vbob","password":"secret123"}'
+  $up = curl.exe -s -X POST "$api/media/upload" -H "Authorization: Bearer $aliceTok" -F "file=@$pngPath;type=image/png" | ConvertFrom-Json
+  $mid = $up.media.id
+  Assert "media upload for alt test" ($mid -gt 0)
+  $mv = Invoke-RestMethod "$api/media/$mid" -Headers @{ Authorization = "Bearer $aliceTok" }
+  Assert "media view alt defaults null" ($null -eq $mv.media.alt)
+  $patched = Invoke-RestMethod -Method Patch -Uri "$api/media/$mid/alt" -Headers @{ Authorization = "Bearer $aliceTok"; 'Content-Type' = $json } -Body '{"alt":"a tiny test png"}'
+  Assert "alt patched and echoed in view" ($patched.media.alt -eq 'a tiny test png')
+  $mv2 = Invoke-RestMethod "$api/media/$mid" -Headers @{ Authorization = "Bearer $aliceTok" }
+  Assert "alt persisted (re-read)" ($mv2.media.alt -eq 'a tiny test png')
+  Assert "alt owner-only (other user 400)" ((Get-StatusCode { Invoke-RestMethod -Method Patch -Uri "$api/media/$mid/alt" -Headers @{ Authorization = "Bearer $($bobLogin.token)"; 'Content-Type' = $json } -Body '{"alt":"x"}' }) -eq 400)
+  $cleared = Invoke-RestMethod -Method Patch -Uri "$api/media/$mid/alt" -Headers @{ Authorization = "Bearer $aliceTok"; 'Content-Type' = $json } -Body '{"alt":""}'
+  Assert "alt cleared with empty string" ($null -eq $cleared.media.alt)
+  Assert "media view unknown id 404" ((Get-StatusCode { Invoke-RestMethod "$api/media/999999" -Headers @{ Authorization = "Bearer $aliceTok" } }) -eq 404)
+  Remove-Item $pngPath -Force
+
   # === Simulator Status ===
   Write-Output "`n--- Simulator Status ---"
   $simStatus = Invoke-RestMethod "$api/simulator/status"

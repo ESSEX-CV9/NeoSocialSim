@@ -1,5 +1,5 @@
 import type { LLMProvider, LLMMessage, ContentBlock, ToolDefinition } from './types.js';
-import type { ToolExecutor, ToolContext } from './tools.js';
+import { toolResultText, type ToolExecutor, type ToolContext } from './tools.js';
 import { logger } from '../logger.js';
 
 export interface AgentTask {
@@ -82,12 +82,18 @@ export class AgentRuntime {
       for (const call of toolCalls) {
         logger.info(`[Agent] Step ${step} tool: ${call.name}(${JSON.stringify(call.input).slice(0, 100)})`);
         const result = await this.tools.execute(call.name, call.input, task.toolContext);
+        const text = toolResultText(result);
+        const images = typeof result === 'string' ? undefined : result.images;
         log.push({
-          step, role: 'tool', content: result,
+          // 附图不进审计文本（base64 巨大），只记张数
+          step, role: 'tool', content: images?.length ? `${text}\n[工具结果附缩略图 ${images.length} 张]` : text,
           toolName: call.name, toolInput: call.input,
           timestamp: Date.now(),
         });
-        toolResults.push({ type: 'tool_result', tool_use_id: call.id, content: result });
+        toolResults.push({
+          type: 'tool_result', tool_use_id: call.id, content: text,
+          ...(images?.length ? { images } : {}),
+        });
       }
 
       messages.push({ role: 'user', content: toolResults });

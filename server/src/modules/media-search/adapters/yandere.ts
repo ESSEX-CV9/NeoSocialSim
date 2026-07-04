@@ -47,6 +47,7 @@ export class YandereAdapter implements SearchAdapter {
         score: p.score ?? 0,
         width: p.width ?? 0,
         height: p.height ?? 0,
+        tags: (p.tags ?? '').split(' ').filter(Boolean),
       }));
   }
 }

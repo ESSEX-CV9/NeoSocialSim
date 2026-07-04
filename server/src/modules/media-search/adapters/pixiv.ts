@@ -89,6 +89,7 @@ export class PixivAdapter implements SearchAdapter {
           width: illust.width ?? 0,
           height: illust.height ?? 0,
           referer: PIXIV_REFERER,
+          tags: (illust.tags ?? []).map((t) => t.name).filter((n): n is string => Boolean(n)),
         };
       })
       .filter((item) => item.url);

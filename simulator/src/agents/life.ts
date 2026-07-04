@@ -6,9 +6,9 @@ import type { ApiClient } from '../api-client.js';
 import type { Entity } from '../ecs/types.js';
 import type { NpcStateStore } from '../state/npc-state-store.js';
 import { AgentRuntime, type AgentLogEntry } from '../llm/agent-runtime.js';
-import type { ToolContext, ToolExecutor } from '../llm/tools.js';
+import type { ToolContext, ToolExecutor, ToolResult } from '../llm/tools.js';
 import { searchMedia } from '../llm/tool-defs.js';
-import { MediaSession, createMediaToolExecutor } from '../llm/media-tools.js';
+import { MediaSession, createMediaToolExecutor, type MediaToolOptions } from '../llm/media-tools.js';
 import { fmtSimTime, renderLifeLines, renderRecentEvents, renderSelfTimeline, type PromptLiveContext } from '../prompt/live-context.js';
 import { req } from '../systems/sm/util.js';
 import { logger } from '../logger.js';
@@ -218,13 +218,14 @@ function createLifeExecutor(
   entity: Entity,
   nowSim: number,
   applied: string[],
+  media?: Pick<MediaToolOptions, 'vision' | 'directVision'>,
 ): ToolExecutor {
   const uid = entity.profile.userId;
   const maxActive = req<number>(tuning, 'life.maxActiveLines');
   // 搜素材走共享媒体执行器（整形编号候选，编号→URL 映射在会话侧），link_media 按编号解析
   const mediaSession = new MediaSession();
-  const mediaExec = createMediaToolExecutor(api, tuning, mediaSession, { store, uid });
-  async function execute(name: string, input: Record<string, unknown>, toolCtx: ToolContext): Promise<string> {
+  const mediaExec = createMediaToolExecutor(api, tuning, mediaSession, { store, uid, ...(media ?? {}) });
+  async function execute(name: string, input: Record<string, unknown>, toolCtx: ToolContext): Promise<ToolResult> {
     try {
       switch (name) {
         case 'update_line': {
@@ -318,6 +319,10 @@ function createLifeExecutor(
                 ...(cand.mediaId ? { mediaId: cand.mediaId } : {}),
                 note: note ?? cand.label,
               });
+              // alt 沉淀（§6.4 时机之二=关联生活线）：已入库且还没沉淀过的看一次图写回；外链素材等入库时再沉淀
+              if (cand.mediaId && !cand.alt && media?.vision?.enabled() && toolCtx.token) {
+                void media.vision.sedimentAlt(toolCtx.token, cand.mediaId, cand.preview ?? '', cand.caption);
+              }
             } else if (typeof x.url === 'string' && x.url) {
               // 备选：控制口/老日志里的直接 URL 仍收
               items.push({ url: x.url, ...(note ? { note } : {}) });
@@ -351,9 +356,10 @@ export async function runLifeSimulation(
   entity: Entity,
   briefing: LifeBriefing,
   nowSim: number,
+  media?: Pick<MediaToolOptions, 'vision' | 'directVision'>,
 ): Promise<LifeRunResult> {
   const applied: string[] = [];
-  const runtime = new AgentRuntime(provider, createLifeExecutor(store, api, tuning, entity, nowSim, applied));
+  const runtime = new AgentRuntime(provider, createLifeExecutor(store, api, tuning, entity, nowSim, applied, media));
   const userMessage = buildLifeUserMessage(entity, tuning, briefing, nowSim);
   const res = await scheduler.enqueue('normal', `Life:${entity.profile.handle}`, () =>
     runtime.run({

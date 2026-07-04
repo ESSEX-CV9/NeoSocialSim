@@ -1089,6 +1089,18 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     (req, reply) => userFetch(Number(req.params.userId), '/api/media/from-url', { method: 'POST', body: req.body ?? {} }, reply),
   );
 
+  app.patch<{ Params: { userId: string; mediaId: string }; Body: { alt?: string } }>(
+    '/api/npc/:userId/media/:mediaId/alt',
+    { schema: { tags: ['npc'], summary: '写媒体替代文字（经 login-as）', operationId: 'patchNpcMediaAlt' } },
+    (req, reply) =>
+      userFetch(
+        Number(req.params.userId),
+        `/api/media/${Number(req.params.mediaId)}/alt`,
+        { method: 'PATCH', body: { alt: req.body?.alt ?? '' } },
+        reply,
+      ),
+  );
+
   // 本地图片上传：renderer POST 裸字节（application/octet-stream），后端转成 multipart 以该账号身份发社交站。
   app.post<{ Params: { userId: string }; Querystring: { filename?: string; mime?: string }; Body: Buffer }>(
     '/api/npc/:userId/media/upload',

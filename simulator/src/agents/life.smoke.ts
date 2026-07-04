@@ -121,7 +121,7 @@ async function run(): Promise<void> {
   store.upsertIntent(UID, { id: 'old-1', dueAt: NOW + 3_600_000, note: '旧计划', status: 'pending', createdAt: NOW - 3_600_000 });
 
   const provider = new FakeLifeProvider();
-  const resolver: LlmResolver = { resolve: () => ({ provider, model: 'fake' }) };
+  const resolver: LlmResolver = { resolve: () => ({ provider, model: 'fake' }), media: () => ({ captionEnabled: false, directVision: false }) };
   const scheduler = new LLMScheduler();
   const runner = new LifeRunner(resolver, scheduler, tuning, trace, store, fakeApi, dataDir);
 

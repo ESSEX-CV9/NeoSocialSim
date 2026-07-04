@@ -20,6 +20,8 @@ export interface MediaView {
   url: string;
   width: number | null;
   height: number | null;
+  /** 替代文字（对应真实平台的图片 alt；视觉描述的沉淀位，作者可改）；未写为 null */
+  alt: string | null;
   /** 视频时长（毫秒）；图片或未知为不出现/null */
   durationMs?: number | null;
   /** 视频海报图地址（外站引入时随片下载）；无海报为 null */

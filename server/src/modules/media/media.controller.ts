@@ -60,6 +60,17 @@ export class MediaController {
     return reply.send(page);
   };
 
+  getOne = async (req: FastifyRequest<{ Params: { id: number } }>, reply: FastifyReply) => {
+    return reply.send({ media: this.service.getView(req.params.id) });
+  };
+
+  updateAlt = async (
+    req: FastifyRequest<{ Params: { id: number }; Body: { alt: string } }>,
+    reply: FastifyReply,
+  ) => {
+    return reply.send({ media: this.service.updateAlt(req.user.sub, req.params.id, req.body.alt) });
+  };
+
   file = async (
     req: FastifyRequest<{ Params: { id: number }; Querystring: { w: string } }>,
     reply: FastifyReply,

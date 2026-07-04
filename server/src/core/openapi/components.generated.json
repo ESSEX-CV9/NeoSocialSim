@@ -219,6 +219,13 @@
           "null"
         ]
       },
+      "alt": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "替代文字（对应真实平台的图片 alt；视觉描述的沉淀位，作者可改）；未写为 null"
+      },
       "durationMs": {
         "type": [
           "number",
@@ -247,7 +254,8 @@
       "type",
       "url",
       "width",
-      "height"
+      "height",
+      "alt"
     ],
     "additionalProperties": false,
     "description": "媒体资源视图（文件本体经 url 流式获取）"

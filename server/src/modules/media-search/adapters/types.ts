@@ -14,6 +14,10 @@ export interface SearchResult {
   score?: number;
   /** 下载/预览该图所需的 Referer（如 pixiv 防盗链） */
   referer?: string;
+  /** 源侧标签全量透传（booru 策展 tag / pixiv 作者 tag）；条数上限由消费方治理，适配器不截 */
+  tags?: string[];
+  /** 源侧文字描述（pinterest description / pexels alt / wikimedia 文件描述） */
+  description?: string;
 }
 
 export interface SearchOptions {

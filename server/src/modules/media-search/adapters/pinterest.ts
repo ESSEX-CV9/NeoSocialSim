@@ -95,6 +95,7 @@ export class PinterestAdapter implements SearchAdapter {
         // 取 736x 而非 orig：原图经代理常超时且可能超过入库大小上限，736x 已足够发帖
         const main = pin.images?.['736x'] ?? pin.images?.['orig'];
         const preview = pin.images?.['236x'] ?? pin.images?.['474x'];
+        const description = pin.description?.trim();
         return {
           url: main?.url || pin.image_medium_url || '',
           preview: preview?.url || pin.image_medium_url || main?.url || '',
@@ -102,6 +103,7 @@ export class PinterestAdapter implements SearchAdapter {
           title: pin.grid_title || pin.title || pin.description?.slice(0, 100) || '',
           width: main?.width ?? pin.original_image_width ?? 0,
           height: main?.height ?? pin.original_image_height ?? 0,
+          ...(description ? { description } : {}),
         };
       })
       .filter((item) => item.url);

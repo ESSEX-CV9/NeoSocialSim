@@ -10,7 +10,13 @@ interface WikiPage {
     height?: number;
     thumbwidth?: number;
     thumbheight?: number;
+    extmetadata?: { ImageDescription?: { value?: string } };
   }[];
+}
+
+/** 文件描述是 HTML 片段，剥标签取纯文本 */
+function stripHtml(html: string): string {
+  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export class WikimediaAdapter implements SearchAdapter {
@@ -29,7 +35,7 @@ export class WikimediaAdapter implements SearchAdapter {
       gsrsearch: query,
       gsrlimit: String(Math.min(opts.limit, 20)),
       prop: 'imageinfo',
-      iiprop: 'url|size|mime',
+      iiprop: 'url|size|mime|extmetadata',
       iiurlwidth: '800',
       format: 'json',
       origin: '*',
@@ -46,6 +52,7 @@ export class WikimediaAdapter implements SearchAdapter {
       .filter((p) => p.imageinfo?.[0]?.mime?.startsWith('image/'))
       .map((p) => {
         const info = p.imageinfo![0]!;
+        const description = stripHtml(info.extmetadata?.ImageDescription?.value ?? '');
         return {
           url: (info.thumburl || info.url)!,
           preview: (info.thumburl || info.url)!,
@@ -53,6 +60,7 @@ export class WikimediaAdapter implements SearchAdapter {
           title: p.title?.replace('File:', '') ?? '',
           width: info.thumbwidth ?? info.width ?? 0,
           height: info.thumbheight ?? info.height ?? 0,
+          ...(description ? { description } : {}),
         };
       });
   }

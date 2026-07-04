@@ -45,6 +45,8 @@ export interface ResolvedLlm {
 /** 环节 → (提供商实例, 模型) 的解析口。调用点依赖此接口而非具体注册表，冒烟可注入 stub；热重载经门面转发。 */
 export interface LlmResolver {
   resolve(role: LlmRoleId): ResolvedLlm | null;
+  /** 看图能力两开关读数（世界 policy 已叠加）；消费方：选图 caption 门与直接看图门。 */
+  media(): Required<LlmMediaSwitches>;
 }
 
 export class LlmRegistry implements LlmResolver {
