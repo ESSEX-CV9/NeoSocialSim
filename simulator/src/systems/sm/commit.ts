@@ -1,5 +1,6 @@
 import type { PoolShape } from '@socialsim/shared';
 import type { PostTopic, ReplyIntent, Sentiment } from '../../state/inner-state.js';
+import type { AttentionTier } from './attention.js';
 import type { EngineCtx } from './engine-ctx.js';
 import { req } from './util.js';
 
@@ -23,6 +24,8 @@ export interface CommitSpec {
   poolId?: string;
   grammar?: string;
   source?: 'pool' | 'llm' | 'inventory';
+  /** 注意力档位（顶层帖发帖路径算好后传入；回复不带，回复不判档）。落 sim_post_meta 供级联/注水读。 */
+  attentionTier?: AttentionTier;
   /** 已入库的附件媒体 id。挂载失败降级纯文本照发（设计 §6.3，降级只在此处实现、各来源共用）。 */
   mediaIds?: string[];
 }
@@ -84,6 +87,7 @@ export async function commitPost(
     ...(spec.sentiment !== undefined ? { sentiment: spec.sentiment } : {}),
     ...(spec.topic !== undefined ? { topic: spec.topic } : {}),
     ...(spec.source !== undefined ? { source: spec.source } : {}),
+    ...(spec.attentionTier !== undefined ? { attentionTier: spec.attentionTier } : {}),
     birthSceneHeat,
   });
 

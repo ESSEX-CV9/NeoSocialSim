@@ -27,6 +27,9 @@ export class ContentRouter implements ContentSource {
   async render(req_: ContentRequest, ctx: EngineCtx, rng: () => number): Promise<RenderedContent | null> {
     const { drivingMode, degradePolicy, inventoryPolicy } = req_.entity.profile;
 
+    // 级联指定「只用模板」（低档帖 / 深层楼中楼，§5.1）：跳过 LLM/库存直接组装，不看 drivingMode。
+    if (req_.poolOnly) return this.impls.pool.render(req_, ctx, rng);
+
     if (drivingMode === 'pure_llm') {
       if (!this.impls.llm) return null;
       return this.impls.llm.render(req_, ctx, rng);

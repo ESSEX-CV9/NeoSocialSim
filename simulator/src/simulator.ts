@@ -22,6 +22,7 @@ import { ContentRouter } from './content-source/router.js';
 import { StatusWritebackQueue } from './systems/status-writeback-queue.js';
 import { InventoryRefill } from './systems/inventory-refill.js';
 import { PackagePublisher } from './systems/package-publisher.js';
+import { CascadeScheduler } from './systems/cascade-scheduler.js';
 import { CountsWriteback } from './systems/counts-writeback.js';
 import { seedSyntheticFollowers } from './systems/followers.js';
 import { TopicRegistry } from './systems/sm/topic-registry.js';
@@ -387,6 +388,8 @@ export class Simulator {
       // 打包发布器（L5-3）：库存里的"热帖+配套回复树"按楼层错峰发布（消费不依赖 LLM）。
       // 挑人先状态机号、不够用氛围号补位（L5-3b）。
       new PackagePublisher(this.api, this.tuning, this.npcState, this.traceSink, runtime, entityMap, rivals, topicRegistry, ambientRoster),
+      // 推送级联调度器（L5-4 §5.4）：把顶层帖按档位排的延迟反应到点点火——挑相容账号领回复陆续发出。
+      new CascadeScheduler(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, router, runtime, entityMap, rivals, topicRegistry, ambientRoster, ambientRoster.getDefaultLanguage(), statusQueue, rpRounds, this.config.dataDir),
       // 计数注水写回（L5-4）：周期性把顶层帖的浏览/赞/转注水量与合成粉丝盘子推进真站。
       new CountsWriteback(this.tuning, this.npcState, this.api, this.config.adminToken),
     ];

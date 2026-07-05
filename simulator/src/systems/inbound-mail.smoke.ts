@@ -167,12 +167,19 @@ async function run(): Promise<void> {
   await scanInboundMail(e2, ctx);
   ok(e2.recentEvents.some((x) => x.description.includes('史上第一条回复')), '立水位后的第一条通知照常送达（不被当历史吞掉）');
 
-  // ---- 非 pure_llm 不扫 ----
+  // ---- 扫描范围（L5-4 §5.2 真人升档）：pure_sim 也扫（只为升档、不记近身事件/不唤起）；half_llm 等不扫 ----
   const e3 = reg.register({ userId: '9404', displayName: 'E3', profile: { ...profile, userId: 9404, handle: 'plain_in', drivingMode: 'pure_sim' } }, tuning);
   e3.auth = { token: 'tok3', expiresAt: Date.now() + 3600_000 };
   api.notifCalls = 0;
+  api.pages = [];
   await scanInboundMail(e3, ctx);
-  ok(api.notifCalls === 0, '非 pure_llm 账号不扫通知（送信员只服务纯 LLM）');
+  ok(api.notifCalls > 0, 'pure_sim 账号会被扫（为真人升档，L5-4 §5.2）');
+  ok(e3.recentEvents.length === 0, 'pure_sim 扫描只为升档、不记近身事件/不唤起回合');
+  const e4 = reg.register({ userId: '9405', displayName: 'E4', profile: { ...profile, userId: 9405, handle: 'half_in', drivingMode: 'half_llm' } }, tuning);
+  e4.auth = { token: 'tok4', expiresAt: Date.now() + 3600_000 };
+  api.notifCalls = 0;
+  await scanInboundMail(e4, ctx);
+  ok(api.notifCalls === 0, 'half_llm 等其余模式不扫通知（升档只覆盖底噪 pure_sim 与主角 pure_llm）');
 
   store.close();
   trace.close();

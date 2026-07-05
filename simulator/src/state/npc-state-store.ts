@@ -18,6 +18,7 @@ import type {
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { Entity } from '../ecs/types.js';
 import type { Activity, Attention, Edge, MemoryEntry, Mood, PostTopic, SceneSeen, ScheduleOverride } from './inner-state.js';
+import type { AttentionTier } from '../systems/sm/attention.js';
 import { applyGapMitigation } from '../systems/sm/maintain.js';
 import { logger } from '../logger.js';
 
@@ -38,6 +39,8 @@ export interface SimPostMeta {
   rootId?: string;
   /** 正文来源（模板 pool / 库存 inventory / 大模型 llm）。半 LLM 回帖路由要看父帖来源——罐头回复只应罐头帖。 */
   source?: 'pool' | 'llm' | 'inventory';
+  /** 注意力档位（顶层帖才判：high/mid/low，L5-4 §5.1）。决定级联给它配几条回复、能否注水回复数。 */
+  attentionTier?: AttentionTier;
   createdAtSim: number;
 }
 
@@ -50,6 +53,10 @@ export interface InflatablePost {
   injectedLikes: number;
   injectedViews: number;
   injectedReposts: number;
+  /** 已注入的回复数（§5.3，只高档串注）：显示回复数 = 真实回复 + 此值。 */
+  injectedReplies: number;
+  /** 注意力档位（回复数注水只对 high）。 */
+  attentionTier?: AttentionTier;
 }
 
 /**
@@ -248,6 +255,63 @@ function rowToPublishPlan(r: PublishPlanRow): PublishPlan {
   };
 }
 
+/**
+ * 推送级联的一条延迟反应（L5-4 §5.4）：一条顶层帖发出时按档位排若干条排队，引擎每 tick 到点点火派活。
+ * 挂在 rootPostId 下、回复 parentPostId（根或更低楼），带话题（供挑合适账号+领库存）与档位（决定回复来源）。
+ */
+export interface CascadeReaction {
+  id: number;
+  rootPostId: string;
+  parentPostId: string;
+  topic?: string;
+  tier: AttentionTier;
+  depth: number;
+  /** 只用模板（低档 / 深层楼中楼），不领 LLM 库存。 */
+  poolOnly: boolean;
+  nextAtSim: number;
+  language?: string;
+}
+
+/** 入队一条反应（id/state 由库生成）。 */
+export interface NewCascadeReaction {
+  rootPostId: string;
+  parentPostId: string;
+  topic?: string;
+  tier: AttentionTier;
+  depth: number;
+  poolOnly: boolean;
+  nextAtSim: number;
+  language?: string;
+}
+
+interface CascadeReactionRow {
+  id: number;
+  root_post_id: string;
+  parent_post_id: string;
+  topic: string | null;
+  tier: string;
+  depth: number;
+  pool_only: number;
+  next_at_sim: number;
+  state: string;
+  created_at_sim: number;
+  language: string | null;
+}
+
+function rowToCascadeReaction(r: CascadeReactionRow): CascadeReaction {
+  return {
+    id: r.id,
+    rootPostId: r.root_post_id,
+    parentPostId: r.parent_post_id,
+    ...(r.topic ? { topic: r.topic } : {}),
+    tier: r.tier as AttentionTier,
+    depth: r.depth,
+    poolOnly: r.pool_only !== 0,
+    nextAtSim: r.next_at_sim,
+    ...(r.language ? { language: r.language } : {}),
+  };
+}
+
 export class NpcStateStore {
   private db: Database.Database | null = null;
   private upsertStmt: Database.Statement | null = null;
@@ -293,8 +357,10 @@ export class NpcStateStore {
           injected_likes INTEGER NOT NULL DEFAULT 0,
           injected_views INTEGER NOT NULL DEFAULT 0,
           injected_reposts INTEGER NOT NULL DEFAULT 0,
+          injected_replies INTEGER NOT NULL DEFAULT 0,
           source TEXT,
-          author_id TEXT
+          author_id TEXT,
+          attention_tier TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_meta_inflatable ON sim_post_meta (created_at_sim);
         CREATE TABLE IF NOT EXISTS life_line (
@@ -352,6 +418,20 @@ export class NpcStateStore {
           language TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_publish_active ON inventory_publish (state, next_at_sim);
+        CREATE TABLE IF NOT EXISTS cascade_reaction (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          root_post_id TEXT NOT NULL,
+          parent_post_id TEXT NOT NULL,
+          topic TEXT,
+          tier TEXT NOT NULL,
+          depth INTEGER NOT NULL DEFAULT 0,
+          pool_only INTEGER NOT NULL DEFAULT 0,
+          next_at_sim INTEGER NOT NULL,
+          state TEXT NOT NULL DEFAULT 'pending',
+          created_at_sim INTEGER NOT NULL,
+          language TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_cascade_due ON cascade_reaction (state, next_at_sim);
       `);
       // v5：sim_post_meta 加 source 列（旧库 ALTER，新库建表已含）+ inventory_publish 打包发布进度表。
       if ((db.pragma('user_version', { simple: true }) as number) < 5) {
@@ -374,6 +454,13 @@ export class NpcStateStore {
         if (!pubCols.some((c) => c.name === 'language')) db.exec('ALTER TABLE inventory_publish ADD COLUMN language TEXT');
         db.pragma('user_version = 7'); // v7=+inventory 语言列
       }
+      // v8：sim_post_meta 加 attention_tier（注意力档位，L5-4 §5.1）+ injected_replies（回复数注水累计，§5.3）+ cascade_reaction 表（推送级联队列）。
+      if ((db.pragma('user_version', { simple: true }) as number) < 8) {
+        const metaCols = db.pragma('table_info(sim_post_meta)') as Array<{ name: string }>;
+        if (!metaCols.some((c) => c.name === 'attention_tier')) db.exec('ALTER TABLE sim_post_meta ADD COLUMN attention_tier TEXT');
+        if (!metaCols.some((c) => c.name === 'injected_replies')) db.exec('ALTER TABLE sim_post_meta ADD COLUMN injected_replies INTEGER NOT NULL DEFAULT 0');
+        db.pragma('user_version = 8'); // v8=+meta.attention_tier/injected_replies +cascade_reaction
+      }
       this.upsertStmt = db.prepare(`
         INSERT INTO npc_state
           (user_id, saved_at_real_ms, saved_at_sim_ms, activity_state, activity_entered_at, synthetic_followers, blob)
@@ -390,24 +477,25 @@ export class NpcStateStore {
       this.selectStmt = db.prepare('SELECT * FROM npc_state WHERE user_id = ?');
       this.metaGetStmt = db.prepare('SELECT * FROM sim_post_meta WHERE post_id = ?');
       this.metaPutStmt = db.prepare(`
-        INSERT INTO sim_post_meta (post_id, scene, mode, sentiment, topic_json, birth_scene_heat, root_id, source, author_id, created_at_sim)
-        VALUES (@post_id, @scene, @mode, @sentiment, @topic_json, @birth_scene_heat, @root_id, @source, @author_id, @created_at_sim)
+        INSERT INTO sim_post_meta (post_id, scene, mode, sentiment, topic_json, birth_scene_heat, root_id, source, author_id, attention_tier, created_at_sim)
+        VALUES (@post_id, @scene, @mode, @sentiment, @topic_json, @birth_scene_heat, @root_id, @source, @author_id, @attention_tier, @created_at_sim)
         ON CONFLICT(post_id) DO UPDATE SET
           scene = excluded.scene, mode = excluded.mode, sentiment = excluded.sentiment,
           topic_json = excluded.topic_json, birth_scene_heat = excluded.birth_scene_heat,
           root_id = excluded.root_id, source = excluded.source, author_id = excluded.author_id,
+          attention_tier = excluded.attention_tier,
           created_at_sim = excluded.created_at_sim
       `);
       // 灌水写回：候选顶层帖（root_id = post_id）+ 只取活跃窗口内、有作者的帖。
       this.metaInflatableStmt = db.prepare(`
-        SELECT post_id, author_id, birth_scene_heat, created_at_sim, injected_likes, injected_views, injected_reposts
+        SELECT post_id, author_id, birth_scene_heat, created_at_sim, injected_likes, injected_views, injected_reposts, injected_replies, attention_tier
         FROM sim_post_meta
         WHERE author_id IS NOT NULL AND root_id = post_id AND created_at_sim >= @windowStart
         ORDER BY created_at_sim DESC
         LIMIT @limit
       `);
       this.metaInjectStmt = db.prepare(`
-        UPDATE sim_post_meta SET injected_likes = @likes, injected_views = @views, injected_reposts = @reposts
+        UPDATE sim_post_meta SET injected_likes = @likes, injected_views = @views, injected_reposts = @reposts, injected_replies = @replies
         WHERE post_id = @post_id
       `);
       this.db = db;
@@ -431,7 +519,7 @@ export class NpcStateStore {
     if (!this.metaGetStmt) return undefined;
     try {
       const r = this.metaGetStmt.get(postId) as
-        | { post_id: string; scene: string | null; mode: string | null; sentiment: string | null; topic_json: string | null; birth_scene_heat: number | null; root_id: string | null; source: string | null; author_id: string | null; created_at_sim: number }
+        | { post_id: string; scene: string | null; mode: string | null; sentiment: string | null; topic_json: string | null; birth_scene_heat: number | null; root_id: string | null; source: string | null; author_id: string | null; attention_tier: string | null; created_at_sim: number }
         | undefined;
       if (!r) return undefined;
       const out: SimPostMeta = { postId: r.post_id, createdAtSim: r.created_at_sim };
@@ -443,6 +531,7 @@ export class NpcStateStore {
       if (r.root_id !== null) out.rootId = r.root_id;
       if (r.source !== null) out.source = r.source as 'pool' | 'llm' | 'inventory';
       if (r.author_id !== null) out.authorId = r.author_id;
+      if (r.attention_tier !== null) out.attentionTier = r.attention_tier as AttentionTier;
       return out;
     } catch (err) {
       logger.error(`sim_post_meta get failed for ${postId}:`, err);
@@ -464,6 +553,7 @@ export class NpcStateStore {
         root_id: meta.rootId ?? null,
         source: meta.source ?? null,
         author_id: meta.authorId ?? null,
+        attention_tier: meta.attentionTier ?? null,
         created_at_sim: meta.createdAtSim,
       });
     } catch (err) {
@@ -477,7 +567,7 @@ export class NpcStateStore {
     try {
       const rows = this.metaInflatableStmt.all({ windowStart: windowStartSim, limit }) as Array<{
         post_id: string; author_id: string; birth_scene_heat: number | null; created_at_sim: number;
-        injected_likes: number; injected_views: number; injected_reposts: number;
+        injected_likes: number; injected_views: number; injected_reposts: number; injected_replies: number; attention_tier: string | null;
       }>;
       return rows.map((r) => ({
         postId: r.post_id,
@@ -487,6 +577,8 @@ export class NpcStateStore {
         injectedLikes: r.injected_likes,
         injectedViews: r.injected_views,
         injectedReposts: r.injected_reposts,
+        injectedReplies: r.injected_replies,
+        ...(r.attention_tier ? { attentionTier: r.attention_tier as AttentionTier } : {}),
       }));
     } catch (err) {
       logger.error('sim_post_meta listInflatable failed:', err);
@@ -494,11 +586,21 @@ export class NpcStateStore {
     }
   }
 
-  /** 灌水写回：绝对写入某帖的累计已注入量（只增收敛，由 System 保证单调）。 */
-  setInjectedCounts(postId: string, likes: number, views: number, reposts: number): void {
+  /** 真人升档（§5.2）：把某帖注意力档位抬到 tier（只抬不降由调用方按 tierRank 保证；tier 列即去重闸）。 */
+  upTierPost(postId: string, tier: AttentionTier): void {
+    if (!this.db) return;
+    try {
+      this.db.prepare('UPDATE sim_post_meta SET attention_tier = ? WHERE post_id = ?').run(tier, postId);
+    } catch (err) {
+      logger.error(`sim_post_meta upTier failed for ${postId}:`, err);
+    }
+  }
+
+  /** 灌水写回：绝对写入某帖的累计已注入量（只增收敛，由 System 保证单调）。replies=回复数注入累计（§5.3）。 */
+  setInjectedCounts(postId: string, likes: number, views: number, reposts: number, replies: number): void {
     if (!this.metaInjectStmt) return;
     try {
-      this.metaInjectStmt.run({ post_id: postId, likes: Math.round(likes), views: Math.round(views), reposts: Math.round(reposts) });
+      this.metaInjectStmt.run({ post_id: postId, likes: Math.round(likes), views: Math.round(views), reposts: Math.round(reposts), replies: Math.round(replies) });
     } catch (err) {
       logger.error(`sim_post_meta setInjected failed for ${postId}:`, err);
     }
@@ -865,6 +967,71 @@ export class NpcStateStore {
         .run(JSON.stringify(progress), nextAtSim, state, id);
     } catch (err) {
       logger.error(`publish plan advance failed for #${id}:`, err);
+    }
+  }
+
+  // —— 推送级联队列（L5-4，设计 m5-content-production.md §5：注意力配给的延迟反应）——
+
+  /** 批量入队若干条延迟反应（一条顶层帖发出/升档时排一批）。 */
+  enqueueCascadeReactions(rows: NewCascadeReaction[]): void {
+    if (!this.db || !rows.length) return;
+    try {
+      const stmt = this.db.prepare(`
+        INSERT INTO cascade_reaction (root_post_id, parent_post_id, topic, tier, depth, pool_only, next_at_sim, created_at_sim, language)
+        VALUES (@root_post_id, @parent_post_id, @topic, @tier, @depth, @pool_only, @next_at_sim, @created_at_sim, @language)
+      `);
+      const tx = this.db.transaction((rs: NewCascadeReaction[]) => {
+        for (const r of rs) {
+          stmt.run({
+            root_post_id: r.rootPostId,
+            parent_post_id: r.parentPostId,
+            topic: r.topic ?? null,
+            tier: r.tier,
+            depth: r.depth,
+            pool_only: r.poolOnly ? 1 : 0,
+            next_at_sim: r.nextAtSim,
+            created_at_sim: r.nextAtSim,
+            language: r.language ?? null,
+          });
+        }
+      });
+      tx(rows);
+    } catch (err) {
+      logger.error('cascade reaction enqueue failed:', err);
+    }
+  }
+
+  /** 到点待点火的反应（pending 且 next_at_sim <= simNow），按到期先后。 */
+  listDueCascadeReactions(simNow: number, limit: number): CascadeReaction[] {
+    if (!this.db) return [];
+    try {
+      const rows = this.db
+        .prepare("SELECT * FROM cascade_reaction WHERE state = 'pending' AND next_at_sim <= ? ORDER BY next_at_sim ASC LIMIT ?")
+        .all(simNow, limit) as CascadeReactionRow[];
+      return rows.map(rowToCascadeReaction);
+    } catch {
+      return [];
+    }
+  }
+
+  /** 点火后标记结果（done=发出/aborted=父帖没了或凑不出账号）。 */
+  advanceCascadeReaction(id: number, state: 'done' | 'aborted'): void {
+    if (!this.db) return;
+    try {
+      this.db.prepare('UPDATE cascade_reaction SET state = ? WHERE id = ?').run(state, id);
+    } catch (err) {
+      logger.error(`cascade reaction advance failed for #${id}:`, err);
+    }
+  }
+
+  /** 某条串已排/已发的反应条数（测试/观察用）。 */
+  countCascadeReactions(rootPostId: string): number {
+    if (!this.db) return 0;
+    try {
+      const r = this.db.prepare('SELECT COUNT(*) AS n FROM cascade_reaction WHERE root_post_id = ?').get(rootPostId) as { n: number };
+      return r.n;
+    } catch {
+      return 0;
     }
   }
 

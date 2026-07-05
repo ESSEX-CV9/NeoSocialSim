@@ -171,10 +171,8 @@ async function stepFsm(entity: Entity, ctx: EngineCtx): Promise<void> {
       // 她的动作只来自意向闹钟与事件唤起的 RP 回合；FSM 只维持在线节律供观察。
       if (isAgentDriven(entity)) break;
       if (rng() < pBrowsingToComposing(entity, simNow, tuning)) { setState(entity, 'Composing', simNow); break; }
-      const outcome = await browseAndReact(entity, ctx, rng);
-      if (entity.activity.state === 'Browsing' && outcome.enteredThreadId) {
-        setState(entity, 'InThread', simNow, { targetPostId: outcome.enteredThreadId });
-      }
+      // 浏览只顺手点赞（回复量已改由推送级联配给）；被回复而进串接话由 receiveReply 触发。
+      await browseAndReact(entity, ctx, rng);
       break;
     }
 

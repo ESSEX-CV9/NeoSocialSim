@@ -9,6 +9,8 @@ import type { FactionRivals } from './sm/faction-rivals.js';
 import { TopicRegistry, allowedStancesFor, topicRelationOf } from './sm/topic-registry.js';
 import { commitPost, type CommitCtx, type CommitSpec, type Poster } from './sm/commit.js';
 import { modeForIntent } from './sm/content.js';
+import { scheduleCascadeForPost } from './sm/cascade.js';
+import type { AttentionTier } from './sm/attention.js';
 import { req } from './sm/util.js';
 import type { AmbientRoster } from '../ambient/ambient-roster.js';
 import { logger } from '../logger.js';
@@ -114,6 +116,8 @@ export class PackagePublisher implements System {
       scene: plan.topic,
       topic: { scene: plan.topic, bindings: {} },
       source: 'inventory',
+      // 打包串根 = 高档热帖（供级联轻度补挂散装库存回复、并放行回复数注水）。
+      ...(node.parentIdx === -1 ? { attentionTier: req<AttentionTier>(this.tuning, 'attention.packagedRootTier') } : {}),
       ...(node.stance !== 'neutral' ? { mode: modeForIntent(node.stance, this.tuning), intent: node.stance } : {}),
       ...(node.parentIdx >= 0
         ? {
@@ -140,6 +144,19 @@ export class PackagePublisher implements System {
     }
     progress.push({ postId: r.id, userId: publisher.profile.userId });
     logger.info(`📤 打包发布「${plan.topic}」第 ${idx + 1}/${plan.nodes.length} 楼 by ${publisher.profile.displayName}：「${node.text}」`);
+    // 打包串根（高档热帖）额外排级联回复，散装库存补挂到自带回复树之外（§5.1 高档=打包自带+散装领取）。
+    if (node.parentIdx === -1) {
+      scheduleCascadeForPost({
+        store: this.store,
+        tuning: this.tuning,
+        rng,
+        simNow,
+        tier: req<AttentionTier>(this.tuning, 'attention.packagedRootTier'),
+        rootPostId: r.id,
+        topic: plan.topic,
+        ...(plan.language ? { language: plan.language } : {}),
+      });
+    }
     this.finishStep(plan, progress, simNow, rng);
   }
 

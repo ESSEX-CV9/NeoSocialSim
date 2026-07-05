@@ -27,6 +27,10 @@ export interface TopicInfo {
   /** 参考关键词 / 常见说法（长青 = def.keywords，活跃 = tags）：供 LLM 帖打话题标记时的文本信号匹配。 */
   keywords: string[];
   lifespan: 'evergreen' | 'topical';
+  /** 话题热度 0..1（活跃 = world.db topics.heat；长青 = tuning attention.evergreenHeat）：注意力判档输入之一。 */
+  heat: number;
+  /** 话题阶段（活跃 = world.db topics.stage：emerging/peak/retired；长青无）。 */
+  stage?: string;
   /** 活跃话题来源（world.db topics 表 id）；长青无。 */
   sourceTopicId?: number;
 }
@@ -67,6 +71,8 @@ export class TopicRegistry {
   async refresh(): Promise<void> {
     const worldId = this.tuning.worldId;
     if (!worldId) return;
+    // 长青话题的默认热度（暖档→氛围号发长青帖=mid，见 attention.classifyTier）。
+    const evergreenHeat = this.tuning.get<number>('attention.evergreenHeat') ?? 0.5;
     const next = new Map<string, TopicInfo>();
     try {
       let text = fs.readFileSync(path.join(this.dataDir, 'worlds', worldId, 'evergreen-topics.json'), 'utf-8');
@@ -78,6 +84,7 @@ export class TopicRegistry {
           audience: Array.isArray(def.audience) ? def.audience : [],
           keywords: Array.isArray(def.keywords) ? def.keywords : [],
           lifespan: 'evergreen',
+          heat: evergreenHeat,
         });
       }
     } catch {
@@ -85,9 +92,17 @@ export class TopicRegistry {
     }
     try {
       const r = await this.api.getActiveTopics(this.adminToken);
-      for (const t of (r.topics ?? []) as Array<{ id: number; title: string; tags?: string[] }>) {
+      for (const t of (r.topics ?? []) as Array<{ id: number; title: string; tags?: string[]; heat?: number; stage?: string }>) {
         const tags = Array.isArray(t.tags) ? t.tags : [];
-        next.set(t.title, { name: t.title, audience: tags, keywords: tags, lifespan: 'topical', sourceTopicId: t.id });
+        next.set(t.title, {
+          name: t.title,
+          audience: tags,
+          keywords: tags,
+          lifespan: 'topical',
+          heat: typeof t.heat === 'number' ? t.heat : evergreenHeat,
+          ...(t.stage !== undefined ? { stage: t.stage } : {}),
+          sourceTopicId: t.id,
+        });
       }
     } catch (err) {
       // 拉取失败：保留上次快照里的活跃条目，不让消费端瞬间失明

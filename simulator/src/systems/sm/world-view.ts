@@ -2,6 +2,7 @@ import type { PoolShape } from '@socialsim/shared';
 import type { ApiClient } from '../../api-client.js';
 import type { NpcStateStore } from '../../state/npc-state-store.js';
 import type { PostTopic, Sentiment } from '../../state/inner-state.js';
+import type { AttentionTier } from './attention.js';
 
 /**
  * 引擎读真站的"帖子视图"：把社交站 PostView 映射成状态机期望的形态（对应 sim-lab 的 LabPost）。
@@ -26,6 +27,8 @@ export interface WorldPost {
   birthSceneHeat?: number;
   /** 正文来源注解（我们发的帖才有）：半 LLM 回帖路由按它判"父帖是不是罐头/模板贴"。真人帖无此字段。 */
   source?: 'pool' | 'llm' | 'inventory';
+  /** 注意力档位（顶层帖才有：high/mid/low）。真人升档扫描 / 级联判档读它。真人帖无此字段。 */
+  attentionTier?: AttentionTier;
   /** 真实计数（来自 PostView，Phase 2 可见度直接用真实曝光；Phase 3 注水叠加于其上）。 */
   likeCount: number;
   replyCount: number;
@@ -132,6 +135,7 @@ export class WorldView {
     if (meta?.topic !== undefined) wp.topic = meta.topic;
     if (meta?.birthSceneHeat !== undefined) wp.birthSceneHeat = meta.birthSceneHeat;
     if (meta?.source !== undefined) wp.source = meta.source;
+    if (meta?.attentionTier !== undefined) wp.attentionTier = meta.attentionTier;
     return wp;
   }
 }

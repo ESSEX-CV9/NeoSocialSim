@@ -21,10 +21,6 @@ import { gainFollowers } from '../followers.js';
  * 这是「一来一回」的机制起点（撕逼升级 Beefing 属 Phase 3）。忠实移植自 sim-lab `systems/reply-system.ts`。
  */
 
-export interface ReactOutcome {
-  enteredThreadId?: string;
-}
-
 function replyProb(entity: Entity, rel: number, tuning: TuningGet): number {
   const base = tuning.n('reaction.replyBaseProb');
   const ef = tuning.n('reaction.replyEnergyFactor');
@@ -92,20 +88,22 @@ export async function doLike(entity: Entity, post: WorldPost, ctx: EngineCtx): P
 }
 
 /**
- * 回复一条帖。forcedIntent 用于（Phase 3）Beefing；否则走 intent 决策。返回 true=回了。
- * Phase 2 确定性：决定即建帖（half_llm 现场生成留 Phase 5）。
+ * 回复一条帖并落地，返回新回复的 { id, rootId, 实际 intent }（失败/无内容返回 null）。
+ * 立场层（决意图/话题）→ 措辞层（内容来源产文字，按 drivingMode 路由）→ commit → 后果（精力/记忆/关系/
+ * 被回复者 receiveReply）。级联调度器要拿到新回复 id 才能往下接楼中楼，故与"只判回没回"的 doReply 分开。
+ * opts.forcedIntent：撕逼等指定立场；opts.poolOnly：级联的低档/深层填充位，强制只用模板（跳过 LLM/库存）。
  */
-export async function doReply(
+export async function renderAndCommitReply(
   entity: Entity,
   post: WorldPost,
   ctx: EngineCtx,
   rng: () => number,
-  forcedIntent?: ReplyIntent,
-): Promise<boolean> {
+  opts?: { forcedIntent?: ReplyIntent; poolOnly?: boolean },
+): Promise<{ id: string; rootId: string; intent: ReplyIntent } | null> {
   const pools = ctx.pools();
   const tuning = ctx.tuning;
   // —— 立场层（确定性）：决定回复意图与话题，产出结构化动作请求 ——
-  let intent = forcedIntent ?? decideReplyIntent(entity, post, rng, tuning, ctx.rivals);
+  let intent = opts?.forcedIntent ?? decideReplyIntent(entity, post, rng, tuning, ctx.rivals);
   // 敌意回复骂"对手阵营的产品"（不继承本帖话题）；非敌意继承父帖话题接话。
   let topic = post.topic;
   if (sentimentOfIntent(intent) === 'hostile') {
@@ -116,9 +114,13 @@ export async function doReply(
   }
   const sentiment = sentimentOfIntent(intent);
 
-  // —— 措辞层：交内容来源产文字（模板/库存/大模型，按 drivingMode 路由）——
-  const rc = await ctx.contentSource.render({ entity, shape: 'reply', intent, topic: topic ?? null, parentPost: post }, ctx, rng);
-  if (!rc) return false;
+  // —— 措辞层：交内容来源产文字（模板/库存/大模型，按 drivingMode 路由；poolOnly 强制模板）——
+  const rc = await ctx.contentSource.render(
+    { entity, shape: 'reply', intent, topic: topic ?? null, parentPost: post, ...(opts?.poolOnly ? { poolOnly: true } : {}) },
+    ctx,
+    rng,
+  );
+  if (!rc) return null;
 
   const r = await commitPost(
     entity,
@@ -139,7 +141,7 @@ export async function doReply(
     },
     ctx,
   );
-  if (!r) return false;
+  if (!r) return null;
 
   spendEnergy(entity, energyCosts(tuning).reply);
   addMemory(entity, { type: 'replied_to', to: post.authorId, postId: r.id, at: ctx.simNow }, tuning);
@@ -154,7 +156,22 @@ export async function doReply(
     postId: r.id,
   }, ctx.statusQueue, tuning);
   if (author) receiveReply(author, { id: r.id, rootId: r.rootId, replyToId: post.id, sentiment, text: rc.text, source: rc.source }, entity, ctx, rng);
-  return true;
+  return { id: r.id, rootId: r.rootId, intent };
+}
+
+/**
+ * 回复一条帖。forcedIntent 指定立场（撕逼）；否则走 intent 决策。返回 true=回了。
+ * 定向接话（watchThread）用；顶层帖下的常规回复量已改由推送级联配给（见 cascade-scheduler）。
+ */
+export async function doReply(
+  entity: Entity,
+  post: WorldPost,
+  ctx: EngineCtx,
+  rng: () => number,
+  forcedIntent?: ReplyIntent,
+): Promise<boolean> {
+  const r = await renderAndCommitReply(entity, post, ctx, rng, forcedIntent !== undefined ? { forcedIntent } : undefined);
+  return r !== null;
 }
 
 /** 被回复者收到回复的后果：mood/关系/记忆 + 非戏剧态下进 InThread（敌意升级 Beefing 属 Phase 3）。 */
@@ -221,16 +238,15 @@ function receiveReply(
 }
 
 /**
- * Browsing 一拍：只瞥一小批新帖、最多做一件事（点一个赞 或 回一条）。
- * 赞高频默认、靠跨 tick 细水长流；回复中频、需话题、被关系拉动。浏览推进靠标 seen。
+ * Browsing 一拍：只瞥一小批新帖、顺手点一个赞。
+ * **顶层帖下的回复量已改由推送级联按注意力档位配给**（见 cascade-scheduler）——浏览不再自发回帖，
+ * 免得回复平摊到所有帖上、把 LLM/库存成本花在没人看的位置。赞仍走浏览（高频、跨 tick 细水长流）。
+ * 被回复而进串接话（定向环）由 receiveReply→InThread→watchThread 保留，不经此。
  */
-export async function browseAndReact(entity: Entity, ctx: EngineCtx, rng: () => number): Promise<ReactOutcome> {
-  const t = tg(ctx);
+export async function browseAndReact(entity: Entity, ctx: EngineCtx, rng: () => number): Promise<void> {
   const limit = req<number>(ctx.tuning, 'reaction.browseScanLimit');
   const ignore = req<number>(ctx.tuning, 'reaction.ignoreBelowRelevance');
   const likeBase = req<number>(ctx.tuning, 'reaction.likeBaseProb');
-  const novPenalty = req<number>(ctx.tuning, 'memory.replyNoveltyPenalty');
-  const outcome: ReactOutcome = {};
 
   const candidates = ctx.view
     .recentPosts(limit)
@@ -243,7 +259,7 @@ export async function browseAndReact(entity: Entity, ctx: EngineCtx, rng: () => 
     }))
     .filter((x) => x.rel >= ignore)
     .sort((a, b) => b.rel * b.vis * b.sat - a.rel * a.vis * a.sat);
-  if (!candidates.length) return outcome;
+  if (!candidates.length) return;
 
   // 撞到这些话题就记一笔厌倦（同场景一拍只记一次）。
   const seenScenes = new Set<string>();
@@ -254,38 +270,11 @@ export async function browseAndReact(entity: Entity, ctx: EngineCtx, rng: () => 
     }
   }
 
-  // ① 回复（至多一条）：取最相关、还没考虑过回复的帖。「有话题」是模板措辞的需要（组装靠 topic 贴合父帖）；
-  // 半 LLM 措辞读父帖原文，不依赖 topic——LLM 帖（无 sim_post_meta topic）也可被它回。
-  const replyCand = candidates.find((x) => (x.post.topic || usesLlmContent(entity)) && !entity.flags.seen.has(x.post.id));
-  if (replyCand) {
-    entity.flags.seen.add(replyCand.post.id);
-    let p = replyProb(entity, replyCand.rel, t) * relationshipPull(entity, replyCand.post.authorId, ctx.tuning) * replyCand.vis * replyCand.sat;
-    if (repliedToRecently(entity, replyCand.post.authorId, ctx.simNow, ctx.tuning)) p *= novPenalty;
-    if (rng() < p) {
-      if (usesLlmContent(entity)) {
-        // 半 LLM：回复是完整 CA→RP 管线（几十秒级），脱钩执行不阻塞 tick（agentBusy 防重入）。
-        // 不同步进 InThread——成功与否未知；串内跟进靠 receiveReply 的后续事件自然发生。
-        if (!entity.flags.agentBusy) {
-          void doReply(entity, replyCand.post, ctx, rng).catch((err) =>
-            ctx.log(`半 LLM 回复失败 @${entity.profile.handle}：${String(err)}`),
-          );
-        }
-        return outcome;
-      }
-      const replied = await doReply(entity, replyCand.post, ctx, rng);
-      if (replied) {
-        outcome.enteredThreadId = replyCand.post.rootId;
-        return outcome;
-      }
-    }
-  }
-
-  // ② 点赞（至多一个）：取最相关、我还没赞过的帖。
+  // 点赞（至多一个）：取最相关、我还没赞过的帖。
   const likeCand = candidates.find((x) => !entity.flags.liked.has(x.post.id));
   if (likeCand && rng() < likeBase * Math.min(1, likeCand.rel) * likeCand.vis * likeCand.sat) {
     await doLike(entity, likeCand.post, ctx);
   }
-  return outcome;
 }
 
 /** InThread：只盯本串新回复，相关就接话。返回是否还有动静。 */

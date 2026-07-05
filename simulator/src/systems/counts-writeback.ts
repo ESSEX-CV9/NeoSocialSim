@@ -57,6 +57,7 @@ export class CountsWriteback implements System {
 
     // 二、顶层帖计数注水。
     const c = req<CountsFormulaTuning>(this.tuning, 'counts');
+    const ri = req<{ enabled: boolean; minRealFloor: number; sliceFrac: number; maxSlice: number }>(this.tuning, 'counts.replyInject');
     const windowHours = req<number>(this.tuning, 'counts.activeWindowSimHours');
     const maxPosts = req<number>(this.tuning, 'counts.writebackMaxPostsPerRun');
     const windowStart = tick.simTime - windowHours * SIM_MS_PER_HOUR;
@@ -91,9 +92,9 @@ export class CountsWriteback implements System {
 
       for (const p of authorPosts) {
         const rc = realCounts.get(p.postId);
-        // 速度倍率只吃真实互动：真站赞含已注入部分，须减去才不自我放大。
+        // 速度倍率/垫底只吃真实互动：真站计数含已注入部分，须减去才不自我放大（回复同赞）。
         const realLikes = Math.max(0, (rc?.likes ?? 0) - p.injectedLikes);
-        const realReplies = rc?.replies ?? 0;
+        const realReplies = Math.max(0, (rc?.replies ?? 0) - p.injectedReplies);
         const ageSimMs = tick.simTime - p.createdAtSim;
         // 死帖判定（注水不算"有人理"）：在注水增量判空前先做，冷帖也照判。
         judgeDeadPost(entity, p.postId, ageSimMs, realLikes, realReplies, tick.simTime, this.tuning);
@@ -104,14 +105,22 @@ export class CountsWriteback implements System {
         const dViews = Math.max(0, target.views - p.injectedViews);
         const dLikes = Math.max(0, target.likes - p.injectedLikes);
         const dReposts = Math.max(0, target.reposts - p.injectedReposts);
-        if (dViews === 0 && dLikes === 0 && dReposts === 0) continue;
+        // 回复数注水（§5.3）：仅高档串根、真实回复够垫底，只盖一小截「被折叠的更多回复」；低/中档永不注、只增收敛。
+        let injectedRepliesAbs = p.injectedReplies;
+        if (ri.enabled && p.attentionTier === 'high' && realReplies >= ri.minRealFloor) {
+          const slice = Math.min(Math.round(realReplies * ri.sliceFrac), ri.maxSlice);
+          injectedRepliesAbs = Math.max(p.injectedReplies, slice); // 只增不减（避免与真站计数脱同步）
+        }
+        const dReplies = Math.max(0, injectedRepliesAbs - p.injectedReplies);
+        if (dViews === 0 && dLikes === 0 && dReposts === 0 && dReplies === 0) continue;
         try {
           await this.api.adminUpdateCounts(this.adminToken, p.postId, {
             ...(dViews > 0 ? { viewCount: dViews } : {}),
             ...(dLikes > 0 ? { likeCount: dLikes } : {}),
             ...(dReposts > 0 ? { repostCount: dReposts } : {}),
+            ...(dReplies > 0 ? { replyCount: dReplies } : {}),
           });
-          this.store.setInjectedCounts(p.postId, target.likes, target.views, target.reposts);
+          this.store.setInjectedCounts(p.postId, target.likes, target.views, target.reposts, injectedRepliesAbs);
         } catch (err) {
           logger.warn(`计数注水写回失败 ${p.postId}: ${String(err)}`);
         }

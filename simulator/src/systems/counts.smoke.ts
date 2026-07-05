@@ -128,10 +128,10 @@ async function run(): Promise<void> {
   ok(inflatable.some((p) => p.postId === 'p1'), 'C2 顶层帖进候选');
   ok(!inflatable.some((p) => p.postId === 'r1'), 'C3 回复（root≠self）不进候选（回复不注水）');
   ok(!inflatable.some((p) => p.postId === 'old'), 'C4 活跃窗口外的帖不进候选');
-  store.setInjectedCounts('p1', 12, 300, 3);
+  store.setInjectedCounts('p1', 12, 300, 3, 0);
   const back = store.listInflatablePosts(windowStart, 200).find((p) => p.postId === 'p1')!;
   ok(back.injectedLikes === 12 && back.injectedViews === 300 && back.injectedReposts === 3, 'C5 已注入量绝对写回读一致');
-  store.setInjectedCounts('p1', 0, 0, 0); // 复位，供 D 从零算
+  store.setInjectedCounts('p1', 0, 0, 0, 0); // 复位，供 D 从零算
 
   console.log('D. 写回 System');
   const api = new FakeApi();

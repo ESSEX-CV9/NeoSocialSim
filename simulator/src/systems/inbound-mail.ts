@@ -3,6 +3,8 @@ import type { Entity } from '../ecs/types.js';
 import type { EngineCtx } from './sm/engine-ctx.js';
 import type { WorldPost } from './sm/world-view.js';
 import { recordNpcEvent } from './status-writeback-queue.js';
+import { scheduleCascadeForPost } from './sm/cascade.js';
+import { tierRank, type AttentionTier } from './sm/attention.js';
 import { req } from './sm/util.js';
 import { logger } from '../logger.js';
 
@@ -20,6 +22,12 @@ import { logger } from '../logger.js';
  *
  * 类型映射：reply/quote/mention → 近身事件 + 可唤起 RP 回合（走既有内容盲频率闸）；
  * like → 只进流水（量大不值得逐条判断，与引擎内路径一致）；repost/follow → 流水 + Status 攒批。
+ *
+ * 真人升档（L5-4 §5.2）：本模块也是"真人到场"的唯一可靠信号口。真人 reply/quote/mention 我的低/中档帖
+ * → 把那条串的根升到高档 + 高优先级联补回复（"真人来了这串必须活"）。纯模拟号（pure_sim）也纳入扫描
+ * 只为此升档（它们发的正是低档底噪帖）；纯 LLM 号帖本就高档、升档对它是 no-op，但沿用它的既有全扫。
+ * 点赞不触发升档（用户定：避免赞一下就冒出假回复）。氛围号顶层帖默认关（ambient.topLevelPostsPerTickPerAccount=0），
+ * 底噪顶层帖实为 pure_sim 所发，故驱动号覆盖即完整覆盖当前配置。
  */
 
 interface NotificationItem {
@@ -36,7 +44,9 @@ const WAKE_TYPES = new Set(['reply', 'quote', 'mention']);
 const STATUS_BLIND_TYPES = new Set(['like']);
 
 export async function scanInboundMail(entity: Entity, ctx: EngineCtx): Promise<void> {
-  if (entity.profile.drivingMode !== 'pure_llm') return;
+  const dm = entity.profile.drivingMode;
+  // 纯 LLM：既送近身事件/唤起回合、又检测真人升档；纯模拟号：只为真人升档而扫。其余不扫。
+  if (dm !== 'pure_llm' && dm !== 'pure_sim') return;
   const token = entity.auth?.token;
   if (!token) return;
 
@@ -79,6 +89,10 @@ export async function scanInboundMail(entity: Entity, ctx: EngineCtx): Promise<v
   for (const it of fresh) {
     // 发起者是被驱动账号 → 引擎内路径已送达，跳过（分流去重）
     if (ctx.entityMap.has(String(it.actor.id))) continue;
+    // 真人升档（§5.2）：真人 reply/quote/mention 我的帖 → 把那条串升档 + 高优先级联补回复。
+    if (WAKE_TYPES.has(it.type) && it.postId !== null) await maybeUpTierThread(entity, ctx, it);
+    // 纯模拟号到此为止（无 RP 回合、不记近身事件；它只为升档而扫）。
+    if (dm !== 'pure_llm') continue;
     const ev = await toEvent(it, ctx);
     if (!ev) continue;
     recordNpcEvent(entity, ev.event, ctx.statusQueue, ctx.tuning, !STATUS_BLIND_TYPES.has(it.type));
@@ -87,6 +101,45 @@ export async function scanInboundMail(entity: Entity, ctx: EngineCtx): Promise<v
   entity.flags.lastSeenNotificationId = maxId;
 
   if (wake) ctx.rpRounds?.maybeRunReact(entity, wake.ev, wake.parent, ctx);
+}
+
+/**
+ * 真人升档（§5.2）：真人（外部账号）碰了我这条串 → 把串根升到高档并排一批高优先级联回复。
+ * 只抬不降、抬过即幂等（tier 列本身是去重闸）；根不是我们发的（无档位）则不升。
+ */
+async function maybeUpTierThread(entity: Entity, ctx: EngineCtx, it: NotificationItem): Promise<void> {
+  if (!req<boolean>(ctx.tuning, 'attention.upTier.onReply')) return; // 总开关（默认真人回复触发）
+  const toTier = req<AttentionTier>(ctx.tuning, 'attention.upTier.toTier');
+  const touched = await ctx.view.postById(String(it.postId!));
+  if (!touched) return;
+  // 找这条串的根：touched 是我的帖→它的 root；touched 是真人的回复→取它回的我帖的 root。
+  let rootId: string | undefined;
+  if (touched.authorId === entity.profile.userId) rootId = touched.rootId;
+  else if (touched.replyToId) rootId = ctx.store.getPostMeta(touched.replyToId)?.rootId ?? touched.replyToId;
+  if (!rootId) return;
+
+  const meta = ctx.store.getPostMeta(rootId);
+  if (!meta?.authorId) return; // 根不是我们发的 → 无档位可升
+  const cur = meta.attentionTier;
+  if (cur && tierRank(cur) >= tierRank(toTier)) return; // 已达/超目标 → 幂等，不重复升档与级联
+
+  ctx.store.upTierPost(rootId, toTier);
+  const rng = ctx.runtime.rngFor(`uptier:${rootId}`, ctx.tickNumber);
+  const delay = req<{ min: number; max: number }>(ctx.tuning, 'attention.upTier.delaySimMin');
+  scheduleCascadeForPost({
+    store: ctx.store,
+    tuning: ctx.tuning,
+    rng,
+    simNow: ctx.simNow,
+    tier: toTier,
+    rootPostId: rootId,
+    ...(meta.topic?.scene ? { topic: meta.topic.scene } : {}),
+    ...(ctx.worldLanguage ? { language: ctx.worldLanguage } : {}),
+    countRange: req<[number, number]>(ctx.tuning, 'attention.upTier.reactionCount'),
+    firstDelay: delay,
+    gap: delay,
+  });
+  logger.info(`⬆️ 真人升档：串根 ${rootId} → ${toTier}（@${entity.profile.handle} 收到真人 ${it.type}），排级联补回复`);
 }
 
 /** 通知条目 → 近身事件（reply/quote/mention 连帖子全文一起取，供唤起回合当上文）。 */

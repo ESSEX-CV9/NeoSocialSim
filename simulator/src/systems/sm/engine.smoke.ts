@@ -22,7 +22,7 @@ import { ContentRouter } from '../../content-source/router.js';
 
 /**
  * Phase 2 引擎冒烟（离线，不连社交站）：自带最小 fixture（不依赖任何预置世界）+ Mock ApiClient，
- * 验证 FSM→内容来源(模板)→发帖→sim_post_meta 落注解、浏览→回复挂父帖、状态机编排不抛。
+ * 验证 FSM→内容来源(模板)→发帖→sim_post_meta 落注解、浏览→点赞（回复改由级联配给）、状态机编排不抛。
  * 全部 fixture（npc-profiles + scene-pools，复用全局 grammars/components）现写现清，跑：
  *   npm run smoke:engine -w @socialsim/simulator
  */
@@ -63,6 +63,9 @@ class FakeApi {
   }
   likePost(_token: string, postId: string): Promise<void> {
     const p = this.posts.find((x) => x.id === postId); if (p) p.likeCount++; return Promise.resolve();
+  }
+  getNotifications(): Promise<{ items: unknown[]; nextCursor: null }> {
+    return Promise.resolve({ items: [], nextCursor: null }); // 送信员空扫（升档检测无外部互动）
   }
 }
 
@@ -146,22 +149,19 @@ async function run(): Promise<void> {
   ok(metaCount >= 1, `sim_post_meta 落 ${metaCount} 条`);
   ok(withScene >= 1, `自帖带 scene 注解 ${withScene} 条`);
 
-  // 2) 浏览→回复挂父帖：刷新 feed（已有帖），驱动各号浏览直到出现一条回复。
-  let replied = false;
-  for (let i = 0; i < 60 && !replied; i++) {
+  // 2) 浏览→点赞：L5-4 起浏览只顺手点赞（顶层帖下的回复量改由推送级联配给，见 cascade.smoke）。
+  //    驱动各号浏览直到出现一个赞、且不产生任何回复（回复不再来自浏览）。
+  let liked = false;
+  for (let i = 0; i < 60 && !liked; i++) {
     await view.refresh(25);
     for (const e of entities) {
-      e.flags.seen.clear();
       const r = runtime.rngFor(e.profile.handle, 200 + i);
       await browseAndReact(e, ctxAt(SIM0 + i * 60_000, 200 + i), r);
-      if (api.posts.some((p) => p.replyToId != null)) { replied = true; break; }
+      if (api.posts.some((p) => p.likeCount > 0)) { liked = true; break; }
     }
   }
-  ok(replied, '浏览后产生回复（挂在父帖下）');
-  if (replied) {
-    const reply = api.posts.find((p) => p.replyToId != null)!;
-    ok(api.posts.some((p) => p.id === reply.replyToId), '回复的 replyToId 指向真实父帖');
-  }
+  ok(liked, '浏览后产生点赞');
+  ok(!api.posts.some((p) => p.replyToId != null), '浏览不再自发回帖（回复改由级联配给）');
 
   // 3) 编排器冒烟：强制 Browsing + 高精力，跑 30 tick，断言不抛、世界继续推进。
   for (const e of entities) { e.activity = { state: 'Browsing', enteredAt: SIM0 }; e.mood.energy = 95; e.mood.boredom = 95; }

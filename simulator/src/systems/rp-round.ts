@@ -16,6 +16,7 @@ import { buildPersonaPrompt, readCharacterProfile, type PromptTarget } from '../
 import { runContextAssembly } from '../agents/ca.js';
 import { commitPost } from './sm/commit.js';
 import { pickPostTopic } from './sm/topic-registry.js';
+import { resolveTopPostTier, scheduleCascadeForPost } from './sm/cascade.js';
 import { doLike } from './sm/reply.js';
 import { energyCosts, resetBoredom, spendEnergy } from './sm/mood.js';
 import { recordNpcEvent } from './status-writeback-queue.js';
@@ -324,12 +325,24 @@ export class RpRoundRunner {
           const scene = pickPostTopic(ctx.topics, entity.profile.factions, entity.profile.interests, ctx.rivals, outcome.submitted);
           if (scene) postTopic = { scene, topic: { scene, bindings: {} } };
         }
+        // 注意力判档（仅顶层帖）：主角是核心号 → 恒高档 → 级联给她配足回复。
+        const tier =
+          shape === 'standalone'
+            ? resolveTopPostTier({
+                drivingMode: entity.profile.drivingMode,
+                ...(postTopic ? { topicName: postTopic.scene, scene: postTopic.scene } : {}),
+                ...(ctx.topics ? { topics: ctx.topics } : {}),
+                runtime: ctx.runtime,
+                tuning: this.tuning,
+              })
+            : undefined;
         const r = await commitPost(entity, {
           text: outcome.submitted,
           shape,
           ...(shape === 'reply' && targetId ? { replyToId: targetId, rootId: replyRootId ?? targetId } : {}),
           ...(shape === 'quote' && targetId ? { quoteOfId: targetId } : {}),
           ...(postTopic ? { scene: postTopic.scene, topic: postTopic.topic } : {}),
+          ...(tier ? { attentionTier: tier } : {}),
           source: 'llm',
           ...(mediaIds.length ? { mediaIds } : {}),
         }, ctx);
@@ -354,6 +367,19 @@ export class RpRoundRunner {
             postId: r.id,
           }, ctx.statusQueue, this.tuning);
           ctx.log(`📝 ${entity.profile.displayName}（RP 回合·${shape}）发出：「${outcome.submitted}」${mediaNote}`);
+          // 主角顶层帖（有话题标记的）按档位排级联回复，好让状态机号/氛围号来接茬。
+          if (tier && postTopic) {
+            scheduleCascadeForPost({
+              store: this.store,
+              tuning: this.tuning,
+              rng: ctx.runtime.rngFor(`cascade:${r.id}`, ctx.tickNumber),
+              simNow: ctx.simNow,
+              tier,
+              rootPostId: r.id,
+              topic: postTopic.scene,
+              ...(entity.profile.language ? { language: entity.profile.language } : ctx.worldLanguage ? { language: ctx.worldLanguage } : {}),
+            });
+          }
         }
       }
       if (trigger.kind === 'intent') {

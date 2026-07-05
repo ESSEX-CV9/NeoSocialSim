@@ -54,6 +54,27 @@
     "deadPostAfterMin": 45,
     "relationshipPull": { "strangerBase": 1.0, "salienceWeight": 0.6, "affinityAbsWeight": 0.5, "max": 1.8 }
   },
+  "attention": {
+    "_note": "注意力档位（零 LLM 确定性分档，设计 m5-content-production.md §5.1/§5.4）：一条顶层帖发出时按「发帖号身份 + 话题热度 + 真人信号」判高/中/低档，档位决定级联给它配几条回复（见 cascade）。tierByDrivingMode=各驱动模式的基础档（主角/核心号 high、氛围/纯模拟号 low）；heatTierThresholds=话题热度(0..1)分暖/热两档的阈值；heatBumpCap=热度最多把 low 抬到哪档（抬到 mid，不许抬到 high——high 只留给核心号与打包热帖）；evergreenHeat=长青话题的默认热度值（→氛围号发长青帖=mid，复现 §5.4 锚点）；packagedRootTier=打包热帖串根的档位。upTier=真人动态升档(§5.2)：onReply/onLike=真人回复/点赞是否触发升档（点赞默认不触发，避免赞一下就冒出假回复）、toTier=升到哪档、reactionCount=升档后追加的级联回复条数区间、delaySimMin=这些回复的错峰模拟分钟(比常规更短=更快救活)。",
+    "tierByDrivingMode": { "pure_llm": "high", "half_llm": "high", "pure_sim": "low", "ambient": "low" },
+    "heatTierThresholds": { "warm": 0.5, "hot": 0.75 },
+    "heatBumpCap": "mid",
+    "evergreenHeat": 0.5,
+    "packagedRootTier": "high",
+    "upTier": { "onReply": true, "onLike": false, "toTier": "high", "reactionCount": [2, 4], "delaySimMin": { "min": 2, "max": 20 } }
+  },
+  "cascade": {
+    "_note": "推送式级联回复配给（设计 m5-content-production.md §5）：顶层帖按注意力档位(见 attention)往队列里排若干条「延迟反应」，引擎每 tick 到点派活、现挑合适账号领一条回复。reactionsByTier=各档排的反应条数区间(高档多、低档少或零)；firstDelaySimMin=首条反应距发帖的错峰模拟分钟；delaySimMin=相邻反应之间的错峰模拟分钟(陆续到达不扎堆)；maxDepth=楼中楼最大深度(0=只回根帖)；branchProb=一条反应发出后再往下追一条楼中楼的概率、branchDecay=每深一层概率乘的衰减；deepPoolOnlyDepth=到此深度起只用模板(深层没人细看)；lowTierPoolOnly=低档帖只用模板不领 LLM 库存；maxDrainPerTick=单 tick 最多点火的反应条数(超出顺延下 tick)。",
+    "reactionsByTier": { "high": [3, 6], "mid": [1, 2], "low": [0, 1] },
+    "firstDelaySimMin": { "min": 1, "max": 15 },
+    "delaySimMin": { "min": 3, "max": 40 },
+    "maxDepth": 2,
+    "branchProb": 0.35,
+    "branchDecay": 0.5,
+    "deepPoolOnlyDepth": 2,
+    "lowTierPoolOnly": true,
+    "maxDrainPerTick": 20
+  },
   "_moodNote": "情绪各维的 范围/基线/自衰减 已迁至通用参数注册表 global-config/params.json（唯一出处）。此处只留情绪专属机制：energy/boredom 专属动态、insecurity 对 valence 事件的放大、事件增减表 events。",
   "mood": {
     "insecurityValenceMult": 0.01,
@@ -201,7 +222,8 @@
     "writebackIntervalRealMs": 60000,
     "activeWindowSimHours": 72,
     "writebackMaxPostsPerRun": 200,
-    "_note": "计数注水（沉默的赞/转/浏览），按账号情况算：曝光=粉丝×reachCap×话题热度倍率(1+birthSceneHeat×topicHeatWeight)×速度倍率(1+真实赞×velPerLike+真实回×velPerReply)×抖动(1±jitterFrac)×饱和(1-exp(-viewGrowthPerMin×帖龄分钟))；赞注入=曝光×likeRate、转注入=曝光×repostRate（只灌顶层帖、回复保持真实数）。followerDefaults=各档位起始粉丝盘子区间(按 handle 确定性取)、followerGain=被赞/被友好回复涨粉量。writebackIntervalRealMs=写回 System 真实时间节流；activeWindowSimHours=只注水此模拟小时内的帖(更老的已饱和冻结)；writebackMaxPostsPerRun=单轮处理帖数上限(超出顺延下轮)。死帖判定窗见 reaction.deadPostAfterMin、失落幅度见 events.ownPostDead。"
+    "replyInject": { "enabled": true, "minRealFloor": 5, "sliceFrac": 0.4, "maxSlice": 30 },
+    "_note": "计数注水（沉默的赞/转/浏览），按账号情况算：曝光=粉丝×reachCap×话题热度倍率(1+birthSceneHeat×topicHeatWeight)×速度倍率(1+真实赞×velPerLike+真实回×velPerReply)×抖动(1±jitterFrac)×饱和(1-exp(-viewGrowthPerMin×帖龄分钟))；赞注入=曝光×likeRate、转注入=曝光×repostRate（只灌顶层帖、回复保持真实数）。followerDefaults=各档位起始粉丝盘子区间(按 handle 确定性取)、followerGain=被赞/被友好回复涨粉量。writebackIntervalRealMs=写回 System 真实时间节流；activeWindowSimHours=只注水此模拟小时内的帖(更老的已饱和冻结)；writebackMaxPostsPerRun=单轮处理帖数上限(超出顺延下轮)。replyInject=回复数注水(§5.3，只给高档串)：enabled=开关；minRealFloor=真实回复至少这么多条才注水(不足则回复数全真实)；sliceFrac=在真实行数之上再盖的比例、maxSlice=盖的绝对上限(表现为「还有N条被折叠」)；低/中档帖永不注水回复数。死帖判定窗见 reaction.deadPostAfterMin、失落幅度见 events.ownPostDead。"
   },
   "sceneHeat": {
     "postBump": 1.0,

@@ -5,6 +5,7 @@ import { commitPost } from './commit.js';
 import { usesLlmContent } from './activity.js';
 import { recordFormUse, samplePostForm } from './forms.js';
 import { recordNpcEvent } from '../status-writeback-queue.js';
+import { resolveTopPostTier, scheduleCascadeForPost } from './cascade.js';
 
 /**
  * 发顶层帖（standalone）的**调度**：状态机判定「该发了」后，把动作请求交给内容来源产文字、再落地发帖。
@@ -29,6 +30,17 @@ export async function composeTopPost(entity: Entity, ctx: EngineCtx, rng: () => 
   const rc = await ctx.contentSource.render(request, ctx, rng);
   if (!rc) return false;
 
+  // 注意力判档（发帖前算，此刻 sceneHeatOf = 加热前的环境热度）：档位决定级联给它配几条回复。
+  const topicName = rc.topic?.scene;
+  const tier = resolveTopPostTier({
+    drivingMode: entity.profile.drivingMode,
+    ...(topicName !== undefined ? { topicName } : {}),
+    ...(rc.scene !== undefined ? { scene: rc.scene } : {}),
+    ...(ctx.topics ? { topics: ctx.topics } : {}),
+    runtime: ctx.runtime,
+    tuning: ctx.tuning,
+  });
+
   const r = await commitPost(
     entity,
     {
@@ -40,11 +52,24 @@ export async function composeTopPost(entity: Entity, ctx: EngineCtx, rng: () => 
       ...(rc.poolId !== undefined ? { poolId: rc.poolId } : {}),
       ...(rc.grammar !== undefined ? { grammar: rc.grammar } : {}),
       source: rc.source,
+      attentionTier: tier,
       ...(rc.mediaIds?.length ? { mediaIds: rc.mediaIds } : {}),
     },
     ctx,
   );
   if (!r) return false;
+
+  // 按档位给这条帖排级联回复（延迟反应陆续到达；低档 0~1、中档 1~2、高档 3~6，见 tuning.cascade）。
+  scheduleCascadeForPost({
+    store: ctx.store,
+    tuning: ctx.tuning,
+    rng,
+    simNow: ctx.simNow,
+    tier,
+    rootPostId: r.id,
+    ...(topicName !== undefined ? { topic: topicName } : {}),
+    ...(entity.profile.language ? { language: entity.profile.language } : ctx.worldLanguage ? { language: ctx.worldLanguage } : {}),
+  });
   const mediaNote = r.mediaAttached ? `（配图 ${rc.mediaIds!.length} 张）` : '';
   entity.flags.lastPostAt = ctx.simNow;
   // 只有 LLM 真按形态指令产出时才记近期形态（降级落模板的不算——模板有自己的体裁挑选）。
