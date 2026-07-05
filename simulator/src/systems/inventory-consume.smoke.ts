@@ -10,7 +10,7 @@ import { NpcStateStore } from '../state/npc-state-store.js';
 import { TraceSink } from '../trace/trace-sink.js';
 import { WorldRuntime } from './sm/world-runtime.js';
 import { DEFAULT_FACTION_RIVALS } from './sm/faction-rivals.js';
-import { TopicRegistry, allowedStancesFor, topicRelationOf } from './sm/topic-registry.js';
+import { TopicRegistry, allowedStancesFor, pickPostTopic, topicRelationOf } from './sm/topic-registry.js';
 import { relevance } from './sm/intent.js';
 import type { WorldPost } from './sm/world-view.js';
 import type { EngineCtx } from './sm/engine-ctx.js';
@@ -151,6 +151,12 @@ async function run(): Promise<void> {
   const relWith = relevance(fan, invPost, tuning, rivals, topics);
   const relWithout = relevance(fan, invPost, tuning, rivals);
   ok(relWith > relWithout, `A9 relevance 经受众词对上兴趣（${relWithout.toFixed(2)} → ${relWith.toFixed(2)}），库存帖刷得到`);
+
+  // A10-13 LLM 帖打话题标记（遗留②）：pickPostTopic 给 LLM 顶层帖就近判定话题。
+  ok(pickPostTopic(topics, fan.profile.factions, fan.profile.interests, rivals, '随手发一条') === '出cos日常', 'A10 无文本信号→落作者主场(fan)话题');
+  ok(pickPostTopic(topics, passerby.profile.factions, passerby.profile.interests, rivals, '今天去漫展玩') === '出cos日常', 'A11 文本出现受众词→按信号标');
+  ok(pickPostTopic(topics, passerby.profile.factions, passerby.profile.interests, rivals, '随手发一条') === undefined, 'A12 路人无信号无 fan 话题→不硬标');
+  ok(pickPostTopic(topics, outsider.profile.factions, outsider.profile.interests, rivals, '钓鱼真好玩') === undefined, 'A13 无资格话题→不标');
 
   console.log('B. 领取与复用闸');
   store.insertInventoryItems([

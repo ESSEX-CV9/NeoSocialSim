@@ -60,6 +60,8 @@ export class StateMachineSystem implements System {
     private dataDir: string = '',
     /** 话题注册表（话题名→受众词的词汇桥，L5-3）。冒烟不传时匹配退回仅按 scene 原词。 */
     private topics: TopicRegistry | null = null,
+    /** 世界默认内容语言（身份语法 defaultLanguage）；无 language 标记的账号/库存回落到它。冒烟不传时不限语言。 */
+    private worldLanguage: string = '',
   ) {
     this.view = new WorldView(api, store);
     this.contentSource = contentSource ?? new ContentRouter({ pool: new PoolContentSource() });
@@ -90,6 +92,7 @@ export class StateMachineSystem implements System {
       entityMap: this.entityMap,
       rivals: this.rivals,
       ...(this.topics ? { topics: this.topics } : {}),
+      ...(this.worldLanguage ? { worldLanguage: this.worldLanguage } : {}),
       statusQueue: this.statusQueue,
       rpRounds: this.rpRounds,
       simNow,

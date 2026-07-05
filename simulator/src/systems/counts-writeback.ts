@@ -1,0 +1,121 @@
+import type { TuningService } from '../tuning/tuning-service.js';
+import type { NpcStateStore, InflatablePost } from '../state/npc-state-store.js';
+import type { ApiClient } from '../api-client.js';
+import type { Entity, System, TickContext } from '../ecs/types.js';
+import { SIM_MS_PER_HOUR, req } from './sm/util.js';
+import { inflatedTarget, type CountsFormulaTuning } from './counts-formula.js';
+import { judgeDeadPost } from './dead-post.js';
+import { logger } from '../logger.js';
+
+/**
+ * 计数注水写回（设计 docs/llm-layer/m5-content-production.md §5.3 + m5-npc-state-machine.md 计数注水）。
+ *
+ * 真站显示的赞/浏览/转发数 = 真实互动 + 注水。注水是"显示时该有多少"的目标值（累计），
+ * 由公式按账号粉丝盘子/话题热度/真实互动/帖龄算出（counts-formula.ts）。本 System 周期性把
+ * 目标与"已注入量"（sim_post_meta.injected_*）求正增量，经 admin 增量接口写进 world.db 计数列，
+ * 再回写累计——**只增收敛、幂等**（公式单调增长 → 增量恒 ≥0，反复跑不重复灌）。
+ *
+ * 同时把每个驱动账号的合成粉丝盘子绝对推送到真站（主页显示粉丝数 = 真实关注 + 注入）。
+ *
+ * 只灌顶层帖（listInflatablePosts 已按 root_id = post_id 过滤），回复保持真实数。
+ * 速度倍率只用**真实**互动（真站计数减去已注入量），否则注水会自我循环放大。
+ * 真实时间节流（写回是运营 I/O，非业务时间）；只处理活跃窗口内的帖（老帖已饱和冻结、增量≈0）。
+ */
+export class CountsWriteback implements System {
+  readonly name = 'CountsWriteback';
+  private lastCheckRealMs = 0;
+  /** 上次推送到真站的粉丝数（跳过无变化的推送）。 */
+  private lastPushedFollowers = new Map<string, number>();
+
+  constructor(
+    private tuning: TuningService,
+    private store: NpcStateStore,
+    private api: ApiClient,
+    private adminToken: string,
+  ) {}
+
+  async update(entities: Entity[], tick: TickContext): Promise<void> {
+    const interval = req<number>(this.tuning, 'counts.writebackIntervalRealMs');
+    const now = Date.now();
+    if (now - this.lastCheckRealMs < interval) return;
+    this.lastCheckRealMs = now;
+    if (!entities.length) return;
+
+    const byId = new Map<string, Entity>(entities.map((e) => [e.profile.userId, e]));
+
+    // 一、合成粉丝盘子绝对推送（幂等；跳过与上次相同的）。
+    for (const e of entities) {
+      const fol = Math.round(e.flags.syntheticFollowers);
+      if (this.lastPushedFollowers.get(e.profile.userId) === fol) continue;
+      try {
+        await this.api.adminSetFollowerCount(this.adminToken, e.profile.userId, fol);
+        this.lastPushedFollowers.set(e.profile.userId, fol);
+      } catch (err) {
+        logger.warn(`合成粉丝推送失败 @${e.profile.handle}: ${String(err)}`);
+      }
+    }
+
+    // 二、顶层帖计数注水。
+    const c = req<CountsFormulaTuning>(this.tuning, 'counts');
+    const windowHours = req<number>(this.tuning, 'counts.activeWindowSimHours');
+    const maxPosts = req<number>(this.tuning, 'counts.writebackMaxPostsPerRun');
+    const windowStart = tick.simTime - windowHours * SIM_MS_PER_HOUR;
+    const posts = this.store.listInflatablePosts(windowStart, maxPosts);
+    if (posts.length === maxPosts) {
+      logger.info(`计数注水：本轮处理上限 ${maxPosts} 帖已满，更早的帖顺延下轮`);
+    }
+
+    // 按作者分组，每作者一次 getUserPosts 拿真实计数（减少请求）。
+    const byAuthor = new Map<string, InflatablePost[]>();
+    for (const p of posts) {
+      const arr = byAuthor.get(p.authorId);
+      if (arr) arr.push(p);
+      else byAuthor.set(p.authorId, [p]);
+    }
+
+    for (const [authorId, authorPosts] of byAuthor) {
+      const entity = byId.get(authorId);
+      if (!entity?.auth?.token) continue; // 非驱动实体（如纯氛围号）不注水
+      const followers = entity.flags.syntheticFollowers;
+
+      // 真实计数：拉作者近帖，按 id 建映射（拉不到的老帖当真实 0，已近饱和无妨）。
+      const realCounts = new Map<string, { likes: number; replies: number }>();
+      try {
+        const res = await this.api.getUserPosts(entity.profile.handle, entity.auth.token, Math.min(authorPosts.length + 5, 50));
+        for (const it of res.items as Array<{ id: string; likeCount?: number; replyCount?: number }>) {
+          realCounts.set(String(it.id), { likes: it.likeCount ?? 0, replies: it.replyCount ?? 0 });
+        }
+      } catch (err) {
+        logger.warn(`计数注水取真实计数失败 @${entity.profile.handle}: ${String(err)}`);
+      }
+
+      for (const p of authorPosts) {
+        const rc = realCounts.get(p.postId);
+        // 速度倍率只吃真实互动：真站赞含已注入部分，须减去才不自我放大。
+        const realLikes = Math.max(0, (rc?.likes ?? 0) - p.injectedLikes);
+        const realReplies = rc?.replies ?? 0;
+        const ageSimMs = tick.simTime - p.createdAtSim;
+        // 死帖判定（注水不算"有人理"）：在注水增量判空前先做，冷帖也照判。
+        judgeDeadPost(entity, p.postId, ageSimMs, realLikes, realReplies, tick.simTime, this.tuning);
+        const target = inflatedTarget(
+          { followers, birthSceneHeat: p.birthSceneHeat, realLikes, realReplies, ageSimMs, postId: p.postId },
+          c,
+        );
+        const dViews = Math.max(0, target.views - p.injectedViews);
+        const dLikes = Math.max(0, target.likes - p.injectedLikes);
+        const dReposts = Math.max(0, target.reposts - p.injectedReposts);
+        if (dViews === 0 && dLikes === 0 && dReposts === 0) continue;
+        try {
+          await this.api.adminUpdateCounts(this.adminToken, p.postId, {
+            ...(dViews > 0 ? { viewCount: dViews } : {}),
+            ...(dLikes > 0 ? { likeCount: dLikes } : {}),
+            ...(dReposts > 0 ? { repostCount: dReposts } : {}),
+          });
+          this.store.setInjectedCounts(p.postId, target.likes, target.views, target.reposts);
+        } catch (err) {
+          logger.warn(`计数注水写回失败 ${p.postId}: ${String(err)}`);
+        }
+      }
+    }
+  }
+}

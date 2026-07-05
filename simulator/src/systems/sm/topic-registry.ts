@@ -24,6 +24,8 @@ import { logger } from '../../logger.js';
 export interface TopicInfo {
   name: string;
   audience: string[];
+  /** 参考关键词 / 常见说法（长青 = def.keywords，活跃 = tags）：供 LLM 帖打话题标记时的文本信号匹配。 */
+  keywords: string[];
   lifespan: 'evergreen' | 'topical';
   /** 活跃话题来源（world.db topics 表 id）；长青无。 */
   sourceTopicId?: number;
@@ -71,7 +73,12 @@ export class TopicRegistry {
       if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
       const parsed = JSON.parse(text) as EvergreenTopicsFile;
       for (const [name, def] of Object.entries(parsed ?? {})) {
-        next.set(name, { name, audience: Array.isArray(def.audience) ? def.audience : [], lifespan: 'evergreen' });
+        next.set(name, {
+          name,
+          audience: Array.isArray(def.audience) ? def.audience : [],
+          keywords: Array.isArray(def.keywords) ? def.keywords : [],
+          lifespan: 'evergreen',
+        });
       }
     } catch {
       /* 无文件 = 该世界不用长青话题 */
@@ -79,7 +86,8 @@ export class TopicRegistry {
     try {
       const r = await this.api.getActiveTopics(this.adminToken);
       for (const t of (r.topics ?? []) as Array<{ id: number; title: string; tags?: string[] }>) {
-        next.set(t.title, { name: t.title, audience: Array.isArray(t.tags) ? t.tags : [], lifespan: 'topical', sourceTopicId: t.id });
+        const tags = Array.isArray(t.tags) ? t.tags : [];
+        next.set(t.title, { name: t.title, audience: tags, keywords: tags, lifespan: 'topical', sourceTopicId: t.id });
       }
     } catch (err) {
       // 拉取失败：保留上次快照里的活跃条目，不让消费端瞬间失明
@@ -117,4 +125,33 @@ export function allowedStancesFor(rel: TopicRelation): readonly InventoryStance[
     default:
       return [];
   }
+}
+
+/**
+ * 给一条 LLM 实时顶层帖挑一个话题标记（设计 L5-3 遗留：LLM 帖打话题标记好让库存回复挂靠）。
+ * RP 是自由文本生成（不让她填话题表单，保纯 LLM 自主），故话题由引擎在产出后就近判定：
+ *  ① 文本里出现某个"自己会聊的话题"（fan/passerby）的名字/关键词/受众词 → 按信号最强的挑；
+ *  ② 无文本信号 → 落到作者的主场（fan）话题（账号的帖默认关于它的圈子；无 fan 话题则不打标）。
+ * 不打标（返回 undefined）= 这帖不明确属于任何注册话题，库存回复不挂靠（正确，不硬凑）。
+ * 立场维度不在此定：库存回复领取时按 intent↔stance 对位、受立场门约束。
+ */
+export function pickPostTopic(reg: TopicRegistry, factions: string[], interests: string[], rivals: FactionRivals, text: string): string | undefined {
+  const hay = text.toLowerCase();
+  let bestSignal: { name: string; hits: number; fan: boolean } | undefined;
+  let firstFan: string | undefined;
+  for (const topic of reg.all()) {
+    const rel = topicRelationOf(topic, factions, interests, rivals);
+    if (rel !== 'fan' && rel !== 'passerby') continue; // 只标"自己会聊的"（对家/无关不标）
+    // 去重信号词（活跃话题的 tags 同时进 keywords 与 audience，不去重会双计）。
+    const signals = new Set([topic.name, ...topic.keywords, ...topic.audience]);
+    let hits = 0;
+    for (const s of signals) if (s && hay.includes(s.toLowerCase())) hits++;
+    const fan = rel === 'fan';
+    if (hits > 0) {
+      const better = !bestSignal || hits > bestSignal.hits || (hits === bestSignal.hits && fan && !bestSignal.fan);
+      if (better) bestSignal = { name: topic.name, hits, fan };
+    }
+    if (fan && firstFan === undefined) firstFan = topic.name;
+  }
+  return bestSignal?.name ?? firstFan;
 }

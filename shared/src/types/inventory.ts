@@ -40,6 +40,11 @@ export interface InventoryItemView {
   genre?: string;
   /** loose 的正文；package 为根帖正文（冗余便查，整树在 pkg）。 */
   text: string;
+  /**
+   * 内容语言（账号一等属性、内容驱动的入参，见 memory account-language-attribute-and-ambient-l54）：
+   * 库存条目的语言 → 发布时晚绑定挑「说这门语言」的账号。缺省 = 世界默认语言（身份语法 defaultLanguage）。
+   */
+  language?: string;
   /** kind=package 时的完整回复树。 */
   pkg?: InventoryPackageNode;
   /** 活跃话题来源（world.db topics 表 id）；长青条目无。退潮作废按此联动。 */
@@ -65,6 +70,11 @@ export interface EvergreenTopicDef {
   audience?: string[];
   /** 可选：参考关键词 / 常见说法，帮写手贴住世界口味。 */
   keywords?: string[];
+  /**
+   * 可选：该话题库存的语言（语言码，如 zh/en/ja/ko）。缺省 = 世界默认语言。
+   * 生成时批量写手按此语言书写、入库打此标记、发布时挑同语言账号发出。
+   */
+  language?: string;
   /** 可选：水位覆盖（缺省用 tuning inventory.watermark）。 */
   watermark?: { standalone?: number; reply?: number };
 }

@@ -9,6 +9,7 @@ import type { ApiClient } from '../api-client.js';
 import type { TraceSink } from '../trace/trace-sink.js';
 import type { Entity, System, TickContext } from '../ecs/types.js';
 import { runBatchGeneration, type BatchRequest } from '../agents/batch.js';
+import { loadIdentity } from '../ambient/identity/word-banks.js';
 import { req } from './sm/util.js';
 import { logger } from '../logger.js';
 
@@ -34,6 +35,20 @@ export class InventoryRefill implements System {
   readonly name = 'InventoryRefill';
   private lastCheckRealMs = 0;
   private inflight = new Set<string>();
+  /** 世界默认内容语言（身份语法 defaultLanguage）；懒加载缓存，无指定语言的话题库存回落到它。 */
+  private worldDefaultLang: string | null = null;
+
+  /** 世界默认内容语言（缺省 zh）；懒加载一次。 */
+  private defaultLang(worldId: string): string {
+    if (this.worldDefaultLang === null) {
+      try {
+        this.worldDefaultLang = loadIdentity(this.dataDir, worldId).grammar.defaultLanguage;
+      } catch {
+        this.worldDefaultLang = 'zh';
+      }
+    }
+    return this.worldDefaultLang;
+  }
 
   constructor(
     private llm: LlmResolver,
@@ -70,8 +85,9 @@ export class InventoryRefill implements System {
         this.store.countInventory(name, 'standalone') < (def.watermark?.standalone ?? wm.standalone) ||
         this.store.countInventory(name, 'reply') < (def.watermark?.reply ?? wm.reply);
       if (need) {
+        const language = def.language ?? this.defaultLang(worldId);
         this.fire(
-          { mode: 'loose', topic: name, desc: def.desc, ...(def.keywords ? { keywords: def.keywords } : {}), posts: batchSize.posts, replies: batchSize.replies },
+          { mode: 'loose', topic: name, desc: def.desc, ...(def.keywords ? { keywords: def.keywords } : {}), language, posts: batchSize.posts, replies: batchSize.replies },
           'evergreen',
           undefined,
           simNow,
@@ -89,12 +105,13 @@ export class InventoryRefill implements System {
     }
     const pkgTarget = req<number>(this.tuning, 'inventory.activeTopicPackages');
     const pkgReplies = req<[number, number]>(this.tuning, 'inventory.packageReplies');
+    const activeLang = this.defaultLang(worldId); // 活跃话题（world.db topics 表）暂无语言字段，用世界默认语言
     for (const t of active) {
       const desc = t.description?.trim() || `平台上最近的活跃话题「${t.title}」`;
       const keywords = Array.isArray(t.tags) && t.tags.length ? t.tags : undefined;
       if (this.store.countInventory(t.title, 'standalone') < wm.standalone || this.store.countInventory(t.title, 'reply') < wm.reply) {
         this.fire(
-          { mode: 'loose', topic: t.title, desc, ...(keywords ? { keywords } : {}), posts: batchSize.posts, replies: batchSize.replies },
+          { mode: 'loose', topic: t.title, desc, ...(keywords ? { keywords } : {}), language: activeLang, posts: batchSize.posts, replies: batchSize.replies },
           'topical',
           t.id,
           simNow,
@@ -103,7 +120,7 @@ export class InventoryRefill implements System {
       const pkgCount = this.store.listInventory({ topic: t.title, kind: 'package' }).items.length;
       if (pkgCount < pkgTarget) {
         this.fire(
-          { mode: 'package', topic: t.title, desc, ...(keywords ? { keywords } : {}), replies: pkgReplies },
+          { mode: 'package', topic: t.title, desc, ...(keywords ? { keywords } : {}), language: activeLang, replies: pkgReplies },
           'topical',
           t.id,
           simNow,
@@ -143,6 +160,7 @@ export class InventoryRefill implements System {
             stance: it.stance,
             ...(it.genre ? { genre: it.genre } : {}),
             text: it.text,
+            language: request.language,
             ...(sourceTopicId !== undefined ? { sourceTopicId } : {}),
           });
         }
@@ -155,6 +173,7 @@ export class InventoryRefill implements System {
             stance: result.pkg.stance,
             text: result.pkg.text,
             pkg: result.pkg,
+            language: request.language,
             ...(sourceTopicId !== undefined ? { sourceTopicId } : {}),
           });
         }

@@ -66,7 +66,7 @@ export class PackagePublisher implements System {
     }
     const nodes = flattenPackage(item.pkg);
     this.store.markInventoryUse(item.id, simNow, 1); // 打包一套只发一次，建计划即退役
-    const planId = this.store.createPublishPlan(item.id, item.topic, nodes, simNow, simNow);
+    const planId = this.store.createPublishPlan(item.id, item.topic, nodes, simNow, simNow, item.language);
     if (planId === null) return;
     this.trace.emitAgentLog({
       at: Date.now(),
@@ -99,7 +99,7 @@ export class PackagePublisher implements System {
 
     // 本串已用账号（含根帖/父楼作者）——同号一串至多一次，硬排除。
     const threadUsed = new Set(plan.progress.filter((p): p is NonNullable<PublishProgressEntry> => p !== null).map((p) => p.userId));
-    const publisher = await this.pickPublisher(plan.topic, node.stance, threadUsed, simNow, rng);
+    const publisher = await this.pickPublisher(plan.topic, node.stance, threadUsed, simNow, rng, plan.language);
     if (!publisher) {
       progress.push(null);
       logger.info(`打包发布「${plan.topic}」第 ${idx + 1} 楼凑不出发布者（stance=${node.stance}），跳过`);
@@ -159,18 +159,21 @@ export class PackagePublisher implements System {
    * 有就用（世界里"真正的人"优先）；一个都没有才让氛围号名册补位（含冷却/防翻脸/现造）。
    * 都凑不出返回 null（调用方跳过该楼连带子树）。
    */
-  private async pickPublisher(topicName: string, stance: PublishPlanNode['stance'], threadUsed: Set<string>, simNow: number, rng: () => number): Promise<Poster | null> {
+  private async pickPublisher(topicName: string, stance: PublishPlanNode['stance'], threadUsed: Set<string>, simNow: number, rng: () => number, language?: string): Promise<Poster | null> {
     const topic = this.topics.get(topicName);
     if (!topic) return null;
+    // 有效语言：库存条目语言，缺则回落世界默认语言（账号同理）——只让"说这门语言"的号发这条库存。
+    const wantLang = language ?? this.ambient.getDefaultLanguage();
     const sm = [...this.entityMap.values()].filter((e) => {
       if (e.profile.drivingMode !== 'pure_sim' || !e.auth?.token) return false;
       if (threadUsed.has(e.profile.userId)) return false;
+      if ((e.profile.language ?? this.ambient.getDefaultLanguage()) !== wantLang) return false;
       const rel = topicRelationOf(topic, e.profile.factions, e.profile.interests, this.rivals);
       return allowedStancesFor(rel).includes(stance);
     });
     if (sm.length) return sm[Math.floor(rng() * sm.length)] ?? null;
-    // TODO(L5-4)：库存条目长出语言字段后，把该条目的语言作为末参传给 lease（现无则回落世界默认语言）。
-    return this.ambient.lease(topic, stance, threadUsed, simNow, rng);
+    // 状态机号不够 → 氛围号补位，把库存语言传进 lease（缺则名册回落世界默认语言）。
+    return this.ambient.lease(topic, stance, threadUsed, simNow, rng, language);
   }
 }
 

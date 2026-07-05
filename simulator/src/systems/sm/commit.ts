@@ -76,6 +76,7 @@ export async function commitPost(
 
   ctx.store.putPostMeta({
     postId: id,
+    authorId: entity.profile.userId,
     createdAtSim: ctx.simNow,
     rootId,
     ...(spec.scene !== undefined ? { scene: spec.scene } : {}),

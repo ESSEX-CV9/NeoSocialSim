@@ -8,6 +8,7 @@ import { config } from '../../config.js';
 import { hashPassword } from '../auth/password.js';
 import { postsRepo } from '../posts/posts.repo.js';
 import { followsRepo } from '../follows/follows.repo.js';
+import { usersRepo } from '../users/users.repo.js';
 import { normalizeLlmConfig, looksLikeBotHandle, type SimulatorHeartbeat, type SimulatorStatus, type LlmConfigFile, type LlmProviderEntry } from '@socialsim/shared';
 
 // --- Topic types & repo ---
@@ -184,6 +185,17 @@ export class AdminService {
     if (sets.length === 0) return;
 
     db.prepare(`UPDATE posts SET ${sets.join(', ')} WHERE id = ?`).run(...params, postId);
+  }
+
+  /**
+   * 合成粉丝：绝对写入某账号的注入粉丝数（非增量）。模拟器把内部盘子直接推来，幂等——
+   * 只随时间涨、单值覆盖即可，无需服务端记增量。主页显示粉丝数 = 真实关注 + 此值。
+   */
+  setInjectedFollowerCount(userId: number, injected: number): void {
+    const { db } = this.worldManager.current();
+    const user = usersRepo.findById(db, userId);
+    if (!user) throw new NotFoundError(`User ${userId} not found`);
+    db.prepare('UPDATE users SET injected_follower_count = ? WHERE id = ?').run(Math.max(0, Math.round(injected)), userId);
   }
 
   async bulkImport(input: {

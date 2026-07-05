@@ -262,6 +262,11 @@ export class ApiClient {
     await this.post(`/api/admin/posts/${postId}/counts`, deltas, adminToken);
   }
 
+  /** 合成粉丝：绝对写入某账号的注入粉丝数（幂等，非增量）。 */
+  async adminSetFollowerCount(adminToken: string, userId: string, injected: number): Promise<void> {
+    await this.post(`/api/admin/users/${userId}/follower-count`, { injected }, adminToken);
+  }
+
   // --- Low-level HTTP ---
 
   async get(path: string, token?: string): Promise<any> {

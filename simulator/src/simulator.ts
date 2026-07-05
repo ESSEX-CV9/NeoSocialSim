@@ -22,6 +22,8 @@ import { ContentRouter } from './content-source/router.js';
 import { StatusWritebackQueue } from './systems/status-writeback-queue.js';
 import { InventoryRefill } from './systems/inventory-refill.js';
 import { PackagePublisher } from './systems/package-publisher.js';
+import { CountsWriteback } from './systems/counts-writeback.js';
+import { seedSyntheticFollowers } from './systems/followers.js';
 import { TopicRegistry } from './systems/sm/topic-registry.js';
 import { AmbientRoster } from './ambient/ambient-roster.js';
 import { LifeRunner } from './systems/life-runner.js';
@@ -325,6 +327,11 @@ export class Simulator {
     // 用 npc-state.db 的持久态恢复内态并做启动 Gap Mitigation（无行则保留新 NPC 默认）。
     this.npcState.loadInto(registry.getAll(), this.simNow(), this.clock?.scale ?? 1);
 
+    // 合成粉丝盘子：未播种过（现值 0）的账号按档位确定性播种；已持久化的增长值不覆盖。
+    for (const e of registry.getAll()) {
+      if (e.flags.syntheticFollowers === 0) seedSyntheticFollowers(e, this.tuning);
+    }
+
     // 生活线作者基线灌库（文件为准只作初始：该角色库里无任何生活线行才灌；运行态以库为准）。
     for (const e of registry.getAll()) {
       if (this.npcState.hasLifeLines(e.profile.userId)) continue;
@@ -376,10 +383,12 @@ export class Simulator {
     const systems: System[] = [
       // 状态机系统：每 tick 维护内态 + 跑 Activity FSM 驱动真站（取代旧三系统）。
       // 传内容池提供者（取最新）而非固定快照，支持热重载后立即生效。
-      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue, lifeRunner, rpRounds, this.config.dataDir, topicRegistry),
+      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue, lifeRunner, rpRounds, this.config.dataDir, topicRegistry, ambientRoster.getDefaultLanguage()),
       // 打包发布器（L5-3）：库存里的"热帖+配套回复树"按楼层错峰发布（消费不依赖 LLM）。
       // 挑人先状态机号、不够用氛围号补位（L5-3b）。
       new PackagePublisher(this.api, this.tuning, this.npcState, this.traceSink, runtime, entityMap, rivals, topicRegistry, ambientRoster),
+      // 计数注水写回（L5-4）：周期性把顶层帖的浏览/赞/转注水量与合成粉丝盘子推进真站。
+      new CountsWriteback(this.tuning, this.npcState, this.api, this.config.adminToken),
     ];
     // 库存水位补水（L5-2）：有 LLM 才补（batch 环节内部再判可用）；无则库存空着、消费端自然落模板。
     if (this.llm) {

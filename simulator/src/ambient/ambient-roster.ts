@@ -42,6 +42,11 @@ export class AmbientRoster {
     private rivals: FactionRivals,
   ) {}
 
+  /** 世界默认内容语言（身份语法 defaultLanguage）；无语言标记的库存/账号回落到它。 */
+  getDefaultLanguage(): string {
+    return this.defaultLanguage;
+  }
+
   /** 读名册文件 + 逐号重登拿 token + 备好生成器。返回成功登录数。 */
   async loadAndLogin(): Promise<number> {
     this.entries = this.readRoster();

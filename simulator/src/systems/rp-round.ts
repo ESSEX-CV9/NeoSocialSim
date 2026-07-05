@@ -15,6 +15,7 @@ import { assembleLiveContext } from '../prompt/live-context.js';
 import { buildPersonaPrompt, readCharacterProfile, type PromptTarget } from '../prompt/persona-prompt.js';
 import { runContextAssembly } from '../agents/ca.js';
 import { commitPost } from './sm/commit.js';
+import { pickPostTopic } from './sm/topic-registry.js';
 import { doLike } from './sm/reply.js';
 import { energyCosts, resetBoredom, spendEnergy } from './sm/mood.js';
 import { recordNpcEvent } from './status-writeback-queue.js';
@@ -317,11 +318,18 @@ export class RpRoundRunner {
         const shape = outcome.submittedShape ?? 'standalone';
         const targetId = outcome.submittedTargetId;
         const mediaIds = mediaSession.attachedIds();
+        // 话题标记（L5-3 遗留）：给纯 LLM 自主发的顶层帖就近判定话题，好让库存回复挂靠。
+        let postTopic: { scene: string; topic: { scene: string; bindings: Record<string, string> } } | undefined;
+        if (shape === 'standalone' && ctx.topics) {
+          const scene = pickPostTopic(ctx.topics, entity.profile.factions, entity.profile.interests, ctx.rivals, outcome.submitted);
+          if (scene) postTopic = { scene, topic: { scene, bindings: {} } };
+        }
         const r = await commitPost(entity, {
           text: outcome.submitted,
           shape,
           ...(shape === 'reply' && targetId ? { replyToId: targetId, rootId: replyRootId ?? targetId } : {}),
           ...(shape === 'quote' && targetId ? { quoteOfId: targetId } : {}),
+          ...(postTopic ? { scene: postTopic.scene, topic: postTopic.topic } : {}),
           source: 'llm',
           ...(mediaIds.length ? { mediaIds } : {}),
         }, ctx);

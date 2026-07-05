@@ -301,6 +301,15 @@ const migrations: Migration[] = [
       ALTER TABLE media ADD COLUMN alt TEXT;
     `,
   },
+  {
+    version: 16,
+    name: 'users-injected-follower-count',
+    // 合成粉丝：模拟器给驱动账号灌的"沉默粉丝"数（真人也会有粉丝数，故按分库原则存 world.db）。
+    // 主页显示粉丝数 = 真实关注边计数 + 此列；真人账号恒为 0。模拟器经 admin 接口绝对写入。
+    sql: `
+      ALTER TABLE users ADD COLUMN injected_follower_count INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
 export function migrate(db: WorldDb): void {

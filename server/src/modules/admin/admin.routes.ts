@@ -51,6 +51,13 @@ const updateCountsBodySchema = {
   },
 } as const;
 
+const setFollowerCountBodySchema = {
+  type: 'object',
+  required: ['injected'],
+  additionalProperties: false,
+  properties: { injected: { type: 'integer', minimum: 0, description: '注入粉丝数（绝对值，非增量）' } },
+} as const;
+
 const bulkImportBodySchema = {
   type: 'object',
   additionalProperties: false,
@@ -246,6 +253,11 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRoutesDeps)
     '/api/admin/posts/:id/counts',
     admin('计数注水', 'updatePostCounts', { params: idParamsSchema, body: updateCountsBodySchema }),
     controller.updateCounts,
+  );
+  app.post<{ Params: { id: string }; Body: { injected: number } }>(
+    '/api/admin/users/:id/follower-count',
+    admin('合成粉丝注入（绝对写入）', 'setFollowerCount', { params: idParamsSchema, body: setFollowerCountBodySchema }),
+    controller.setFollowerCount,
   );
   app.post<{ Body: { posts?: Array<{ authorId: number; content: string; createdAt?: number; replyToId?: number }>; follows?: Array<{ followerId: number; followeeId: number }>; counts?: Array<{ postId: number; likeCount?: number; repostCount?: number; viewCount?: number }> } }>(
     '/api/admin/import',

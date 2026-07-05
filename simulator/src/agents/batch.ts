@@ -27,6 +27,14 @@ export interface BatchTopicInput {
   /** 写给写手的话题说明（大家一般聊什么、什么口吻）。 */
   desc: string;
   keywords?: string[];
+  /** 该话题库存的语言码（zh/en/ja/ko…）；写手按此语言书写，入库打此标记。 */
+  language: string;
+}
+
+/** 语言码 → 书写指令用的显示名（缺省回落语言码本身）。 */
+const LANGUAGE_NAMES: Record<string, string> = { zh: '中文', en: 'English', ja: '日本語', ko: '한국어' };
+function languageName(code: string): string {
+  return LANGUAGE_NAMES[code] ?? code;
 }
 
 export interface BatchLooseRequest extends BatchTopicInput {
@@ -164,6 +172,7 @@ export function buildBatchUserMessage(request: BatchRequest, tuning: TuningServi
   const parts: string[] = [];
   parts.push(`【话题】${request.topic}\n${request.desc}`);
   if (request.keywords?.length) parts.push(`【常见说法 / 关键词参考】${request.keywords.join('、')}`);
+  parts.push(`【语言】全部用${languageName(request.language)}书写。`);
   parts.push(`【立场配比（大致）】${mixDesc}`);
   if (request.mode === 'loose') {
     parts.push(

@@ -31,13 +31,14 @@ export class InventoryContentSource implements ContentSource {
     const { entity } = request;
     const reuseMs = req<number>(ctx.tuning, 'inventory.reuseIntervalSimMin') * 60_000;
     const maxUses = req<number>(ctx.tuning, 'inventory.maxUses');
+    const lang = entity.profile.language ?? ctx.worldLanguage; // 账号只发自己语言的库存（缺则世界默认；均缺=不限）
     // 有资格的话题（资格 + 立场门），随机顺序逐个试到领到货为止。
     const candidates = this.topics
       .all()
       .map((t) => ({ topic: t, stances: allowedStancesFor(topicRelationOf(t, entity.profile.factions, entity.profile.interests, ctx.rivals)) }))
       .filter((c) => c.stances.length > 0);
     for (const c of shuffled(candidates, rng)) {
-      const leasable = this.store.listLeasableInventory(c.topic.name, 'standalone', c.stances, ctx.simNow, reuseMs);
+      const leasable = this.store.listLeasableInventory(c.topic.name, 'standalone', c.stances, ctx.simNow, reuseMs, lang);
       const item = pick(leasable, rng);
       if (!item) continue;
       this.store.markInventoryUse(item.id, ctx.simNow, maxUses);
@@ -54,7 +55,8 @@ export class InventoryContentSource implements ContentSource {
     const maxUses = req<number>(ctx.tuning, 'inventory.maxUses');
     // 立场严格对位；earnest 无货可用 neutral 顶（其余立场不互换——罐头嘲讽当认真聊是穿帮）。
     const stances: InventoryStance[] = intent === 'earnest' ? ['earnest', 'neutral'] : [intent];
-    const leasable = this.store.listLeasableInventory(topicName, 'reply', stances, ctx.simNow, reuseMs);
+    const lang = request.entity.profile.language ?? ctx.worldLanguage; // 回复也只领自己语言的库存
+    const leasable = this.store.listLeasableInventory(topicName, 'reply', stances, ctx.simNow, reuseMs, lang);
     // 严格档优先：先试 intent 原档，原档空了才动兜底档。
     const exact = leasable.filter((i) => i.stance === intent);
     const item = pick(exact, rng) ?? pick(leasable, rng);

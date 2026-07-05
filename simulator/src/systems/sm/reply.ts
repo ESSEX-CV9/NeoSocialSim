@@ -13,6 +13,7 @@ import { noteSceneSeen, topicSaturationMult } from './topic.js';
 import { isRivalScene } from './faction-rivals.js';
 import { commitPost } from './commit.js';
 import { recordNpcEvent } from '../status-writeback-queue.js';
+import { gainFollowers } from '../followers.js';
 
 /**
  * ReplySystem：浏览真站时间线 → 按相关性/情绪/关系判定点赞与回复 → 回复语气由 intent 决策决定。
@@ -67,7 +68,8 @@ export async function doLike(entity: Entity, post: WorldPost, ctx: EngineCtx): P
   applyInteraction(entity, post.authorId, 'liked', ctx.simNow, ctx.tuning, 'friendly');
   const author = ctx.entityMap.get(post.authorId);
   if (author) {
-    applyMoodEvent(author, 'ownPostLiked', ctx.tuning); // 涨粉属 Phase 3 计数注水
+    applyMoodEvent(author, 'ownPostLiked', ctx.tuning);
+    gainFollowers(author, 'like', ctx.tuning); // 被赞小幅涨粉（合成盘子随互动变活）
     // 只进近身事件流水（forStatus=false）：赞量大，不值得逐条让 Status agent 判断。
     recordNpcEvent(author, {
       kind: 'like_received',
@@ -167,6 +169,7 @@ function receiveReply(
   applyMoodEvent(target, `ownPostReplied_${sentiment}`, ctx.tuning);
   applyInteraction(target, from.profile.userId, 'replied', ctx.simNow, ctx.tuning, sentiment);
   addMemory(target, { type: 'reply_received', from: from.profile.userId, postId: reply.id, sentiment, at: ctx.simNow }, ctx.tuning);
+  if (sentiment === 'friendly') gainFollowers(target, 'friendlyReply', ctx.tuning); // 被友好回复小幅涨粉
 
   // 收到的回复进流水 + 待回写（过滤模板来源的氛围回复，不值得 LLM 判断也不值得进近身事件）。
   if (reply.source !== 'pool') {

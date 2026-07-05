@@ -43,6 +43,14 @@ export class AdminController {
     reply.send({ ok: true });
   };
 
+  setFollowerCount = async (
+    req: FastifyRequest<{ Params: { id: string }; Body: { injected: number } }>,
+    reply: FastifyReply,
+  ) => {
+    this.service.setInjectedFollowerCount(Number(req.params.id), req.body.injected);
+    reply.send({ ok: true });
+  };
+
   bulkImport = async (
     req: FastifyRequest<{
       Body: {

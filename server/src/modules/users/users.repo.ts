@@ -19,6 +19,7 @@ export interface UserRow {
   birth_date: string | null;
   profession: string | null;
   verified_at: number | null;
+  injected_follower_count: number;
 }
 
 export interface UserCounts {
@@ -70,10 +71,12 @@ export const usersRepo = {
   },
 
   counts(db: WorldDb, userId: number): UserCounts {
+    // 粉丝数 = 真实关注边 + 合成注入（沉默粉丝）；关注/发帖数仍为真实计数。
     const row = db
       .prepare(
         `SELECT
-           (SELECT COUNT(*) FROM follows WHERE followee_id = @id) AS followerCount,
+           (SELECT COUNT(*) FROM follows WHERE followee_id = @id)
+             + (SELECT injected_follower_count FROM users WHERE id = @id) AS followerCount,
            (SELECT COUNT(*) FROM follows WHERE follower_id = @id) AS followingCount,
            (SELECT COUNT(*) FROM posts   WHERE author_id   = @id) AS postCount`,
       )
@@ -104,7 +107,7 @@ export const usersRepo = {
     return db
       .prepare(
         `SELECT u.id, u.handle, u.display_name, u.is_bot, u.avatar_media_id, u.verified,
-                (SELECT COUNT(*) FROM follows WHERE followee_id = u.id) AS follower_count
+                (SELECT COUNT(*) FROM follows WHERE followee_id = u.id) + u.injected_follower_count AS follower_count
          FROM users u
          ${excludeClause}
          ORDER BY follower_count DESC, u.id ASC

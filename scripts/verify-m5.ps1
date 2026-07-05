@@ -73,6 +73,17 @@ try {
   $result = Post-Admin "$api/admin/follows" @{ pairs = @(@{ followerId = $bobId; followeeId = $aliceId }) }
   Assert "bulk follow returns created count" ($result.created -ge 0)
 
+  # === Synthetic Follower Injection (L5-4) ===
+  Write-Output "`n--- Synthetic Follower Injection ---"
+  $folBefore = (Invoke-RestMethod "$api/users/valice").user.followerCount
+  Post-Admin "$api/admin/users/$aliceId/follower-count" @{ injected = 5000 } | Out-Null
+  $folAfter = (Invoke-RestMethod "$api/users/valice").user.followerCount
+  Assert "injected follower count shows on profile (real + injected)" (($folAfter - $folBefore) -eq 5000)
+  Post-Admin "$api/admin/users/$aliceId/follower-count" @{ injected = 8000 } | Out-Null
+  Assert "follower injection is absolute (overwrites, not increments)" (((Invoke-RestMethod "$api/users/valice").user.followerCount - $folBefore) -eq 8000)
+  Assert "follower injection missing user 404" ((Get-StatusCode { Post-Admin "$api/admin/users/99999/follower-count" @{ injected = 1 } }) -eq 404)
+  Post-Admin "$api/admin/users/$aliceId/follower-count" @{ injected = 0 } | Out-Null  # 复位，不污染后续断言
+
   # === Admin Import ===
   Write-Output "`n--- Admin Import ---"
   $import = Post-Admin "$api/admin/import" @{

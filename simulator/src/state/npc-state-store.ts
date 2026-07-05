@@ -24,10 +24,12 @@ import { logger } from '../logger.js';
 /**
  * 模拟器自有的"我们发的帖"的引擎注解（绝不进 world.db，分库原则）。
  * 真站帖没有 scene/mode/topic/birthSceneHeat 这些引擎内部概念，发帖时写这里、读帖时回贴。
- * injected_* 为 Phase 3 计数注水的累计已注入量（只增收敛），Phase 2 留默认。
+ * injected_* 为计数注水的累计已注入量（只增收敛，写回 System 消费；见 counts-writeback.ts）。
  */
 export interface SimPostMeta {
   postId: string;
+  /** 作者 user id（灌水写回按此对上作者的粉丝盘子；旧行缺省 undefined 不注水）。 */
+  authorId?: string;
   scene?: string;
   mode?: string;
   sentiment?: string;
@@ -37,6 +39,17 @@ export interface SimPostMeta {
   /** 正文来源（模板 pool / 库存 inventory / 大模型 llm）。半 LLM 回帖路由要看父帖来源——罐头回复只应罐头帖。 */
   source?: 'pool' | 'llm' | 'inventory';
   createdAtSim: number;
+}
+
+/** 灌水写回的候选顶层帖（root_id = post_id）：公式所需的最小字段 + 已注入累计。 */
+export interface InflatablePost {
+  postId: string;
+  authorId: string;
+  birthSceneHeat: number;
+  createdAtSim: number;
+  injectedLikes: number;
+  injectedViews: number;
+  injectedReposts: number;
 }
 
 /**
@@ -143,6 +156,8 @@ export interface NewInventoryItem {
   text: string;
   pkg?: InventoryPackageNode;
   sourceTopicId?: number;
+  /** 内容语言（缺省 = 世界默认语言，入库存 null）。 */
+  language?: string;
 }
 
 interface InventoryRow {
@@ -160,6 +175,7 @@ interface InventoryRow {
   used_count: number;
   last_used_at_sim: number;
   retired: number;
+  language: string | null;
 }
 
 function rowToInventoryView(r: InventoryRow): InventoryItemView {
@@ -172,6 +188,7 @@ function rowToInventoryView(r: InventoryRow): InventoryItemView {
     stance: r.stance,
     ...(r.genre ? { genre: r.genre } : {}),
     text: r.text,
+    ...(r.language ? { language: r.language } : {}),
     ...(r.package_json ? { pkg: JSON.parse(r.package_json) as InventoryPackageNode } : {}),
     ...(r.source_topic_id != null ? { sourceTopicId: r.source_topic_id } : {}),
     createdAtSim: r.created_at_sim,
@@ -201,6 +218,8 @@ export interface PublishPlan {
   progress: PublishProgressEntry[];
   nextAtSim: number;
   createdAtSim: number;
+  /** 该打包的语言（整串同一语言，发布挑同语言账号）；缺省 = 世界默认。 */
+  language?: string;
 }
 
 interface PublishPlanRow {
@@ -212,6 +231,7 @@ interface PublishPlanRow {
   progress_json: string;
   next_at_sim: number;
   created_at_sim: number;
+  language: string | null;
 }
 
 function rowToPublishPlan(r: PublishPlanRow): PublishPlan {
@@ -224,6 +244,7 @@ function rowToPublishPlan(r: PublishPlanRow): PublishPlan {
     progress: JSON.parse(r.progress_json) as PublishProgressEntry[],
     nextAtSim: r.next_at_sim,
     createdAtSim: r.created_at_sim,
+    ...(r.language ? { language: r.language } : {}),
   };
 }
 
@@ -233,6 +254,8 @@ export class NpcStateStore {
   private selectStmt: Database.Statement | null = null;
   private metaGetStmt: Database.Statement | null = null;
   private metaPutStmt: Database.Statement | null = null;
+  private metaInflatableStmt: Database.Statement | null = null;
+  private metaInjectStmt: Database.Statement | null = null;
   private worldId: string | null = null;
   private lastFlushRealMs = 0;
 
@@ -270,8 +293,10 @@ export class NpcStateStore {
           injected_likes INTEGER NOT NULL DEFAULT 0,
           injected_views INTEGER NOT NULL DEFAULT 0,
           injected_reposts INTEGER NOT NULL DEFAULT 0,
-          source TEXT
+          source TEXT,
+          author_id TEXT
         );
+        CREATE INDEX IF NOT EXISTS idx_meta_inflatable ON sim_post_meta (created_at_sim);
         CREATE TABLE IF NOT EXISTS life_line (
           user_id TEXT NOT NULL,
           id TEXT NOT NULL,
@@ -311,7 +336,8 @@ export class NpcStateStore {
           created_at_sim INTEGER NOT NULL,
           used_count INTEGER NOT NULL DEFAULT 0,
           last_used_at_sim INTEGER NOT NULL DEFAULT 0,
-          retired INTEGER NOT NULL DEFAULT 0
+          retired INTEGER NOT NULL DEFAULT 0,
+          language TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_inventory_pick ON inventory_item (topic, shape, retired);
         CREATE TABLE IF NOT EXISTS inventory_publish (
@@ -322,7 +348,8 @@ export class NpcStateStore {
           nodes_json TEXT NOT NULL,
           progress_json TEXT NOT NULL DEFAULT '[]',
           next_at_sim INTEGER NOT NULL,
-          created_at_sim INTEGER NOT NULL
+          created_at_sim INTEGER NOT NULL,
+          language TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_publish_active ON inventory_publish (state, next_at_sim);
       `);
@@ -331,6 +358,21 @@ export class NpcStateStore {
         const metaCols = db.pragma('table_info(sim_post_meta)') as Array<{ name: string }>;
         if (!metaCols.some((c) => c.name === 'source')) db.exec('ALTER TABLE sim_post_meta ADD COLUMN source TEXT');
         db.pragma('user_version = 5'); // v1=仅 npc_state；v2=+sim_post_meta；v3=+life_line/life_intent；v4=+inventory_item；v5=+meta.source/inventory_publish
+      }
+      // v6：sim_post_meta 加 author_id 列（灌水写回按作者对上粉丝盘子）。
+      if ((db.pragma('user_version', { simple: true }) as number) < 6) {
+        const metaCols = db.pragma('table_info(sim_post_meta)') as Array<{ name: string }>;
+        if (!metaCols.some((c) => c.name === 'author_id')) db.exec('ALTER TABLE sim_post_meta ADD COLUMN author_id TEXT');
+        db.exec('CREATE INDEX IF NOT EXISTS idx_meta_inflatable ON sim_post_meta (created_at_sim)');
+        db.pragma('user_version = 6'); // v6=+meta.author_id（计数注水写回）
+      }
+      // v7：inventory_item / inventory_publish 加 language 列（库存语言→发布晚绑定挑同语言账号）。
+      if ((db.pragma('user_version', { simple: true }) as number) < 7) {
+        const invCols = db.pragma('table_info(inventory_item)') as Array<{ name: string }>;
+        if (!invCols.some((c) => c.name === 'language')) db.exec('ALTER TABLE inventory_item ADD COLUMN language TEXT');
+        const pubCols = db.pragma('table_info(inventory_publish)') as Array<{ name: string }>;
+        if (!pubCols.some((c) => c.name === 'language')) db.exec('ALTER TABLE inventory_publish ADD COLUMN language TEXT');
+        db.pragma('user_version = 7'); // v7=+inventory 语言列
       }
       this.upsertStmt = db.prepare(`
         INSERT INTO npc_state
@@ -348,12 +390,25 @@ export class NpcStateStore {
       this.selectStmt = db.prepare('SELECT * FROM npc_state WHERE user_id = ?');
       this.metaGetStmt = db.prepare('SELECT * FROM sim_post_meta WHERE post_id = ?');
       this.metaPutStmt = db.prepare(`
-        INSERT INTO sim_post_meta (post_id, scene, mode, sentiment, topic_json, birth_scene_heat, root_id, source, created_at_sim)
-        VALUES (@post_id, @scene, @mode, @sentiment, @topic_json, @birth_scene_heat, @root_id, @source, @created_at_sim)
+        INSERT INTO sim_post_meta (post_id, scene, mode, sentiment, topic_json, birth_scene_heat, root_id, source, author_id, created_at_sim)
+        VALUES (@post_id, @scene, @mode, @sentiment, @topic_json, @birth_scene_heat, @root_id, @source, @author_id, @created_at_sim)
         ON CONFLICT(post_id) DO UPDATE SET
           scene = excluded.scene, mode = excluded.mode, sentiment = excluded.sentiment,
           topic_json = excluded.topic_json, birth_scene_heat = excluded.birth_scene_heat,
-          root_id = excluded.root_id, source = excluded.source, created_at_sim = excluded.created_at_sim
+          root_id = excluded.root_id, source = excluded.source, author_id = excluded.author_id,
+          created_at_sim = excluded.created_at_sim
+      `);
+      // 灌水写回：候选顶层帖（root_id = post_id）+ 只取活跃窗口内、有作者的帖。
+      this.metaInflatableStmt = db.prepare(`
+        SELECT post_id, author_id, birth_scene_heat, created_at_sim, injected_likes, injected_views, injected_reposts
+        FROM sim_post_meta
+        WHERE author_id IS NOT NULL AND root_id = post_id AND created_at_sim >= @windowStart
+        ORDER BY created_at_sim DESC
+        LIMIT @limit
+      `);
+      this.metaInjectStmt = db.prepare(`
+        UPDATE sim_post_meta SET injected_likes = @likes, injected_views = @views, injected_reposts = @reposts
+        WHERE post_id = @post_id
       `);
       this.db = db;
       this.worldId = worldId;
@@ -365,6 +420,8 @@ export class NpcStateStore {
       this.selectStmt = null;
       this.metaGetStmt = null;
       this.metaPutStmt = null;
+      this.metaInflatableStmt = null;
+      this.metaInjectStmt = null;
       this.worldId = null;
     }
   }
@@ -374,7 +431,7 @@ export class NpcStateStore {
     if (!this.metaGetStmt) return undefined;
     try {
       const r = this.metaGetStmt.get(postId) as
-        | { post_id: string; scene: string | null; mode: string | null; sentiment: string | null; topic_json: string | null; birth_scene_heat: number | null; root_id: string | null; source: string | null; created_at_sim: number }
+        | { post_id: string; scene: string | null; mode: string | null; sentiment: string | null; topic_json: string | null; birth_scene_heat: number | null; root_id: string | null; source: string | null; author_id: string | null; created_at_sim: number }
         | undefined;
       if (!r) return undefined;
       const out: SimPostMeta = { postId: r.post_id, createdAtSim: r.created_at_sim };
@@ -385,6 +442,7 @@ export class NpcStateStore {
       if (r.birth_scene_heat !== null) out.birthSceneHeat = r.birth_scene_heat;
       if (r.root_id !== null) out.rootId = r.root_id;
       if (r.source !== null) out.source = r.source as 'pool' | 'llm' | 'inventory';
+      if (r.author_id !== null) out.authorId = r.author_id;
       return out;
     } catch (err) {
       logger.error(`sim_post_meta get failed for ${postId}:`, err);
@@ -405,10 +463,44 @@ export class NpcStateStore {
         birth_scene_heat: meta.birthSceneHeat ?? null,
         root_id: meta.rootId ?? null,
         source: meta.source ?? null,
+        author_id: meta.authorId ?? null,
         created_at_sim: meta.createdAtSim,
       });
     } catch (err) {
       logger.error(`sim_post_meta put failed for ${meta.postId}:`, err);
+    }
+  }
+
+  /** 灌水写回：列活跃窗口内、有作者的顶层帖（root_id = post_id），供写回 System 逐帖算注水量。 */
+  listInflatablePosts(windowStartSim: number, limit: number): InflatablePost[] {
+    if (!this.metaInflatableStmt) return [];
+    try {
+      const rows = this.metaInflatableStmt.all({ windowStart: windowStartSim, limit }) as Array<{
+        post_id: string; author_id: string; birth_scene_heat: number | null; created_at_sim: number;
+        injected_likes: number; injected_views: number; injected_reposts: number;
+      }>;
+      return rows.map((r) => ({
+        postId: r.post_id,
+        authorId: r.author_id,
+        birthSceneHeat: r.birth_scene_heat ?? 0,
+        createdAtSim: r.created_at_sim,
+        injectedLikes: r.injected_likes,
+        injectedViews: r.injected_views,
+        injectedReposts: r.injected_reposts,
+      }));
+    } catch (err) {
+      logger.error('sim_post_meta listInflatable failed:', err);
+      return [];
+    }
+  }
+
+  /** 灌水写回：绝对写入某帖的累计已注入量（只增收敛，由 System 保证单调）。 */
+  setInjectedCounts(postId: string, likes: number, views: number, reposts: number): void {
+    if (!this.metaInjectStmt) return;
+    try {
+      this.metaInjectStmt.run({ post_id: postId, likes: Math.round(likes), views: Math.round(views), reposts: Math.round(reposts) });
+    } catch (err) {
+      logger.error(`sim_post_meta setInjected failed for ${postId}:`, err);
     }
   }
 
@@ -600,8 +692,8 @@ export class NpcStateStore {
     if (!this.db || !items.length) return 0;
     try {
       const stmt = this.db.prepare(`
-        INSERT INTO inventory_item (kind, lifespan, topic, shape, stance, genre, text, package_json, source_topic_id, created_at_sim)
-        VALUES (@kind, @lifespan, @topic, @shape, @stance, @genre, @text, @package_json, @source_topic_id, @created_at_sim)
+        INSERT INTO inventory_item (kind, lifespan, topic, shape, stance, genre, text, package_json, source_topic_id, created_at_sim, language)
+        VALUES (@kind, @lifespan, @topic, @shape, @stance, @genre, @text, @package_json, @source_topic_id, @created_at_sim, @language)
       `);
       const tx = this.db.transaction((rows: NewInventoryItem[]) => {
         for (const it of rows) {
@@ -616,6 +708,7 @@ export class NpcStateStore {
             package_json: it.pkg ? JSON.stringify(it.pkg) : null,
             source_topic_id: it.sourceTopicId ?? null,
             created_at_sim: simNow,
+            language: it.language ?? null,
           });
         }
       });
@@ -698,18 +791,22 @@ export class NpcStateStore {
    * 未退役 + 立场在给定集合内 + 距上次取用已过最低重复间隔。挑哪条由调用方持 rng 决定，
    * 选定后调 markInventoryUse 记账（单线程同步库，两步无竞态）。
    */
-  listLeasableInventory(topic: string, shape: InventoryShape, stances: readonly InventoryStance[], simNow: number, reuseIntervalMs: number): InventoryItemView[] {
+  listLeasableInventory(topic: string, shape: InventoryShape, stances: readonly InventoryStance[], simNow: number, reuseIntervalMs: number, language?: string): InventoryItemView[] {
     if (!this.db || !stances.length) return [];
     try {
       const marks = stances.map(() => '?').join(', ');
+      // 语言门：给定 language 时只取同语言（或旧库 null 语言条目，向后兼容）；不给则不限语言。
+      const langClause = language ? 'AND (language = ? OR language IS NULL)' : '';
+      const langArgs = language ? [language] : [];
       const rows = this.db
         .prepare(`
           SELECT * FROM inventory_item
           WHERE kind = 'loose' AND topic = ? AND shape = ? AND retired = 0
             AND stance IN (${marks})
             AND (used_count = 0 OR last_used_at_sim + ? <= ?)
+            ${langClause}
         `)
-        .all(topic, shape, ...stances, reuseIntervalMs, simNow) as InventoryRow[];
+        .all(topic, shape, ...stances, reuseIntervalMs, simNow, ...langArgs) as InventoryRow[];
       return rows.map(rowToInventoryView);
     } catch (err) {
       logger.error('inventory leasable query failed:', err);
@@ -732,13 +829,13 @@ export class NpcStateStore {
     }
   }
 
-  /** 建发布计划（nodes = 打包树拍平后的楼层序列）。返回计划 id；库不可用返回 null。 */
-  createPublishPlan(itemId: number, topic: string, nodes: PublishPlanNode[], nextAtSim: number, simNow: number): number | null {
+  /** 建发布计划（nodes = 打包树拍平后的楼层序列）。language = 该打包语言（挑同语言账号）。返回计划 id；库不可用返回 null。 */
+  createPublishPlan(itemId: number, topic: string, nodes: PublishPlanNode[], nextAtSim: number, simNow: number, language?: string): number | null {
     if (!this.db) return null;
     try {
       const r = this.db
-        .prepare('INSERT INTO inventory_publish (item_id, topic, nodes_json, next_at_sim, created_at_sim) VALUES (?, ?, ?, ?, ?)')
-        .run(itemId, topic, JSON.stringify(nodes), nextAtSim, simNow);
+        .prepare('INSERT INTO inventory_publish (item_id, topic, nodes_json, next_at_sim, created_at_sim, language) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(itemId, topic, JSON.stringify(nodes), nextAtSim, simNow, language ?? null);
       return Number(r.lastInsertRowid);
     } catch (err) {
       logger.error('publish plan create failed:', err);
@@ -825,6 +922,8 @@ export class NpcStateStore {
     this.selectStmt = null;
     this.metaGetStmt = null;
     this.metaPutStmt = null;
+    this.metaInflatableStmt = null;
+    this.metaInjectStmt = null;
     this.worldId = null;
   }
 }

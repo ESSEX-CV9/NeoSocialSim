@@ -11,6 +11,7 @@ import { MediaSession, createMediaToolExecutor } from '../llm/media-tools.js';
 import { MediaVision } from '../llm/vision.js';
 import { buildPersonaPrompt, readCharacterProfile, type PromptTarget } from '../prompt/persona-prompt.js';
 import { assembleLiveContext } from '../prompt/live-context.js';
+import { pickPostTopic } from '../systems/sm/topic-registry.js';
 import { req } from '../systems/sm/util.js';
 
 /**
@@ -149,7 +150,19 @@ export class LlmContentSource implements ContentSource {
       }
       const gen = await runRpGeneration(rp.provider, rp.model, this.scheduler, prompt.system, material, maxTokens, media);
       if (!gen) return null;
-      return { text: gen.text, source: 'llm', ...(gen.mediaIds.length ? { mediaIds: gen.mediaIds } : {}) };
+      const out: RenderedContent = { text: gen.text, source: 'llm', ...(gen.mediaIds.length ? { mediaIds: gen.mediaIds } : {}) };
+      // 话题标记（L5-3 遗留）：回复沿父帖话题；顶层帖由引擎就近判定，好让库存回复挂靠。
+      if (request.topic) {
+        out.topic = request.topic;
+        out.scene = request.topic.scene;
+      } else if (request.shape === 'standalone' && ctx.topics) {
+        const scene = pickPostTopic(ctx.topics, entity.profile.factions, entity.profile.interests, ctx.rivals, gen.text);
+        if (scene) {
+          out.scene = scene;
+          out.topic = { scene, bindings: {} };
+        }
+      }
+      return out;
     } catch (err) {
       ctx.log(`LLM 生成失败 @${entity.profile.handle}：${String(err)}`);
       return null;

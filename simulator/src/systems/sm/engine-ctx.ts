@@ -33,6 +33,8 @@ export interface EngineCtx {
   rivals: FactionRivals;
   /** 话题注册表（话题名→受众词的词汇桥，L5-3）。冒烟未传时相关匹配静默退回仅按 scene 原词。 */
   topics?: TopicRegistry;
+  /** 世界默认内容语言（身份语法 defaultLanguage）：无 language 标记的账号/库存回落到它。冒烟未传时按 'zh'。 */
+  worldLanguage?: string;
   /** 异步回写队列：pure_llm 账号的互动事件入队，不阻塞 tick。无 LLM 时为 null。 */
   statusQueue: StatusWritebackQueue | null;
   /** 纯 LLM 的 RP 回合（意向闹钟/事件唤起）。无 LLM 时为 null。 */

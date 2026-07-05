@@ -99,23 +99,24 @@ async function run(): Promise<void> {
   const provider = new ScriptedProvider();
   const scheduler = new LLMScheduler();
   const loose = await runBatchGeneration(provider, 'fake', scheduler, tuning, {
-    mode: 'loose', topic: '通勤吐槽', desc: '早晚高峰', keywords: ['地铁'], posts: 2, replies: 2,
+    mode: 'loose', topic: '通勤吐槽', desc: '早晚高峰', keywords: ['地铁'], language: 'zh', posts: 2, replies: 2,
   });
   ok(loose.loose.length === 3, `A1 非法立场/形态/空文被丢弃（6 条剧本 → ${loose.loose.length} 条合法）`);
   ok(loose.loose.every((i) => ['attack', 'mock', 'support', 'earnest', 'neutral'].includes(i.stance)), 'A2 留存条目立场全在闭集内');
   ok(loose.loose.some((i) => i.shape === 'standalone') && loose.loose.some((i) => i.shape === 'reply'), 'A3 帖与回复都是一等公民');
 
   const pkgRes = await runBatchGeneration(provider, 'fake', scheduler, tuning, {
-    mode: 'package', topic: '新展宣布', desc: '突发热点', replies: [2, 3],
+    mode: 'package', topic: '新展宣布', desc: '突发热点', language: 'zh', replies: [2, 3],
   });
   const pkg = pkgRes.pkg!;
   ok(!!pkg && pkg.text.includes('爆了'), 'B1 打包根帖解析');
   ok(pkg.replies?.length === 3, `B2 直接回复 3 条（含越界 parent 回落根帖），非法立场丢弃`);
   ok(pkg.replies?.[0]?.replies?.[0]?.text === '楼上醒醒', 'B3 parent 索引成楼中楼（楼层关系完整）');
 
-  const msg = buildBatchUserMessage({ mode: 'loose', topic: '通勤吐槽', desc: '早晚高峰', keywords: ['地铁', '早八'], posts: 2, replies: 2 }, tuning);
+  const msg = buildBatchUserMessage({ mode: 'loose', topic: '通勤吐槽', desc: '早晚高峰', keywords: ['地铁', '早八'], language: 'ja', posts: 2, replies: 2 }, tuning);
   ok(msg.includes('2 条顶层帖') && msg.includes('2 条路人回复'), 'C1 任务消息带条数');
   ok(msg.includes('地铁') && msg.includes('support 约'), 'C2 关键词与立场配比进提示词');
+  ok(msg.includes('日本語'), 'C2b 语言指令进提示词（ja→日本語）');
   ok(parseLooseItems([{ type: 'text', text: '没调工具' } as ContentBlock]).length === 0 && parsePackage([]) === null, 'C3 无工具产出安全为空');
 
   console.log('D. 库存表（npc-state.db v4）');
@@ -136,6 +137,19 @@ async function run(): Promise<void> {
   store.markInventoryUse(itemId, 3000, 2);
   ok(store.listInventory({ topic: 'D闲聊', shape: 'reply' }).items.every((i) => i.id !== itemId), 'D6 次数到顶退役（默认查询不再返回）');
   ok(store.retireInventoryByTopicId(99) === 1 && store.listInventory({ topic: 'D热点' }).items.length === 0, 'D7 话题退潮整批作废');
+
+  // D8 语言门（v7）：库存带语言，领取按语言筛（旧库 null 语言向后兼容）。
+  store.insertInventoryItems([
+    { kind: 'loose', lifespan: 'evergreen', topic: 'D语言', shape: 'standalone', stance: 'neutral', text: '中文帖', language: 'zh' },
+    { kind: 'loose', lifespan: 'evergreen', topic: 'D语言', shape: 'standalone', stance: 'neutral', text: '日文帖', language: 'ja' },
+    { kind: 'loose', lifespan: 'evergreen', topic: 'D语言', shape: 'standalone', stance: 'support', text: '旧库无语言' }, // language 缺省 → null
+  ], 1000);
+  const zhOnly = store.listLeasableInventory('D语言', 'standalone', ['neutral'], 2000, 0, 'zh');
+  ok(zhOnly.length === 1 && zhOnly[0]!.language === 'zh', 'D8 语言门：只领同语言库存（zh）');
+  const jaOnly = store.listLeasableInventory('D语言', 'standalone', ['neutral'], 2000, 0, 'ja');
+  ok(jaOnly.length === 1 && jaOnly[0]!.text === '日文帖', 'D8b 另一语言各归各（ja）');
+  ok(store.listLeasableInventory('D语言', 'standalone', ['neutral'], 2000, 0).length === 2, 'D8c 不给语言=不限');
+  ok(store.listLeasableInventory('D语言', 'standalone', ['support'], 2000, 0, 'ja').length === 1, 'D8d 旧库 null 语言条目任何语言都领得到（向后兼容）');
 
   console.log('E. 水位补水');
   const enq: string[] = [];
