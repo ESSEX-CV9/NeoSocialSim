@@ -25,6 +25,7 @@
     "smoke:identity": "tsx src/ambient/identity/identity.smoke.ts",
     "smoke:counts": "tsx src/systems/counts.smoke.ts",
     "smoke:cascade": "tsx src/systems/cascade.smoke.ts",
+    "smoke:chatter": "tsx src/systems/active-topic-chatter.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

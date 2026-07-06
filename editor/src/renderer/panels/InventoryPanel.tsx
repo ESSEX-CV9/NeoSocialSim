@@ -37,6 +37,7 @@ export function InventoryPanel(_props: IDockviewPanelProps) {
   const [kind, setKind] = useState<(typeof KIND_FILTERS)[number][0]>('all');
   const [includeRetired, setIncludeRetired] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const backend = window.editor.backendUrl;
 
   useEffect(() => {
@@ -69,7 +70,7 @@ export function InventoryPanel(_props: IDockviewPanelProps) {
       alive = false;
       clearInterval(t);
     };
-  }, [backend, topic, shape, kind, includeRetired]);
+  }, [backend, topic, shape, kind, includeRetired, reloadNonce]);
 
   const topics = useMemo(() => Object.keys(data.counts).sort(), [data.counts]);
 
@@ -125,7 +126,7 @@ export function InventoryPanel(_props: IDockviewPanelProps) {
           <p className="px-3 py-3 text-(--dim)">还没有库存——配置 batch 环节模型并给世界写长青话题（evergreen-topics.json）或注入活跃话题后，水位补水会把这里填起来。</p>
         )}
         {data.items.map((it) => (
-          <ItemRow key={it.id} item={it} />
+          <ItemRow key={it.id} item={it} backend={backend} onChanged={() => setReloadNonce((n) => n + 1)} />
         ))}
       </div>
     </div>
@@ -141,8 +142,29 @@ function StanceChip({ stance }: { stance: string }) {
   );
 }
 
-function ItemRow({ item }: { item: InventoryItemView }) {
+function ItemRow({ item, backend, onChanged }: { item: InventoryItemView; backend: string; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
+  const [reviving, setReviving] = useState(false);
+  const [reviveErr, setReviveErr] = useState<string | null>(null);
+
+  async function revive(): Promise<void> {
+    setReviving(true);
+    setReviveErr(null);
+    try {
+      const r = await fetch(`${backend}/api/inventory/revive`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id }),
+      });
+      if (!r.ok) throw new Error(r.status === 503 ? '模拟器未运行' : `backend ${r.status}`);
+      onChanged();
+    } catch (e) {
+      setReviveErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setReviving(false);
+    }
+  }
+
   return (
     <div className={`px-3 py-2 border-b border-[#15171b] ${item.retired ? 'opacity-50' : ''}`}>
       <div className="flex items-center gap-1.5">
@@ -153,7 +175,18 @@ function ItemRow({ item }: { item: InventoryItemView }) {
         <StanceChip stance={item.stance} />
         {item.genre && <span className="text-(--dim) text-[10px]">{item.genre}</span>}
         {item.lifespan === 'topical' && <span className="text-(--dim) text-[10px]">时事</span>}
-        {item.retired && <span className="text-(--pink) text-[10px]">已退役</span>}
+        {item.retired ? <span className="text-(--pink) text-[10px]">已退役</span> : null}
+        {item.retired ? (
+          <button
+            onClick={() => void revive()}
+            disabled={reviving}
+            title="强制再次使用：退役→在役、重置复用闸；打包串会被重新发布一遍"
+            className="px-1.5 py-0.5 rounded border border-(--green,#3ba55c) text-(--green,#3ba55c) hover:bg-(--panel2) cursor-pointer text-[10px] disabled:opacity-50"
+          >
+            <i className="ri-refresh-line" /> {reviving ? '复活中…' : '强制再次使用'}
+          </button>
+        ) : null}
+        {reviveErr && <span className="text-(--pink) text-[10px]">{reviveErr}</span>}
         <span className="ml-auto text-(--dim) tabular-nums">
           用 {item.usedCount} 次 · {formatSimTime(item.createdAtSim)}
         </span>

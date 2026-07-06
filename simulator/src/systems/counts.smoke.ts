@@ -93,6 +93,10 @@ async function run(): Promise<void> {
   ok(kol.views > lurker.views * 50, `A2 粉丝盘子主驱动（KOL ${kol.views} ≫ 路人 ${lurker.views}）`);
   const hot = inflatedTarget(base({ birthSceneHeat: 3 }), c);
   ok(hot.views > t1.views, `A3 话题热度破圈（热 ${hot.views} > 冷 ${t1.views}）`);
+  // velMult 封顶：荒谬的真实赞（注入被误当真实互动的跑飞现场）不再指数放大——与刚好到顶时同值、不爆。
+  const atCap = inflatedTarget(base({ realLikes: (c.velMultCap - 1) / c.velPerLike }), c);
+  const absurd = inflatedTarget(base({ realLikes: 1e15 }), c);
+  ok(absurd.views === atCap.views && Number.isFinite(absurd.views), `A3b velMult 封顶：荒谬真实赞不指数跑飞（views 封在 ${absurd.views}）`);
   const older = inflatedTarget(base({ ageSimMs: 72 * SIM_MS_PER_HOUR }), c);
   const newer = inflatedTarget(base({ ageSimMs: 1 * SIM_MS_PER_HOUR }), c);
   ok(older.views > newer.views, `A4 随帖龄增长（老 ${older.views} > 新 ${newer.views}）`);

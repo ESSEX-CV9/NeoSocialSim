@@ -201,6 +201,7 @@
     "topicHeatWeight": 0.18,
     "velPerLike": 0.03,
     "velPerReply": 0.08,
+    "velMultCap": 15,
     "likeRate": 0.06,
     "repostRate": 0.006,
     "viewGrowthPerMin": 0.0008,

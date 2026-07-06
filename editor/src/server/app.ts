@@ -910,6 +910,12 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     (req, reply) => proxySim('/inventory/list', req.body, reply),
   );
 
+  app.post<{ Body: unknown }>(
+    '/api/inventory/revive',
+    { schema: { tags: ['inventory'], summary: '手动复活退役库存（强制再次使用：退役→在役、重置复用闸、删发布进度）', operationId: 'reviveInventory' } },
+    (req, reply) => proxySim('/inventory/revive', req.body, reply),
+  );
+
   // --- LLM 配置：代理社交站 admin llm-config（规范配置入口，与 server AgentRunner 同一份 data/llm-config.json）。 ---
 
   app.get(

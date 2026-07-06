@@ -24,6 +24,10 @@ export interface CountsFormulaTuning {
   topicHeatWeight: number;
   velPerLike: number;
   velPerReply: number;
+  /** 互动速度倍率上限（算法加推的天花板）：真实平台的破圈加推有上限，且此上限从机制上封住
+   *  「注入被误当真实互动 → 倍率暴涨 → 注更多 → 指数跑飞」的自我放大反馈。真实赞几百 → 倍率约 10，
+   *  故上限给到十几即可、不误伤真热帖。 */
+  velMultCap: number;
   likeRate: number;
   repostRate: number;
   viewGrowthPerMin: number;
@@ -67,8 +71,9 @@ export function inflatedTarget(input: CountsInput, c: CountsFormulaTuning): Infl
   const reach = input.followers * c.reachCap;
   // 话题热度倍率：发帖时该场景越热越破圈（出生即定，故曝光只增不减、不随话题冷却回落）。
   const topicMult = 1 + input.birthSceneHeat * c.topicHeatWeight;
-  // 互动速度倍率：真实赞/回复多→算法加推（被顶上去后路人也来）。
-  const velMult = 1 + input.realLikes * c.velPerLike + input.realReplies * c.velPerReply;
+  // 互动速度倍率：真实赞/回复多→算法加推（被顶上去后路人也来）。封顶（velMultCap）——真实平台加推有上限，
+  // 也从机制上杜绝「注入被误当真实互动→倍率暴涨→注更多→指数跑飞」（曾因多模拟器并发注水种下漂移而爆到万亿）。
+  const velMult = Math.min(c.velMultCap, 1 + input.realLikes * c.velPerLike + input.realReplies * c.velPerReply);
   // per-post 确定性抖动（运气成分）。
   const jitter = 1 + (seededRng(hashSeed(input.postId))() * 2 - 1) * c.jitterFrac;
   // 随时间慢慢涨（先快后慢到顶封平）。

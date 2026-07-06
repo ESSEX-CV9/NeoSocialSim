@@ -19,6 +19,8 @@ import type { ReplyIntent } from '../state/inner-state.js';
  * - 复用闸两道（同条目最低重复间隔 + 次数封顶退役）在领取时结算，从机制上杜绝撞车。
  */
 export class InventoryContentSource implements ContentSource {
+  /** per-账号-per-话题 上次发散装顶层帖的模拟时间（`userId|话题名`→simNow）：拉取路径节流，防同号反复刷同话题。随会话重建。 */
+  private lastStandaloneBy = new Map<string, number>();
   constructor(private store: NpcStateStore, private topics: TopicRegistry) {}
 
   render(request: ContentRequest, ctx: EngineCtx, rng: () => number): Promise<RenderedContent | null> {
@@ -32,16 +34,23 @@ export class InventoryContentSource implements ContentSource {
     const reuseMs = req<number>(ctx.tuning, 'inventory.reuseIntervalSimMin') * 60_000;
     const maxUses = req<number>(ctx.tuning, 'inventory.maxUses');
     const lang = entity.profile.language ?? ctx.worldLanguage; // 账号只发自己语言的库存（缺则世界默认；均缺=不限）
+    const accountGapMs = req<number>(ctx.tuning, 'inventory.looseChatter.accountTopicGapSimMin') * 60_000;
     // 有资格的话题（资格 + 立场门），随机顺序逐个试到领到货为止。
     const candidates = this.topics
       .all()
+      // 活跃/热门话题(topical)的散装顶层帖由 ActiveTopicChatter 推送式错峰发（状态机号优先→氛围号补位、宁缺毋滥），
+      // 拉取路径不碰——否则唯一够资格的号会把该话题顶层帖反复领个够（L5-5 修的病根）。长青话题仍走此拉取路径。
+      .filter((t) => t.lifespan !== 'topical')
       .map((t) => ({ topic: t, stances: allowedStancesFor(topicRelationOf(t, entity.profile.factions, entity.profile.interests, ctx.rivals)) }))
-      .filter((c) => c.stances.length > 0);
+      .filter((c) => c.stances.length > 0)
+      // per-账号-per-话题 节流：发过某话题顶层帖后隔 accountTopicGapSimMin 才能再发同话题（避免同号反复刷同一长青话题）。
+      .filter((c) => ctx.simNow - (this.lastStandaloneBy.get(`${entity.profile.userId}|${c.topic.name}`) ?? -Infinity) >= accountGapMs);
     for (const c of shuffled(candidates, rng)) {
       const leasable = this.store.listLeasableInventory(c.topic.name, 'standalone', c.stances, ctx.simNow, reuseMs, lang);
       const item = pick(leasable, rng);
       if (!item) continue;
       this.store.markInventoryUse(item.id, ctx.simNow, maxUses);
+      this.lastStandaloneBy.set(`${entity.profile.userId}|${c.topic.name}`, ctx.simNow);
       return this.toRendered(item, c.topic.name, ctx);
     }
     return null;

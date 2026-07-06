@@ -29,6 +29,7 @@ interface CountsTuning {
   topicHeatWeight: number;
   velPerLike: number;
   velPerReply: number;
+  velMultCap: number;
   likeRate: number;
   repostRate: number;
   viewGrowthPerMin: number;
@@ -61,8 +62,8 @@ export function displayedCounts(post: LabPost, author: NpcRuntime | undefined, s
   const reach = followers * c.reachCap;
   // 话题热度倍率：发帖时该场景越热越破圈（出生即定，故曝光只增不减、不随话题冷却回落）。
   const topicMult = 1 + (post.birthSceneHeat ?? 0) * c.topicHeatWeight;
-  // 互动速度倍率：真实赞/回复多→算法加推（被顶上去后路人也来）。
-  const velMult = 1 + realLikes * c.velPerLike + realReplies * c.velPerReply;
+  // 互动速度倍率：真实赞/回复多→算法加推（被顶上去后路人也来）。封顶（velMultCap）——加推天花板。
+  const velMult = Math.min(c.velMultCap, 1 + realLikes * c.velPerLike + realReplies * c.velPerReply);
   // per-post 确定性抖动（运气成分）。
   const jitter = 1 + (seededRng(hashSeed(post.id))() * 2 - 1) * c.jitterFrac;
   // 随时间慢慢涨（先快后慢到顶封平）。

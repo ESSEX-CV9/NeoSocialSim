@@ -126,7 +126,15 @@
     "stanceMix": { "support": 0.35, "earnest": 0.25, "neutral": 0.2, "mock": 0.15, "attack": 0.05 },
     "halfLlmDailyRatio": 0.4,
     "packageFloorGapSimMin": { "min": 3, "max": 25 },
-    "packageMaxConcurrent": 1
+    "packageMaxConcurrent": 1,
+    "looseChatter": {
+      "_note": "活跃/热门话题(topical)的散装顶层帖引擎推送式发布：错峰派活、状态机号优先→氛围号补位、找不到合适(够资格且近期没发过此话题)的账号就不发(宁缺毋滥、绝不让一个号狂发)。长青话题不走此路(由正常账号拉取式慢慢发)。",
+      "enabled": true,
+      "minHeat": 0.5,
+      "topicGapSimMin": { "min": 90, "max": 300 },
+      "accountTopicGapSimMin": 1440,
+      "maxPerTickPerWorld": 1
+    }
   },
   "ambient": {
     "reuseIntervalSimMin": 180,
@@ -216,6 +224,7 @@
     "topicHeatWeight": 0.18,
     "velPerLike": 0.03,
     "velPerReply": 0.08,
+    "velMultCap": 15,
     "likeRate": 0.06,
     "repostRate": 0.006,
     "viewGrowthPerMin": 0.0008,
@@ -223,7 +232,7 @@
     "activeWindowSimHours": 72,
     "writebackMaxPostsPerRun": 200,
     "replyInject": { "enabled": true, "minRealFloor": 5, "sliceFrac": 0.4, "maxSlice": 30 },
-    "_note": "计数注水（沉默的赞/转/浏览），按账号情况算：曝光=粉丝×reachCap×话题热度倍率(1+birthSceneHeat×topicHeatWeight)×速度倍率(1+真实赞×velPerLike+真实回×velPerReply)×抖动(1±jitterFrac)×饱和(1-exp(-viewGrowthPerMin×帖龄分钟))；赞注入=曝光×likeRate、转注入=曝光×repostRate（只灌顶层帖、回复保持真实数）。followerDefaults=各档位起始粉丝盘子区间(按 handle 确定性取)、followerGain=被赞/被友好回复涨粉量。writebackIntervalRealMs=写回 System 真实时间节流；activeWindowSimHours=只注水此模拟小时内的帖(更老的已饱和冻结)；writebackMaxPostsPerRun=单轮处理帖数上限(超出顺延下轮)。replyInject=回复数注水(§5.3，只给高档串)：enabled=开关；minRealFloor=真实回复至少这么多条才注水(不足则回复数全真实)；sliceFrac=在真实行数之上再盖的比例、maxSlice=盖的绝对上限(表现为「还有N条被折叠」)；低/中档帖永不注水回复数。死帖判定窗见 reaction.deadPostAfterMin、失落幅度见 events.ownPostDead。"
+    "_note": "计数注水（沉默的赞/转/浏览），按账号情况算：曝光=粉丝×reachCap×话题热度倍率(1+birthSceneHeat×topicHeatWeight)×速度倍率(1+真实赞×velPerLike+真实回×velPerReply，封顶 velMultCap——加推天花板、也杜绝注入被误当真实互动导致的指数跑飞)×抖动(1±jitterFrac)×饱和(1-exp(-viewGrowthPerMin×帖龄分钟))；赞注入=曝光×likeRate、转注入=曝光×repostRate（只灌顶层帖、回复保持真实数）。followerDefaults=各档位起始粉丝盘子区间(按 handle 确定性取)、followerGain=被赞/被友好回复涨粉量。writebackIntervalRealMs=写回 System 真实时间节流；activeWindowSimHours=只注水此模拟小时内的帖(更老的已饱和冻结)；writebackMaxPostsPerRun=单轮处理帖数上限(超出顺延下轮)。replyInject=回复数注水(§5.3，只给高档串)：enabled=开关；minRealFloor=真实回复至少这么多条才注水(不足则回复数全真实)；sliceFrac=在真实行数之上再盖的比例、maxSlice=盖的绝对上限(表现为「还有N条被折叠」)；低/中档帖永不注水回复数。死帖判定窗见 reaction.deadPostAfterMin、失落幅度见 events.ownPostDead。"
   },
   "sceneHeat": {
     "postBump": 1.0,

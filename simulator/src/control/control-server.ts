@@ -42,6 +42,8 @@ export interface ControlDeps {
   editLifeline?(req: LifelineEditRequest): Promise<{ ok: boolean; error?: string }>;
   /** 库存查询（L5-2 库存观察面板；只读，单写者原则同上）。 */
   listInventory?(req: InventoryListRequest): InventoryListResponse;
+  /** 手动复活一条退役库存（编辑器「强制再次使用」）：退役→在役、重置复用闸、删发布进度（打包串可重发）。 */
+  reviveInventory?(req: { id: number }): { ok: boolean; error?: string };
 }
 
 export function startControlServer(port: number, deps: ControlDeps): http.Server {
@@ -90,6 +92,12 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, deps:
   if (req.method === 'POST' && url.startsWith('/lifeline/run')) {
     const body = (await readJson(req)) as LifelineRunRequest;
     const r = deps.runLifeline ? await deps.runLifeline(body) : { ok: false, error: '不支持' };
+    sendJson(res, r.ok ? 200 : 400, r);
+    return;
+  }
+  if (req.method === 'POST' && url.startsWith('/inventory/revive')) {
+    const body = (await readJson(req)) as { id: number };
+    const r = deps.reviveInventory ? deps.reviveInventory(body) : { ok: false, error: '不支持' };
     sendJson(res, r.ok ? 200 : 400, r);
     return;
   }

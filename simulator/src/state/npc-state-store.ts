@@ -877,6 +877,23 @@ export class NpcStateStore {
     }
   }
 
+  /**
+   * 手动复活一条退役库存（编辑器「强制再次使用」）：退役→在役、重置复用闸（次数/时刻清零），
+   * 并删掉它的发布进度记录（inventory_publish）——这样打包串会被 PackagePublisher 重新挑出来再发一遍。
+   * 返回是否改到（条目存在且原为退役）。
+   */
+  reviveInventory(id: number): boolean {
+    if (!this.db) return false;
+    try {
+      const r = this.db.prepare('UPDATE inventory_item SET retired = 0, used_count = 0, last_used_at_sim = 0 WHERE id = ?').run(id);
+      this.db.prepare('DELETE FROM inventory_publish WHERE item_id = ?').run(id);
+      return r.changes > 0;
+    } catch (err) {
+      logger.error(`inventory revive failed for #${id}:`, err);
+      return false;
+    }
+  }
+
   /** 话题退潮作废：按来源话题 id 整批退役（时事内容随话题生灭）。返回退役条数。 */
   retireInventoryByTopicId(sourceTopicId: number): number {
     if (!this.db) return 0;
