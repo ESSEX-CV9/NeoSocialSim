@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import Database from 'better-sqlite3';
 import type { InventoryPackageNode, NpcProfile } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
@@ -307,9 +308,21 @@ async function run(): Promise<void> {
   ok(store.listInventory({ topic: '已删话题', kind: 'package' }).items.length === 0, 'E11 僵尸打包（话题不在注册表）被退役、不堵队列');
   ok(rOrphan.api.posts.length === 4, 'E11b 僵尸清理后有效打包照常发满');
 
+  // E12：发布计划审计带各楼正文（观测面板可见这串要发什么，不止 meta）。
+  trace.close();
+  const tdb = new Database(path.join(worldDir, 'sim-trace.db'), { readonly: true });
+  const prows = tdb.prepare("SELECT detail FROM gm_agent_log WHERE task_label LIKE 'Publish:%'").all() as { detail: string }[];
+  tdb.close();
+  const pdetails = prows.map((r) => JSON.parse(r.detail) as { items?: { text?: string; shape?: string }[] });
+  ok(
+    pdetails.length > 0 &&
+      pdetails.every((d) => (d.items?.length ?? 0) > 0 && d.items!.every((i) => typeof i.text === 'string' && i.text.length > 0)) &&
+      pdetails.some((d) => d.items![0]!.shape === 'standalone' && d.items!.some((i) => i.shape?.startsWith('reply'))),
+    'E12 发布计划审计带各楼正文（根帖 standalone + 回复楼标挂靠）',
+  );
+
   console.log(`\n${passed} passed, ${failed} failed`);
   store.close();
-  trace.close();
   rmSync(worldDir, { recursive: true, force: true });
   if (failed > 0) process.exit(1);
 }

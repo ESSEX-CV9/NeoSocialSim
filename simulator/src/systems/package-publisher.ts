@@ -70,13 +70,24 @@ export class PackagePublisher implements System {
     this.store.markInventoryUse(item.id, simNow, 1); // 打包一套只发一次，建计划即退役
     const planId = this.store.createPublishPlan(item.id, item.topic, nodes, simNow, simNow, item.language);
     if (planId === null) return;
+    // 审计带上各楼正文（观测面板要能看到这串到底要发什么，不止 meta；items 形与补货审计一致供面板卡片渲染）。
     this.trace.emitAgentLog({
       at: Date.now(),
       simTime: simNow,
       kind: 'batch',
       taskLabel: `Publish:${item.topic}`,
       summary: `打包发布计划 #${planId}：${nodes.length} 楼`,
-      detail: JSON.stringify({ itemId: item.id, topic: item.topic, floors: nodes.length }),
+      detail: JSON.stringify({
+        itemId: item.id,
+        topic: item.topic,
+        floors: nodes.length,
+        items: nodes.map((n, i) => ({
+          shape: i === 0 ? 'standalone' : `reply→${n.parentIdx === 0 ? '根帖' : `${n.parentIdx} 楼`}`,
+          stance: n.stance,
+          ...(n.genre ? { genre: n.genre } : {}),
+          text: n.text,
+        })),
+      }),
     });
     logger.info(`📤 打包发布开工「${item.topic}」：共 ${nodes.length} 楼（计划 #${planId}）`);
   }
