@@ -5,6 +5,7 @@ import type { AgentPromptOverride, LifeLineEntry } from '@socialsim/shared';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { NpcStateStore } from '../state/npc-state-store.js';
 import { blk, renderStream, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
+import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
 import { AgentRuntime } from '../llm/agent-runtime.js';
 import { createReadToolExecutor, fmtSimDateTime, type ToolExecutor, type ToolExecutorOptions } from '../llm/tools.js';
 import { searchArchivedLifelines } from '../llm/tool-defs.js';
@@ -164,6 +165,7 @@ export async function runContextAssembly(
 ): Promise<CaResult> {
   const entity = briefing.entity;
   const token = entity.auth?.token ?? '';
+  const eff = ov ?? (tuning.worldId ? resolveAgentOverride(tuning.root, tuning.worldId, 'ca') : undefined);
   const timelineLimit = req<number>(tuning, 'context.ca.timelineLimit');
   // 索引卡装配（始终进上下文，是检索的地图；调用方没给才自取）
   if (briefing.loreIndex === undefined) {
@@ -186,13 +188,13 @@ export async function runContextAssembly(
     mediaRating: req<string>(tuning, 'media.searchRating'),
     mediaTagLimit: req<number>(tuning, 'media.tagsPerCandidate'),
   });
-  const runtime = new AgentRuntime(provider, { ...executor, definitions: applyToolOverrides(executor.definitions, ov) });
-  const userMessage = buildCaUserMessage(tuning, briefing, ov);
+  const runtime = new AgentRuntime(provider, { ...executor, definitions: applyToolOverrides(executor.definitions, eff) });
+  const userMessage = buildCaUserMessage(tuning, briefing, eff);
   let res;
   try {
     res = await scheduler.enqueue('normal', `CA:${entity.profile.handle}`, () =>
       runtime.run({
-        systemPrompt: buildCaSystem(ov),
+        systemPrompt: buildCaSystem(eff),
         userMessage,
         toolContext: { token, adminToken, userId: entity.profile.userId, handle: entity.profile.handle },
         model,

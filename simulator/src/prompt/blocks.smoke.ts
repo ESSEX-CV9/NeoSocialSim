@@ -1,10 +1,11 @@
 import path from 'node:path';
-import { rmSync, mkdirSync } from 'node:fs';
+import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import type { AgentPromptOverride } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
 import type { ToolDefinition } from '../llm/types.js';
 import { blk, renderStream, applyPromptOverrides, applyToolOverrides, type PromptBlock } from './blocks.js';
+import { resolveAgentOverride } from './agent-prompt-config.js';
 import { buildCaSystem } from '../agents/ca.js';
 import { buildStatusSystem } from '../agents/status.js';
 import { buildLifeSystem } from '../agents/life.js';
@@ -118,6 +119,33 @@ function run(): void {
   ok(renderStream(withEmpty) === 'qq', 'renderStream 跳过空块');
   ok(renderStream([blk('x', 'X', 'static', 'xx')], { headed: true }) === '【X】\nxx', 'renderStream headed 格式');
   ok(renderStream([blk('a', 'A', 'static', 'a'), blk('b', 'B', 'static', 'b')], { sep: '\n' }) === 'a\nb', 'renderStream 自定分隔符');
+
+  // ── ⑤ 两层配置读取与合并（全局 < 世界级，逐块逐字段就近取值）──
+  const cfgRoot = path.join(worldDir, '_cfgtest');
+  mkdirSync(path.join(cfgRoot, 'global-config'), { recursive: true });
+  mkdirSync(path.join(cfgRoot, 'worlds', 'W'), { recursive: true });
+  writeFileSync(path.join(cfgRoot, 'global-config', 'agent-prompts.json'), JSON.stringify({
+    version: 1,
+    agents: {
+      ca: {
+        blocks: { 'sys.role': { override: 'G-role', before: 'G-before' }, 'sys.tools': { after: 'G-after' } },
+        tools: { search_posts: { description: 'G-desc' } },
+        prefill: 'G-pre',
+      },
+    },
+  }));
+  writeFileSync(path.join(cfgRoot, 'worlds', 'W', 'agent-prompts.json'), JSON.stringify({
+    version: 1,
+    agents: { ca: { blocks: { 'sys.role': { override: 'W-role' } }, prefill: 'W-pre' } },
+  }));
+  const m = resolveAgentOverride(cfgRoot, 'W', 'ca');
+  ok(m?.blocks?.['sys.role']?.override === 'W-role', '世界级盖全局：sys.role.override');
+  ok(m?.blocks?.['sys.role']?.before === 'G-before', '逐字段合并：世界未写的 before 保留全局值');
+  ok(m?.blocks?.['sys.tools']?.after === 'G-after', '全局层块保留（世界未写该块）');
+  ok(m?.tools?.search_posts?.description === 'G-desc', '工具覆盖取全局层（世界未写）');
+  ok(m?.prefill === 'W-pre', 'prefill 世界级盖全局');
+  ok(resolveAgentOverride(cfgRoot, 'W', 'status') === undefined, '未配置的 agent 解析为 undefined');
+  ok(resolveAgentOverride(cfgRoot, 'nonexist', 'ca')?.blocks?.['sys.role']?.override === 'G-role', '世界文件缺失时只用全局层');
 
   rmSync(worldDir, { recursive: true, force: true });
 }

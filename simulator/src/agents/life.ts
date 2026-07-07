@@ -6,6 +6,7 @@ import type { ApiClient } from '../api-client.js';
 import type { Entity } from '../ecs/types.js';
 import type { NpcStateStore } from '../state/npc-state-store.js';
 import { blk, renderStream, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
+import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
 import { AgentRuntime, type AgentLogEntry } from '../llm/agent-runtime.js';
 import type { ToolContext, ToolExecutor, ToolResult } from '../llm/tools.js';
 import { searchMedia } from '../llm/tool-defs.js';
@@ -371,12 +372,13 @@ export async function runLifeSimulation(
   ov?: AgentPromptOverride,
 ): Promise<LifeRunResult> {
   const applied: string[] = [];
+  const eff = ov ?? (tuning.worldId ? resolveAgentOverride(tuning.root, tuning.worldId, 'life') : undefined);
   const executor = createLifeExecutor(store, api, tuning, entity, nowSim, applied, media);
-  const runtime = new AgentRuntime(provider, { ...executor, definitions: applyToolOverrides(executor.definitions, ov) });
-  const userMessage = buildLifeUserMessage(entity, tuning, briefing, nowSim, ov);
+  const runtime = new AgentRuntime(provider, { ...executor, definitions: applyToolOverrides(executor.definitions, eff) });
+  const userMessage = buildLifeUserMessage(entity, tuning, briefing, nowSim, eff);
   const res = await scheduler.enqueue('normal', `Life:${entity.profile.handle}`, () =>
     runtime.run({
-      systemPrompt: buildLifeSystem(ov),
+      systemPrompt: buildLifeSystem(eff),
       userMessage,
       toolContext: { token: entity.auth?.token ?? '', adminToken: '', userId: entity.profile.userId, handle: entity.profile.handle },
       model,

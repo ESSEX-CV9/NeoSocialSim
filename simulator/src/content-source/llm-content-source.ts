@@ -10,6 +10,7 @@ import { runRpGeneration, type RpMediaTools } from '../agents/rp.js';
 import { MediaSession, createMediaToolExecutor } from '../llm/media-tools.js';
 import { MediaVision } from '../llm/vision.js';
 import { buildPersonaPrompt, readCharacterProfile, type PromptTarget } from '../prompt/persona-prompt.js';
+import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
 import { assembleLiveContext } from '../prompt/live-context.js';
 import { pickPostTopic } from '../systems/sm/topic-registry.js';
 import { req } from '../systems/sm/util.js';
@@ -126,8 +127,10 @@ export class LlmContentSource implements ContentSource {
       }
 
       // 3) 下行桥拼角色提示词（含近期窗口必给块；例帖按体裁过滤 + 每帖 rng 随机补足）
+      //    作者覆盖 'rp'（系统 + 用户指令 + 媒体工具说明）解析一次，喂给系统提示词与 RP 生成两处。
+      const ovRp = resolveAgentOverride(this.dataDir, worldId, 'rp');
       const genre: BandExampleGenre = request.shape === 'reply' ? '回复' : request.shape === 'quote' ? '引用' : '帖子';
-      const prompt = buildPersonaPrompt(this.dataDir, worldId, entity, task, ctx.tuning, target, { live, genre, rng });
+      const prompt = buildPersonaPrompt(this.dataDir, worldId, entity, task, ctx.tuning, target, { live, genre, rng }, ovRp);
 
       // 4) RP 生成。媒体工具注入闸（§6.2）：纯 LLM 恒注入（配不配归她）；
       //    半 LLM 仅当引擎的动作请求带 media 字段时注入——不注入则无从配图，不写"不要配图"式叮嘱。
@@ -148,7 +151,7 @@ export class LlmContentSource implements ContentSource {
           maxSteps: req<number>(ctx.tuning, 'context.rp.maxSteps'),
         };
       }
-      const gen = await runRpGeneration(rp.provider, rp.model, this.scheduler, prompt.system, material, maxTokens, media);
+      const gen = await runRpGeneration(rp.provider, rp.model, this.scheduler, prompt.system, material, maxTokens, media, ovRp);
       if (!gen) return null;
       const out: RenderedContent = { text: gen.text, source: 'llm', ...(gen.mediaIds.length ? { mediaIds: gen.mediaIds } : {}) };
       // 话题标记（L5-3 遗留）：回复沿父帖话题；顶层帖由引擎就近判定，好让库存回复挂靠。

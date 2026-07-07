@@ -95,6 +95,11 @@ export class TuningService {
     return this.loadedWorldId;
   }
 
+  /** 数据根目录（直读世界文件夹配置用）。 */
+  get root(): string {
+    return this.dataDir;
+  }
+
   private readJson(filePath: string): Record<string, unknown> | null {
     if (!existsSync(filePath)) return null;
     try {

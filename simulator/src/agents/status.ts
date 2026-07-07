@@ -4,6 +4,7 @@ import type { LLMScheduler } from '../llm/scheduler.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { Entity } from '../ecs/types.js';
 import { blk, renderStream, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
+import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
 import { upBridgeOptions, type ParamOp, type UpBridgeOption } from '../prompt/up-bridge.js';
 import { req } from '../systems/sm/util.js';
 import { logger } from '../logger.js';
@@ -145,14 +146,15 @@ export async function runStatusManage(
 ): Promise<ParamOp[]> {
   const options = upBridgeOptions(tuning);
   if (!options.length) return [];
+  const eff = ov ?? (tuning.worldId ? resolveAgentOverride(tuning.root, tuning.worldId, 'status') : undefined);
   const tool = buildEmitTool(options);
-  const userMessage = buildStatusUserMessage(entity, tuning, options, input, ov);
+  const userMessage = buildStatusUserMessage(entity, tuning, options, input, eff);
   const maxTokens = req<number>(tuning, 'context.status.maxOutputTokens');
   const res = await scheduler.enqueue('normal', `Status:${entity.profile.handle}`, () =>
     provider.chat({
-      system: buildStatusSystem(ov),
+      system: buildStatusSystem(eff),
       messages: [{ role: 'user', content: userMessage }],
-      tools: applyToolOverrides([tool], ov),
+      tools: applyToolOverrides([tool], eff),
       model,
       maxTokens,
     }),

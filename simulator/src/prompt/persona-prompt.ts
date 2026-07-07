@@ -8,6 +8,7 @@ import { TRAIT_MAX } from '../ecs/derive-npc.js';
 import type { ParamRegistry } from '../state/param-registry.js';
 import { req } from '../systems/sm/util.js';
 import { blk, renderStream, applyPromptOverrides, type PromptBlock } from './blocks.js';
+import { resolveAgentOverride } from './agent-prompt-config.js';
 import { fmtSimTime, gateLifeLines, renderLifeLines, renderRecentEvents, renderSelfTimeline, renderThread, type PromptLiveContext } from './live-context.js';
 import { logger } from '../logger.js';
 
@@ -344,7 +345,9 @@ export function buildPersonaPrompt(
   blocks.push(blk('rp.task', '任务', 'dynamic', task, '本次动作'));
 
   // 作者覆盖（system 流：override 静态块 / 前后插入 / 重排），再渲染逐块。
-  const finalBlocks = applyPromptOverrides('system', blocks, promptOverride);
+  // rp 与 rp_round 共用 'rp' 系统覆盖；调用方没给才自解析（避免重复读盘）。
+  const eff = promptOverride ?? resolveAgentOverride(dataDir, worldId, 'rp');
+  const finalBlocks = applyPromptOverrides('system', blocks, eff);
 
   // 上下文总闸（context.rp.contextCharCap，宽松只防失控）：超闸先砍列表块最老的一半，再超才硬截尾。
   const cap = req<number>(tuning, 'context.rp.contextCharCap');

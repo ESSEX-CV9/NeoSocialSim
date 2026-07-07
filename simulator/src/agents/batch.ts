@@ -4,6 +4,7 @@ import type { ContentBlock, LLMProvider, ToolDefinition } from '../llm/types.js'
 import type { LLMScheduler } from '../llm/scheduler.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import { blk, renderStream, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
+import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
 import { req } from '../systems/sm/util.js';
 
 /**
@@ -204,12 +205,13 @@ export async function runBatchGeneration(
   request: BatchRequest,
   ov?: AgentPromptOverride,
 ): Promise<BatchResult> {
-  const userMessage = buildBatchUserMessage(request, tuning, ov);
-  const tools = applyToolOverrides([request.mode === 'loose' ? SUBMIT_LOOSE : SUBMIT_PACKAGE], ov);
+  const eff = ov ?? (tuning.worldId ? resolveAgentOverride(tuning.root, tuning.worldId, 'batch') : undefined);
+  const userMessage = buildBatchUserMessage(request, tuning, eff);
+  const tools = applyToolOverrides([request.mode === 'loose' ? SUBMIT_LOOSE : SUBMIT_PACKAGE], eff);
   const maxTokens = req<number>(tuning, 'context.batch.maxOutputTokens');
   const res = await scheduler.enqueue('low', `Batch:${request.topic}(${request.mode})`, () =>
     provider.chat({
-      system: buildBatchSystem(ov),
+      system: buildBatchSystem(eff),
       messages: [{ role: 'user', content: userMessage }],
       tools,
       model,

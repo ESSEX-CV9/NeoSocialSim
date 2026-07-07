@@ -10,6 +10,7 @@ import type { ToolDefinition } from '../llm/types.js';
 import type { ToolExecutor } from '../llm/tools.js';
 import { AgentRuntime } from '../llm/agent-runtime.js';
 import { blk, renderStream, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
+import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
 import { MediaSession, createMediaToolExecutor, mediaToolDefs } from '../llm/media-tools.js';
 import { MediaVision } from '../llm/vision.js';
 import { assembleLiveContext } from '../prompt/live-context.js';
@@ -241,10 +242,12 @@ export class RpRoundRunner {
         // 直接看图（§6.4 第 4 层）：作者开关 + 本回合写手模型带能看图标记
         directVision: this.llm.media().directVision && rp.vision === true,
       });
+      // 作者覆盖 'rp_round'（回合玩法块 + 回合/媒体工具说明）；系统提示词侧共用 'rp'（buildPersonaPrompt 内解析）。
+      const ovRound = resolveAgentOverride(this.dataDir, worldId, 'rp_round');
       const outcome: RoundOutcome = { likes: 0, intentsAdded: 0, mediaCount: 0 };
       let replyRootId: string | undefined; // submit_reply 校验时顺手取父帖串根，供 commit 落 meta
       const executor: ToolExecutor = {
-        definitions: applyToolOverrides([...roundToolDefs(), ...mediaToolDefs()], undefined),
+        definitions: applyToolOverrides([...roundToolDefs(), ...mediaToolDefs()], ovRound),
         execute: async (name, input, toolCtx) => {
           try {
             switch (name) {
@@ -311,7 +314,7 @@ export class RpRoundRunner {
       const runtime = new AgentRuntime(rp.provider, executor);
       const res = await runtime.run({
         systemPrompt: prompt.system,
-        userMessage: renderStream(applyPromptOverrides('user', roundBlocks, undefined)),
+        userMessage: renderStream(applyPromptOverrides('user', roundBlocks, ovRound)),
         toolContext: { token: entity.auth.token, adminToken: this.adminToken, userId: uid, handle },
         model: rp.model,
         maxSteps: req<number>(this.tuning, 'life.rpRound.maxSteps'),
