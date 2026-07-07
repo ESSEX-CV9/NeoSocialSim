@@ -24,16 +24,18 @@ export interface PromptBlock {
   kind: BlockKind;
   /** 渲染时的正文。 */
   text: string;
+  /** XML 标签名（英文，renderXml 用 `<group>…</group>` 包裹；连续同组合并进一个标签；缺省=裸文本不包）。 */
+  group?: string;
   /** 预览溯源（RP sections 用；其余可省）。 */
   source?: string;
-  /** 作者前/后插入（applyPromptOverrides 写入，renderStream 消费）。 */
+  /** 作者前/后插入（applyPromptOverrides 写入，render 消费）。 */
   before?: string;
   after?: string;
 }
 
-/** 造一个块（source 有值才带）。 */
-export function blk(key: string, label: string, kind: BlockKind, text: string, source?: string): PromptBlock {
-  return { key, label, kind, text, ...(source ? { source } : {}) };
+/** 造一个块（source/group 有值才带）。 */
+export function blk(key: string, label: string, kind: BlockKind, text: string, group?: string, source?: string): PromptBlock {
+  return { key, label, kind, text, ...(group ? { group } : {}), ...(source ? { source } : {}) };
 }
 
 /**
@@ -81,6 +83,40 @@ export function applyToolOverrides(tools: ToolDefinition[], ov?: AgentPromptOver
     const o = tmap[t.name];
     return o?.description != null ? { ...t, description: o.description } : t;
   });
+}
+
+/**
+ * 渲染为 XML 分区（设计 §2，标杆范式：Claude 偏爱 XML 结构）：每块 `<group>\n正文\n</group>`，
+ * 连续同 group 的块合并进一个标签（正文按 \n 相接）；无 group 的块裸文本输出（框架前言/收尾祈使）。
+ * 空正文且无插入的块跳过。前/后插入夹在该块标签外。
+ */
+export function renderXml(blocks: PromptBlock[]): string {
+  const pieces: string[] = [];
+  let i = 0;
+  while (i < blocks.length) {
+    const b = blocks[i]!;
+    // 收集连续同 group 的非空块（group 为空则单块成段）
+    const run: PromptBlock[] = [b];
+    if (b.group) {
+      while (i + 1 < blocks.length && blocks[i + 1]!.group === b.group) {
+        i++;
+        run.push(blocks[i]!);
+      }
+    }
+    i++;
+    const parts: string[] = [];
+    for (const rb of run) {
+      if (rb.text.length === 0 && !rb.before && !rb.after) continue;
+      let t = rb.text;
+      if (rb.before) t = `${rb.before}\n${t}`;
+      if (rb.after) t = `${t}\n${rb.after}`;
+      parts.push(t);
+    }
+    if (!parts.length) continue;
+    const inner = parts.join('\n');
+    pieces.push(b.group ? `<${b.group}>\n${inner}\n</${b.group}>` : inner);
+  }
+  return pieces.join('\n');
 }
 
 /** 渲染一条块流为字符串。空正文且无插入的块跳过。 */

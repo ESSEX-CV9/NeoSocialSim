@@ -9,7 +9,7 @@ import type { NpcStateStore } from '../state/npc-state-store.js';
 import type { ToolDefinition } from '../llm/types.js';
 import type { ToolExecutor } from '../llm/tools.js';
 import { AgentRuntime } from '../llm/agent-runtime.js';
-import { blk, renderStream, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
+import { blk, renderXml, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
 import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
 import { MediaSession, createMediaToolExecutor, mediaToolDefs } from '../llm/media-tools.js';
 import { MediaVision } from '../llm/vision.js';
@@ -62,7 +62,7 @@ export function normalizePostRef(input: unknown): string {
   return String(input ?? '').replace(/[[\]【】\s]/g, '').replace(/^帖/, '');
 }
 
-const ROUND_MECHANICS =
+export const ROUND_MECHANICS =
   '这一回合你可以（发帖类三选一，一回合至多发一条）：\n' +
   '- submit_post 发一条顶层帖（自说自话、发自己的内容）；\n' +
   '- submit_reply 回复某条帖（挂在它下面，只有点进串的人看到；也可以回自己的帖盖楼）；\n' +
@@ -309,12 +309,12 @@ export class RpRoundRunner {
         },
       };
       const roundBlocks: PromptBlock[] = [];
-      if (material.trim()) roundBlocks.push(blk('data.material', '备料', 'dynamic', `【备料】\n${material.trim()}`));
-      roundBlocks.push(blk('rp.mechanics', '回合玩法', 'static', ROUND_MECHANICS));
+      if (material.trim()) roundBlocks.push(blk('context_material', '备料', 'dynamic', material.trim(), 'context_material'));
+      roundBlocks.push(blk('mechanics', '回合玩法', 'static', ROUND_MECHANICS, 'mechanics'));
       const runtime = new AgentRuntime(rp.provider, executor);
       const res = await runtime.run({
         systemPrompt: prompt.system,
-        userMessage: renderStream(applyPromptOverrides('user', roundBlocks, ovRound)),
+        userMessage: renderXml(applyPromptOverrides('user', roundBlocks, ovRound)),
         toolContext: { token: entity.auth.token, adminToken: this.adminToken, userId: uid, handle },
         model: rp.model,
         maxSteps: req<number>(this.tuning, 'life.rpRound.maxSteps'),

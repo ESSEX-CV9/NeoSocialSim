@@ -157,11 +157,11 @@ async function run(): Promise<void> {
     archivedLines: store.searchArchivedLifeLines(UID, ''),
   };
   const msg = buildCaUserMessage(tuning, briefing);
-  ok(msg.includes('【世界设定索引') && msg.includes('coser圈.md') && msg.includes('生态一页速览'), '简报含 lore 索引卡');
-  ok(msg.includes('【ta 过去做完的事') && msg.includes('4 月为漫展赶工薙刀'), '简报含归档索引卡');
-  ok(msg.includes('过去做完的事、世界设定'), '分工说明提到可翻归档');
+  ok(msg.includes('<lore_index>') && msg.includes('coser圈.md') && msg.includes('生态一页速览'), '简报含 lore 索引卡');
+  ok(msg.includes('<archive_index>') && msg.includes('4 月为漫展赶工薙刀'), '简报含归档索引卡');
+  ok(msg.includes('去翻窗口之外'), '分工说明交代去翻窗口之外');
   const noCards = buildCaUserMessage(tuning, { ...briefing, loreIndex: [], archivedLines: [] });
-  ok(!noCards.includes('【世界设定索引') && !noCards.includes('【ta 过去做完的事'), '空索引卡不渲染空块');
+  ok(!noCards.includes('<lore_index>') && !noCards.includes('<archive_index>'), '空索引卡不渲染空块');
 
   // ---- runContextAssembly：自装配索引卡 + agentic 循环跑通 ----
   const provider = new FakeCaProvider();

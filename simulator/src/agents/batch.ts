@@ -3,7 +3,7 @@ import { INVENTORY_STANCES } from '@socialsim/shared';
 import type { ContentBlock, LLMProvider, ToolDefinition } from '../llm/types.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
 import type { TuningService } from '../tuning/tuning-service.js';
-import { blk, renderStream, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
+import { blk, renderXml, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
 import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
 import { req } from '../systems/sm/util.js';
 
@@ -17,20 +17,24 @@ import { req } from '../systems/sm/util.js';
  * 预写内容不知道未来的具体父帖，只按话题与立场写——服务路人回复，核心 NPC 恒实时生成。
  */
 
-/** batch 系统提示词块（设计 §2；键稳定，作者可覆盖/前后插入）。 */
-function batchSystemBlocks(): PromptBlock[] {
+/** batch 系统提示词块（设计 §2；功能 agent：身份+目标 / 规则；XML 分区；导出供覆盖面板列默认块）。 */
+export function batchSystemBlocks(): PromptBlock[] {
   return [
-    blk('sys.role', '角色', 'static', `你为一个模拟社交平台批量预写"路人内容"。这些内容之后会由各种普通账号在合适的时机发出，`),
-    blk('sys.rules', '规则', 'static', `所以：彼此之间必须明显不同（立场/语气/长度/切入点都要岔开）、像真人随手发的帖子而不是文案、
-不要提及具体的人名或只有某个人才知道的事（发它的人是谁还未定）、不要编号不要解释。
-回复类内容是"看到该话题下某条帖后的路人反应"，写成能挂在多数同话题帖子下都成立的样子。`),
-    blk('sys.mix', '立场配比', 'static', `按给定的立场配比大致分布（不必精确），每条用工具提交时带上它的立场标记。`),
+    blk('role', '角色', 'static',
+      `你是一个批量内容预写 agent。你为一个模拟社交平台批量预写"路人内容"，之后会由各种普通账号在合适的时机发出。
+你的目标：围绕给定话题，写一批彼此明显不同、像真人随手发的帖子和回复。`, 'role'),
+    blk('rules', '规则', 'static',
+      `- 彼此之间明显不同：立场、语气、长度、切入点都要岔开。
+- 像真人随手发，不是文案；不要编号、不要解释。
+- 不要提具体人名或只有某个人才知道的事（发它的人是谁还没定）。
+- 回复类写成能挂在多数同话题帖子下都成立的样子。
+- 按给定的立场配比大致分布（不必精确），每条用工具提交时带上它的立场标记。`, 'rules'),
   ];
 }
 
-/** 拼 batch 系统提示词（静态块按行连接，与旧单串逐字节一致）。 */
+/** 拼 batch 系统提示词（XML 分区）。 */
 export function buildBatchSystem(ov?: AgentPromptOverride): string {
-  return renderStream(applyPromptOverrides('system', batchSystemBlocks(), ov), { sep: '\n' });
+  return renderXml(applyPromptOverrides('system', batchSystemBlocks(), ov));
 }
 
 export interface BatchTopicInput {
@@ -182,18 +186,18 @@ export function buildBatchUserMessage(request: BatchRequest, tuning: TuningServi
     .map(([s, w]) => `${s} 约 ${(w * 100).toFixed(0)}%`)
     .join('、');
   const blocks: PromptBlock[] = [];
-  blocks.push(blk('data.topic', '话题', 'dynamic', `【话题】${request.topic}\n${request.desc}`));
-  if (request.keywords?.length) blocks.push(blk('data.keywords', '常见说法/关键词', 'dynamic', `【常见说法 / 关键词参考】${request.keywords.join('、')}`));
-  blocks.push(blk('data.language', '语言', 'dynamic', `【语言】全部用${languageName(request.language)}书写。`));
-  blocks.push(blk('data.stanceMix', '立场配比', 'dynamic', `【立场配比（大致）】${mixDesc}`));
+  blocks.push(blk('topic', '话题', 'dynamic', `${request.topic}\n${request.desc}`, 'topic'));
+  if (request.keywords?.length) blocks.push(blk('keywords', '常见说法/关键词', 'dynamic', request.keywords.join('、'), 'keywords'));
+  blocks.push(blk('language', '语言', 'dynamic', `全部用${languageName(request.language)}书写。`, 'language'));
+  blocks.push(blk('stance_mix', '立场配比', 'dynamic', mixDesc, 'stance_mix'));
   const taskText =
     request.mode === 'loose'
-      ? `【任务】围绕这个话题写 ${request.posts} 条顶层帖（shape=standalone）和 ${request.replies} 条路人回复（shape=reply），` +
+      ? `围绕这个话题写 ${request.posts} 条顶层帖（shape=standalone）和 ${request.replies} 条路人回复（shape=reply），` +
         '长短混着来（多数短、少数长），用 submit_inventory 一次提交。'
-      : `【任务】围绕这个话题写一条会引起讨论的热帖，和它下面的 ${request.replies[0]}–${request.replies[1]} 条回复（可含少量楼中楼，用 parent 指回第几条回复），` +
+      : `围绕这个话题写一条会引起讨论的热帖，和它下面的 ${request.replies[0]}–${request.replies[1]} 条回复（可含少量楼中楼，用 parent 指回第几条回复），` +
         '回复的立场按配比岔开，用 submit_package 提交。';
-  blocks.push(blk('instr.task', '任务', 'static', taskText));
-  return renderStream(applyPromptOverrides('user', blocks, ov));
+  blocks.push(blk('task', '任务', 'static', taskText, 'task'));
+  return renderXml(applyPromptOverrides('user', blocks, ov));
 }
 
 /** 跑一次批量生成（low 档排队；产出已按闭集过滤）。 */

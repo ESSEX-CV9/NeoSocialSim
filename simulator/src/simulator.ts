@@ -12,6 +12,7 @@ import { readLifelineBaseline } from './state/lifeline-baseline.js';
 import { TuningService } from './tuning/tuning-service.js';
 import { loadPools } from './content-pool/pool-loader.js';
 import { startControlServer } from './control/control-server.js';
+import { describeAgentPrompts } from './prompt/agent-prompt-schema.js';
 import { LlmRegistry, type LlmResolver } from './llm/registry.js';
 import { LLMScheduler } from './llm/scheduler.js';
 import { LLM_ROLES, type LlmWorldPolicy } from '@socialsim/shared';
@@ -177,6 +178,7 @@ export class Simulator {
       reviveInventory: (req) => ({ ok: this.npcState.reviveInventory(req.id) }),
       getNpcParams: (req) => this.npcParamsHandler(req),
       setNpcParam: (req) => this.setNpcParamHandler(req),
+      agentPromptsSchema: () => describeAgentPrompts(),
     });
     this.scheduleNext();
   }

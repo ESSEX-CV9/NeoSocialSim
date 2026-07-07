@@ -10,6 +10,7 @@ import { PromptPreviewPanel } from './PromptPreviewPanel.js';
 import { BridgePanel } from './bridge/BridgePanel.js';
 import { LlmConfigPanel } from './LlmConfigPanel.js';
 import { AgentRunsPanel } from './AgentRunsPanel.js';
+import { AgentPromptsPanel } from './AgentPromptsPanel.js';
 import { InventoryPanel } from './InventoryPanel.js';
 import { LorePanel } from './LorePanel.js';
 import { PlaceholderPanel } from './PlaceholderPanel.js';
@@ -41,6 +42,7 @@ export const PANELS: PanelDef[] = [
   { id: 'media', title: '媒体库', component: PlaceholderPanel },
   { id: 'llm', title: 'LLM 配置', component: LlmConfigPanel },
   { id: 'agent-runs', title: 'Agent 记录', component: AgentRunsPanel },
+  { id: 'agent-prompts', title: 'Agent 提示词', component: AgentPromptsPanel },
   { id: 'inventory', title: '库存', component: InventoryPanel },
 ];
 

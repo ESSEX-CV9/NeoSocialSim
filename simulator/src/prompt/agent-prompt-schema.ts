@@ -1,0 +1,84 @@
+import type { AgentPromptBlockMeta, AgentPromptSchema } from '@socialsim/shared';
+import { caSystemBlocks } from '../agents/ca.js';
+import { statusSystemBlocks } from '../agents/status.js';
+import { lifeSystemBlocks } from '../agents/life.js';
+import { batchSystemBlocks } from '../agents/batch.js';
+import { RP_INSTRUCTION } from '../agents/rp.js';
+import { ROUND_MECHANICS } from '../systems/rp-round.js';
+import { RP_OUTPUT_RULES } from './persona-prompt.js';
+import type { PromptBlock } from './blocks.js';
+
+/**
+ * 六个 agent 上下文的块结构（设计 docs/llm-layer/m5-agent-prompt-authoring.md §5）：
+ * 供作者覆盖面板列「默认」列与知道有哪些键可覆盖/前后插入。功能 agent（ca/status/life/batch）的系统块
+ * 取自各 agent 的真块函数（唯一真源、不漂）；RP 系统提示词多为数值/上下文动态拼、仅框架前言与输出规则可整块覆盖、
+ * 其余为动态块作前后插入锚点。含运行时数字插值的 instr.* 用户块本轮不列；工具面板亦属后续，tools 暂空。
+ */
+
+function metasFrom(blocks: PromptBlock[], stream: 'system' | 'user'): AgentPromptBlockMeta[] {
+  return blocks.map((b) => ({ key: b.key, label: b.label, kind: b.kind, stream, defaultText: b.text }));
+}
+
+function anchor(key: string, label: string, stream: 'system' | 'user'): AgentPromptBlockMeta {
+  return { key, label, kind: 'dynamic', stream, defaultText: '' };
+}
+
+function staticBlock(key: string, label: string, stream: 'system' | 'user', defaultText: string): AgentPromptBlockMeta {
+  return { key, label, kind: 'static', stream, defaultText };
+}
+
+export function describeAgentPrompts(): AgentPromptSchema {
+  const rpDynamicAnchors: AgentPromptBlockMeta[] = [
+    ['rp.persona', '基础人设'],
+    ['rp.live.lifelines', '你最近的日子'],
+    ['rp.live.selfPosts', '你最近发过的'],
+    ['rp.live.events', '最近发生在你身上的'],
+    ['rp.live.thread', '这串对话的来龙去脉'],
+    ['rp.live.now', '当下'],
+    ['rp.examples', '腔调样本'],
+    ['rp.extra', '补充说明'],
+    ['rp.language', '语言'],
+    ['rp.task', '任务'],
+  ].map(([k, l]) => anchor(k!, l!, 'system'));
+
+  return {
+    agents: [
+      { id: 'ca', label: 'CA 备料', tools: [], blocks: metasFrom(caSystemBlocks(), 'system') },
+      {
+        id: 'rp',
+        label: 'RP·半 LLM 生成',
+        note: '系统提示词由角色人设/数值/上下文动态拼；可整块覆盖的静态块只有「框架前言」和「输出规则」，其余为动态块（只能前后插入）。',
+        tools: [],
+        blocks: [
+          staticBlock('sys.preamble', '框架前言', 'system', ''),
+          ...rpDynamicAnchors,
+          staticBlock('rp.output_rules', '输出规则', 'system', RP_OUTPUT_RULES),
+          anchor('context_material', '备料', 'user'),
+          staticBlock('instructions', '收尾指令', 'user', RP_INSTRUCTION),
+        ],
+      },
+      {
+        id: 'rp_round',
+        label: 'RP·纯 LLM 回合',
+        note: '系统提示词与「RP·半 LLM 生成」共用 rp 覆盖，此处只列回合独有的用户块。',
+        tools: [],
+        blocks: [
+          anchor('context_material', '备料', 'user'),
+          staticBlock('mechanics', '回合玩法', 'user', ROUND_MECHANICS),
+        ],
+      },
+      {
+        id: 'status',
+        label: 'Status 回写',
+        tools: [],
+        blocks: [
+          ...metasFrom(statusSystemBlocks(), 'system'),
+          staticBlock('tools_hint', '工具引导', 'user', ''),
+          staticBlock('instructions', '收尾指令', 'user', '用 emit_param_ops 给出调整（没变化就发空 ops）。'),
+        ],
+      },
+      { id: 'life', label: '生活推演', tools: [], blocks: metasFrom(lifeSystemBlocks(), 'system') },
+      { id: 'batch', label: '批量生成', tools: [], blocks: metasFrom(batchSystemBlocks(), 'system') },
+    ],
+  };
+}

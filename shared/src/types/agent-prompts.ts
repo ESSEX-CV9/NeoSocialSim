@@ -47,3 +47,36 @@ export interface AgentPromptsFile {
 /** agent 上下文 id 闭集。 */
 export const AGENT_PROMPT_IDS = ['ca', 'rp', 'rp_round', 'status', 'life', 'batch'] as const;
 export type AgentPromptId = (typeof AGENT_PROMPT_IDS)[number];
+
+// ─── 覆盖面板用的块结构 schema（模拟器按内置默认块产出，编辑器面板列「默认」列）───
+
+/** 一块的元信息 + 内置默认正文（静态块有默认文、动态块为空=数据驱动）。 */
+export interface AgentPromptBlockMeta {
+  key: string;
+  label: string;
+  kind: 'static' | 'dynamic';
+  stream: 'system' | 'user';
+  /** 静态块的内置默认正文；动态块为 ''（正文运行时由数据组装，只能前后插入）。 */
+  defaultText: string;
+}
+
+/** 一个工具的元信息 + 内置默认说明。 */
+export interface AgentPromptToolMeta {
+  name: string;
+  description: string;
+}
+
+/** 一个 agent 上下文的块与工具结构。 */
+export interface AgentPromptContextSchema {
+  id: string;
+  label: string;
+  /** 面板提示（如 rp_round 系统提示词共用 rp）。 */
+  note?: string;
+  blocks: AgentPromptBlockMeta[];
+  tools: AgentPromptToolMeta[];
+}
+
+/** 六个 agent 上下文的完整结构（控制口回传，编辑器面板消费）。 */
+export interface AgentPromptSchema {
+  agents: AgentPromptContextSchema[];
+}

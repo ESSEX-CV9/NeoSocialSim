@@ -3,7 +3,7 @@ import type { ContentBlock, LLMProvider, ToolDefinition } from '../llm/types.js'
 import type { LLMScheduler } from '../llm/scheduler.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { Entity } from '../ecs/types.js';
-import { blk, renderStream, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
+import { blk, renderXml, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
 import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
 import { upBridgeOptions, type ParamOp, type UpBridgeOption } from '../prompt/up-bridge.js';
 import { req } from '../systems/sm/util.js';
@@ -21,20 +21,26 @@ import { logger } from '../logger.js';
  * 产出 ParamOp[]，交上行桥 applyParamOps 落数值。
  */
 
-/** Status 系统提示词块（设计 §2）。 */
-function statusSystemBlocks(): PromptBlock[] {
+/** Status 系统提示词块（设计 §2；功能 agent：身份+目标 / 调整方式 / 规则；XML 分区；导出供覆盖面板）。 */
+export function statusSystemBlocks(): PromptBlock[] {
   return [
-    blk('sys.role', '角色', 'static', `你负责回写一个社交平台角色的内心状态。看刚发生在 ta 身上的事，结合 ta 的人设与各参数当前值，
-判断对 ta 的情绪/自信等意味着什么，调用 emit_param_ops 调整相关参数。你不直接填数字，只用粗粒度档位：`),
-    blk('sys.levels', '档位说明', 'static', `- 增量(kind=delta)：direction=up/down + level=幅度档（尊重历史，日常默认）；
-- 状态(kind=state)：anchor=极端档（覆盖历史，仅用于彻底打到底/捧上天）。`),
-    blk('sys.discipline', '纪律', 'static', `一次可同时调多个参数；没什么变化就别调。只动给出的可调参数。`),
+    blk('role', '角色', 'static',
+      `你是一个角色状态回写 agent。
+你的目标：看刚发生在角色身上的事，结合它的人设和各参数当前值，判断这件事对它的内心（情绪、自信等）意味着什么，用 emit_param_ops 把相应参数调到位。`, 'role'),
+    blk('how_to_adjust', '调整方式', 'static',
+      `你不直接填数字，只给粗粒度档位：
+- 增量（kind=delta）：往上或往下（direction）配一个幅度档（level），在历史值基础上挪——日常默认用这个。
+- 状态（kind=state）：直接锚到某个极端档（anchor）、覆盖历史值——只用于被彻底打到底或捧上天。`, 'how_to_adjust'),
+    blk('rules', '规则', 'static',
+      `- 一次可以同时调多个参数。
+- 没什么真变化就别调，宁可不动。
+- 只动给出的可调参数，别的不碰。`, 'rules'),
   ];
 }
 
-/** 拼 Status 系统提示词（静态块按行连接，与旧单串逐字节一致）。 */
+/** 拼 Status 系统提示词（XML 分区）。 */
 export function buildStatusSystem(ov?: AgentPromptOverride): string {
-  return renderStream(applyPromptOverrides('system', statusSystemBlocks(), ov), { sep: '\n' });
+  return renderXml(applyPromptOverrides('system', statusSystemBlocks(), ov));
 }
 
 function buildEmitTool(options: UpBridgeOption[]): ToolDefinition {
@@ -118,14 +124,14 @@ export function buildStatusUserMessage(
     return `- ${zh}（${o.param}）：${curDesc}；增量档 ${o.levels.join('/')}；状态档 ${o.anchors.join('/')}`;
   });
   const blocks: PromptBlock[] = [];
-  if (input.personaText) blocks.push(blk('data.persona', '这个角色是谁', 'dynamic', `【这个角色是谁】\n${input.personaText}`));
-  if (input.lifeLinesDesc) blocks.push(blk('data.lifelines', 'ta 最近的日子', 'dynamic', `【ta 最近的日子】\n${input.lifeLinesDesc}`));
-  blocks.push(blk('data.event', '发生的事', 'dynamic', `【发生在 @${entity.profile.handle} 身上的事】\n${input.eventDesc}`));
-  if (input.relationsDesc) blocks.push(blk('data.relations', '关系现状', 'dynamic', `【ta 与事件相关人的关系现状】\n${input.relationsDesc}`));
-  blocks.push(blk('data.params', '可调参数', 'dynamic', `【可调参数（含当前值）】\n${paramLines.join('\n')}`));
-  blocks.push(blk('sys.tools', '工具引导', 'static', '')); // 默认空，作者可填 emit_param_ops 用法
-  blocks.push(blk('instr.emit', '收尾指令', 'static', '用 emit_param_ops 给出调整（没变化就发空 ops）。'));
-  let msg = renderStream(applyPromptOverrides('user', blocks, ov));
+  if (input.personaText) blocks.push(blk('subject', '这个角色是谁', 'dynamic', input.personaText, 'subject'));
+  if (input.lifeLinesDesc) blocks.push(blk('recent_life', 'ta 最近的日子', 'dynamic', input.lifeLinesDesc, 'recent_life'));
+  blocks.push(blk('what_happened', '发生的事', 'dynamic', input.eventDesc, 'what_happened'));
+  if (input.relationsDesc) blocks.push(blk('relationships', '关系现状', 'dynamic', input.relationsDesc, 'relationships'));
+  blocks.push(blk('adjustable_params', '可调参数', 'dynamic', paramLines.join('\n'), 'adjustable_params'));
+  blocks.push(blk('tools_hint', '工具引导', 'static', '', 'tools_hint')); // 默认空，作者可填 emit_param_ops 用法
+  blocks.push(blk('instructions', '收尾指令', 'static', '用 emit_param_ops 给出调整（没变化就发空 ops）。'));
+  let msg = renderXml(applyPromptOverrides('user', blocks, ov));
   const cap = req<number>(tuning, 'context.status.contextCharCap');
   if (msg.length > cap) {
     logger.warn(`Status 输入超上下文总闸（${msg.length} > ${cap} 字符），已截尾 @${entity.profile.handle}`);

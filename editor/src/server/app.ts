@@ -5,6 +5,7 @@ import fastifySwaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride, NarrativeEvent } from '@socialsim/shared';
 import { readLlmPolicy, writeLlmPolicy } from './llm-policy-files.js';
+import { readAgentPrompts, writeAgentPrompts, type AgentPromptLayer } from './agent-prompts-files.js';
 import { aggregateTimeline } from './timeline-aggregator.js';
 import { TraceReader } from './trace-reader.js';
 import { TraceSseHub } from './trace-sse.js';
@@ -973,6 +974,42 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
       const id = await requireWorld(reply);
       if (!id) return reply;
       return writeLlmPolicy(DATA_DIR, id, req.body);
+    },
+  );
+
+  // --- Agent 提示词作者覆盖（agent-prompts.json）：schema 代理模拟器；两层文件编辑器后端直读写，模拟器重读热载。 ---
+
+  app.post<{ Body: unknown }>(
+    '/api/agent-prompts/schema',
+    { schema: { tags: ['prompt'], summary: '六个 agent 上下文块结构 + 内置默认（代理模拟器）', operationId: 'getAgentPromptsSchema' } },
+    (_req, reply) => proxySim('/agent-prompts/schema', {}, reply),
+  );
+
+  app.get<{ Querystring: { layer?: string } }>(
+    '/api/agent-prompts',
+    { schema: { tags: ['prompt'], summary: '读某层 agent 提示词覆盖（layer=global|world）', operationId: 'getAgentPrompts' } },
+    async (req, reply) => {
+      const layer = (req.query.layer === 'world' ? 'world' : 'global') as AgentPromptLayer;
+      if (layer === 'world') {
+        const id = await requireWorld(reply);
+        if (!id) return reply;
+        return readAgentPrompts(DATA_DIR, 'world', id);
+      }
+      return readAgentPrompts(DATA_DIR, 'global');
+    },
+  );
+
+  app.put<{ Querystring: { layer?: string }; Body: unknown }>(
+    '/api/agent-prompts',
+    { schema: { tags: ['prompt'], summary: '写某层 agent 提示词覆盖（整文件替换；模拟器重读热载）', operationId: 'putAgentPrompts' } },
+    async (req, reply) => {
+      const layer = (req.query.layer === 'world' ? 'world' : 'global') as AgentPromptLayer;
+      if (layer === 'world') {
+        const id = await requireWorld(reply);
+        if (!id) return reply;
+        return writeAgentPrompts(DATA_DIR, 'world', id, req.body);
+      }
+      return writeAgentPrompts(DATA_DIR, 'global', undefined, req.body);
     },
   );
 

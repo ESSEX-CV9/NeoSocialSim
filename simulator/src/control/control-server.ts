@@ -1,5 +1,6 @@
 import http from 'node:http';
 import {
+  type AgentPromptSchema,
   type InventoryListRequest,
   type InventoryListResponse,
   type LifelineEditRequest,
@@ -51,6 +52,8 @@ export interface ControlDeps {
   getNpcParams?(req: { handle: string }): NpcParamsResponse | { error: string };
   /** 写某 NPC 的一个状态参数运行值（单写者原则：编辑器经此改，值夹取到参数范围）。 */
   setNpcParam?(req: NpcParamSetRequest): NpcParamSetResponse;
+  /** 六个 agent 上下文的块结构 + 内置默认正文（作者提示词覆盖面板列「默认」列）。静态、与世界态无关。 */
+  agentPromptsSchema?(): AgentPromptSchema;
 }
 
 export function startControlServer(port: number, deps: ControlDeps): http.Server {
@@ -130,6 +133,10 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, deps:
     const body = (await readJson(req)) as { handle: string };
     const r = deps.getNpcParams ? deps.getNpcParams(body) : { error: '不支持' };
     sendJson(res, 'error' in r ? 400 : 200, r);
+    return;
+  }
+  if (req.method === 'POST' && url.startsWith('/agent-prompts/schema')) {
+    sendJson(res, 200, deps.agentPromptsSchema ? deps.agentPromptsSchema() : { agents: [] });
     return;
   }
   sendJson(res, 404, { error: 'not found' });

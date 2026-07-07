@@ -50,7 +50,7 @@ class FakeProvider implements LLMProvider {
         stopReason: 'tool_use', usage,
       });
     }
-    if (params.system.includes('档案员')) {
+    if (params.system.includes('内容检索 agent')) {
       this.caCalls++;
       if (this.caCalls === 1) {
         return Promise.resolve({ content: [{ type: 'tool_use', id: 'c1', name: 'browse_timeline', input: { limit: 5 } }], stopReason: 'tool_use', usage });

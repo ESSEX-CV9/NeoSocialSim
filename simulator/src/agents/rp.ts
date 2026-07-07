@@ -3,7 +3,7 @@ import type { ContentBlock, LLMProvider } from '../llm/types.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
 import type { ToolExecutor, ToolContext } from '../llm/tools.js';
 import type { MediaSession } from '../llm/media-tools.js';
-import { blk, renderStream, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
+import { blk, renderXml, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
 import { AgentRuntime } from '../llm/agent-runtime.js';
 
 /**
@@ -33,6 +33,9 @@ function textOf(content: ContentBlock[]): string {
   return content.filter((b): b is ContentBlock & { type: 'text' } => b.type === 'text').map((b) => b.text).join('\n').trim();
 }
 
+/** RP 收尾触发指令（输出规则已移入系统提示词的 <output_rules>；导出供作者覆盖面板列默认块）。 */
+export const RP_INSTRUCTION = '现在按你的人设与当前状态，写这条内容。';
+
 /**
  * 生成一段内容。systemPrompt = 下行桥组装的完整角色提示词（基础人设 + 各参数命中档模块 + 例帖 + 任务）。
  * material = CA 备的料（可空）。返回文本与附件选择，失败/空返回 null。
@@ -48,10 +51,9 @@ export async function runRpGeneration(
   ov?: AgentPromptOverride,
 ): Promise<RpGenerated | null> {
   const blocks: PromptBlock[] = [];
-  if (material.trim()) blocks.push(blk('data.material', '备料', 'dynamic', `【备料】\n${material.trim()}`));
-  blocks.push(blk('sys.tools', '工具引导', 'static', '')); // 默认空，作者可填媒体工具用法引导
-  blocks.push(blk('rp.instruction', '收尾指令', 'static', '现在按你的人设与当前状态写出来。只输出内容本身，不要解释、不要引号、不要前后缀。'));
-  const userMessage = renderStream(applyPromptOverrides('user', blocks, ov));
+  if (material.trim()) blocks.push(blk('context_material', '备料', 'dynamic', material.trim(), 'context_material'));
+  blocks.push(blk('instructions', '收尾指令', 'static', RP_INSTRUCTION));
+  const userMessage = renderXml(applyPromptOverrides('user', blocks, ov));
 
   if (!media) {
     const res = await scheduler.enqueue('normal', 'RP', () =>

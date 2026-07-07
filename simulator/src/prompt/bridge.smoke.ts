@@ -69,7 +69,7 @@ try {
   ok(prompt.system.includes('@KIRA_studio'), '基础人设的 {{宏}} 被展开（@KIRA_studio）');
   ok(prompt.system.includes('随性'), 'alignment 混乱档（lawfulness=-60）的完整行为指导进了提示词');
   ok(prompt.system.includes('【本角色覆盖】'), 'valence 高位档用了角色覆盖、盖过全局默认');
-  ok(prompt.sections.some((s) => s.title === '基础人设') && prompt.sections.some((s) => s.title === '示例帖') && prompt.sections.some((s) => s.title === '任务'), '提示词含基础人设/示例帖/任务分块');
+  ok(prompt.sections.some((s) => s.title === '基础人设') && prompt.sections.some((s) => s.title === '腔调样本') && prompt.sections.some((s) => s.title === '任务'), '提示词含基础人设/腔调样本/任务分块');
   const bandSection = prompt.sections.find((s) => s.source.startsWith('persona 分档'));
   ok(!!bandSection && bandSection.text.length > 15, '命中档是写满的模块、非一句话空壳');
   ok(prompt.system.length > 200, `提示词成段非一句话（${prompt.system.length} 字）`);
@@ -79,10 +79,10 @@ try {
   const ovSection = prompt.sections.find((s) => s.title === '心情·上头');
   ok(!!ovSection && ovSection.text.includes('语气：高亢') && ovSection.text.includes('爱聊：本命角色') && ovSection.text.includes('底线：不发丧话'), '语气/爱聊/底线三字段进模块');
   // ---- 例帖选取（设计 m5-context-assembly §11）：体裁过滤 + 命中档优先 + 基础库随机补足 ----
-  const exText = (p: RpPrompt): string => p.sections.find((s) => s.title === '示例帖')?.text ?? '';
-  ok(!exText(prompt).includes('（回复｜粉丝夸新图）') && !exText(prompt).includes('回复体裁基础库'), '体裁过滤：「帖子」任务不收「回复」体裁例帖（命中档与基础库都滤）');
+  const exText = (p: RpPrompt): string => p.sections.find((s) => s.title === '腔调样本')?.text ?? '';
+  ok(!exText(prompt).includes('scene="粉丝夸新图"') && !exText(prompt).includes('回复体裁基础库'), '体裁过滤：「帖子」任务不收「回复」体裁例帖（命中档与基础库都滤）');
   const pGenre = buildPersonaPrompt(dataDir, WORLD, e, '回复', tuning, undefined, { genre: '回复' });
-  ok(exText(pGenre).includes('（回复｜粉丝夸新图）') && exText(pGenre).includes('@KIRA_studio 拍的谁懂'), '体裁=回复时命中档回复例帖进场（结构化：体裁+场景+宏展开）');
+  ok(exText(pGenre).includes('scene="粉丝夸新图"') && exText(pGenre).includes('@KIRA_studio 拍的谁懂'), '体裁=回复时命中档回复例帖进场（XML 例子：scene+宏展开）');
   ok(!exText(pGenre).includes('修图日常'), '体裁=回复时基础库的帖子条目被滤掉');
   const seedRng = (s: number): (() => number) => { let a = s >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
   const pa = buildPersonaPrompt(dataDir, WORLD, e, '发帖', tuning, undefined, { rng: seedRng(1) });
@@ -161,7 +161,7 @@ try {
   const p3 = buildPersonaPrompt(dataDir, WORLD, e, '回复', tuning, target);
   const rel3 = p3.sections.find((s) => s.source.startsWith('rel 分档'));
   ok(!!rel3 && rel3.title === '对KIRA（@kira_photo）·老搭档' && rel3.source.includes('层=指定对象'), '指定对象专属档最高优先');
-  ok(p3.sections.find((s) => s.title === '示例帖')!.text.includes('（帖子｜成片发布例行谢摄影）'), '专属档的结构化例帖进 few-shot（宏展开）');
+  ok(p3.sections.find((s) => s.title === '腔调样本')!.text.includes('scene="成片发布例行谢摄影"'), '专属档的结构化例帖进 few-shot（宏展开）');
   // 专属档缺口回落：好感拽到 -70（专属档只覆盖 40..100）→ 回落全局「宿敌」。
   e.relationships.set('8001', { affinity: -70, salience: 0.5, lastInteractedAt: 0 });
   const p4 = buildPersonaPrompt(dataDir, WORLD, e, '回复', tuning, target);
