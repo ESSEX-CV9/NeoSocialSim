@@ -68,6 +68,22 @@ try {
   Post-Admin "$api/admin/posts/$($post1.id)/counts" @{ likeCount = 10; viewCount = 100 } | Out-Null
   Assert "count injection succeeds" ($true)
 
+  # === Folded Replies & Injected Reply Count ===
+  Write-Output "`n--- Folded Replies ---"
+  # createdAt 用远早于 L3 段 t1 的历史时间，免得这两条 bob→alice 回复污染后面 interactions-with 的时间过滤断言
+  $realReply = Post-Admin "$api/admin/posts" @{ authorId = $bobId; content = 'real reply'; replyToId = $post1.id; createdAt = 1100000000000 }
+  Post-Admin "$api/admin/posts/$($post1.id)/counts" @{ replyCount = 3 } | Out-Null
+  $folded1 = Post-Admin "$api/admin/posts" @{ authorId = $bobId; content = 'folded reply'; replyToId = $post1.id; folded = $true; createdAt = 1100000001000 }
+  Assert "folded reply created" ($folded1.id -gt 0)
+  $pv = (Invoke-RestMethod "$api/posts/$($post1.id)").post
+  Assert "replyCount = real + injected (folded not counted)" ($pv.replyCount -eq 4)
+  Assert "injectedReplyCount exposed on PostView" ($pv.injectedReplyCount -eq 3)
+  $normal = Invoke-RestMethod "$api/posts/$($post1.id)/replies"
+  Assert "normal replies exclude folded" ((@($normal.items | Where-Object { $_.id -eq $folded1.id })).Count -eq 0 -and (@($normal.items | Where-Object { $_.id -eq $realReply.id })).Count -eq 1)
+  $fold = Invoke-RestMethod "$api/posts/$($post1.id)/replies?folded=true"
+  Assert "folded list contains folded only" ((@($fold.items)).Count -eq 1 -and $fold.items[0].id -eq $folded1.id -and $fold.items[0].folded -eq $true)
+  Assert "folded without replyToId rejected 400" ((Get-StatusCode { Post-Admin "$api/admin/posts" @{ authorId = $bobId; content = 'x'; folded = $true } }) -eq 400)
+
   # === Admin Follows ===
   Write-Output "`n--- Admin Follows ---"
   $result = Post-Admin "$api/admin/follows" @{ pairs = @(@{ followerId = $bobId; followeeId = $aliceId }) }

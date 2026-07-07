@@ -2,6 +2,10 @@ import type { TuningService } from '../tuning/tuning-service.js';
 import type { NpcStateStore, InflatablePost } from '../state/npc-state-store.js';
 import type { ApiClient } from '../api-client.js';
 import type { Entity, System, TickContext } from '../ecs/types.js';
+import type { TopicRegistry } from './sm/topic-registry.js';
+import type { AmbientRoster } from '../ambient/ambient-roster.js';
+import type { WorldRuntime } from './sm/world-runtime.js';
+import { leaseInventoryReplyText, pickAmbientStance } from './sm/inventory-lease.js';
 import { SIM_MS_PER_HOUR, req } from './sm/util.js';
 import { inflatedTarget, type CountsFormulaTuning } from './counts-formula.js';
 import { judgeDeadPost } from './dead-post.js';
@@ -32,6 +36,11 @@ export class CountsWriteback implements System {
     private store: NpcStateStore,
     private api: ApiClient,
     private adminToken: string,
+    /** 折叠回复实体化依赖（方案乙）：缺任一则只注数字不实体化（冒烟隔离/降级安全）。 */
+    private topics: TopicRegistry | null = null,
+    private ambient: AmbientRoster | null = null,
+    private runtime: WorldRuntime | null = null,
+    private worldLanguage = 'zh',
   ) {}
 
   async update(entities: Entity[], tick: TickContext): Promise<void> {
@@ -121,10 +130,53 @@ export class CountsWriteback implements System {
             ...(dReplies > 0 ? { replyCount: dReplies } : {}),
           });
           this.store.setInjectedCounts(p.postId, target.likes, target.views, target.reposts, injectedRepliesAbs);
+          if (dReplies > 0) await this.materializeFolded(p, dReplies, tick);
         } catch (err) {
           logger.warn(`计数注水写回失败 ${p.postId}: ${String(err)}`);
         }
       }
+    }
+  }
+
+  /**
+   * 折叠回复实体化（方案乙）：把刚注入的回复数变成"滚到底真能看到"的折叠帖——
+   * 氛围号领同话题库存回复，经 admin 代理以 folded 标记发出（不加父帖回复数、不进常规回复列表、
+   * 不发通知、不进级联）。库存无货/帖无话题标记就少发（宁缺毋滥）：数字仍是显示数，
+   * 折叠区放出多少看有多少货；每轮每帖实体化条数受 counts.replyInject.maxFoldedPerRound 封顶。
+   */
+  private async materializeFolded(p: InflatablePost, dReplies: number, tick: TickContext): Promise<void> {
+    if (!this.topics || !this.ambient || !this.runtime || !p.topic) return;
+    const topicInfo = this.topics.get(p.topic);
+    if (!topicInfo) return;
+    const maxPerRound = req<number>(this.tuning, 'counts.replyInject.maxFoldedPerRound');
+    const n = Math.min(dReplies, maxPerRound);
+    if (n <= 0) return;
+    const rng = this.runtime.rngFor(`folded:${p.postId}`, tick.tickNumber);
+    const used = new Set<string>();
+    let made = 0;
+    for (let i = 0; i < n; i++) {
+      const stance = pickAmbientStance(this.tuning, rng);
+      const poster = await this.ambient.lease(topicInfo, stance, used, tick.simTime, rng, this.worldLanguage);
+      if (!poster) break;
+      const text = leaseInventoryReplyText(this.store, this.tuning, p.topic, stance, this.worldLanguage, tick.simTime, rng);
+      if (!text) break; // 库存无货：宁缺毋滥（氛围号不吃模板兜底）
+      try {
+        await this.api.adminCreatePost(this.adminToken, {
+          authorId: poster.profile.userId,
+          content: text,
+          replyToId: p.postId,
+          folded: true,
+        });
+        used.add(poster.profile.userId);
+        made++;
+      } catch (err) {
+        logger.warn(`折叠回复发出失败 ${p.postId}: ${String(err)}`);
+        break;
+      }
+    }
+    if (made > 0) {
+      this.ambient.persist();
+      logger.info(`🫥 折叠回复实体化 ${p.postId}：+${made} 条（注入 ${dReplies}）`);
     }
   }
 }

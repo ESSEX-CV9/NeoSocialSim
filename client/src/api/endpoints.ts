@@ -51,6 +51,9 @@ export const api = {
       'GET',
       withPage(`/api/posts/${id}/replies`, cursor, children > 0 ? { children: String(children) } : {}),
     ),
+  /** 折叠回复（"被折叠的更多回复"）：真实回复取尽后详情页按页放出，平铺无楼中楼 */
+  getFoldedReplies: (id: number, cursor?: string) =>
+    http<Page<PostView>>('GET', withPage(`/api/posts/${id}/replies`, cursor, { folded: 'true' })),
   getUserPosts: (handle: string, cursor?: string, type: 'posts' | 'replies' = 'posts') =>
     http<Page<PostView>>('GET', withPage(`/api/users/${handle}/posts`, cursor, { type })),
   getUserLikes: (handle: string, cursor?: string) =>

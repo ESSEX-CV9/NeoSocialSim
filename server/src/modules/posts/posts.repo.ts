@@ -12,8 +12,10 @@ export interface PostRow {
   repost_count: number;
   quote_count: number;
   reply_count: number;
+  injected_reply_count: number;
   view_count: number;
   deleted: number;
+  folded: number;
   author_handle: string;
   author_display_name: string;
   author_is_bot: number;
@@ -60,14 +62,16 @@ export const postsRepo = {
       replyToId: number | null;
       quoteOfId: number | null;
       createdAt: number;
+      /** 折叠回复（模拟器预生成的"被折叠的更多回复"）；公开发帖路径恒不折叠。 */
+      folded?: boolean;
     },
   ): number {
     const result = db
       .prepare(
-        `INSERT INTO posts (author_id, content, reply_to_id, quote_of_id, created_at)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO posts (author_id, content, reply_to_id, quote_of_id, created_at, folded)
+         VALUES (?, ?, ?, ?, ?, ?)`,
       )
-      .run(input.authorId, input.content, input.replyToId, input.quoteOfId, input.createdAt);
+      .run(input.authorId, input.content, input.replyToId, input.quoteOfId, input.createdAt, input.folded ? 1 : 0);
     return Number(result.lastInsertRowid);
   },
 
@@ -102,6 +106,7 @@ export const postsRepo = {
     viewerId: number | null,
     before: { ts: number; id: number } | null,
     limit: number,
+    folded = false,
   ): PostRow[] {
     const cursorClause = before
       ? 'AND (p.created_at < @ts OR (p.created_at = @ts AND p.id < @cid))'
@@ -110,13 +115,14 @@ export const postsRepo = {
     return db
       .prepare(
         `${SELECT_POST}
-         WHERE p.reply_to_id = @postId AND p.deleted = 0 ${viewerClause} ${cursorClause}
+         WHERE p.reply_to_id = @postId AND p.deleted = 0 AND p.folded = @folded ${viewerClause} ${cursorClause}
          ORDER BY p.created_at DESC, p.id DESC
          LIMIT @limit`,
       )
       .all({
         postId,
         limit,
+        folded: folded ? 1 : 0,
         ...(viewerId !== null ? { viewerId } : {}),
         ...(before ? { ts: before.ts, cid: before.id } : {}),
       }) as PostRow[];
@@ -133,7 +139,7 @@ export const postsRepo = {
     return db
       .prepare(
         `${SELECT_POST}
-         WHERE p.reply_to_id IN (${placeholders}) AND p.deleted = 0 ${viewerClause}
+         WHERE p.reply_to_id IN (${placeholders}) AND p.deleted = 0 AND p.folded = 0 ${viewerClause}
          ORDER BY p.created_at ASC, p.id ASC`,
       )
       .all(params) as PostRow[];

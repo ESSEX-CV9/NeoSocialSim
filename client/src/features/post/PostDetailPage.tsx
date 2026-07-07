@@ -62,6 +62,14 @@ export function PostDetailPage() {
     { enabled: Number.isFinite(id) },
   );
 
+  // 折叠回复（"被折叠的更多回复"）：常规回复全部取尽后才开始拉，平铺按页放出。
+  const repliesExhausted = replies.isSuccess && !replies.hasNextPage;
+  const folded = usePagedQuery(
+    ['replies-folded', id],
+    (cursor) => api.getFoldedReplies(id, cursor),
+    { enabled: Number.isFinite(id) && repliesExhausted },
+  );
+
   if (post.isLoading) return <Spinner />;
   if (post.isError) return <ErrorBox error={post.error} />;
   if (!view) return null;
@@ -130,6 +138,24 @@ export function PostDetailPage() {
         isFetching={replies.isFetchingNextPage}
         onClick={() => void replies.fetchNextPage()}
       />
+
+      {/* 被折叠的更多回复：常规回复取尽后放出（平铺，无楼中楼） */}
+      {repliesExhausted && folded.items.length > 0 && (
+        <>
+          <div className="flex items-center gap-2 border-b border-x-border px-4 py-2.5 text-[14px] text-x-dim">
+            <i className="ri-eye-off-line" />
+            {t('post.foldedReplies')}
+          </div>
+          {folded.items.map((reply) => (
+            <PostCard key={reply.id} post={reply} />
+          ))}
+          <LoadMore
+            hasNextPage={!!folded.hasNextPage}
+            isFetching={folded.isFetchingNextPage}
+            onClick={() => void folded.fetchNextPage()}
+          />
+        </>
+      )}
     </div>
   );
 }

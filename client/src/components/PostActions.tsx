@@ -125,6 +125,8 @@ export function PostActions({
             icon="ri-chat-3-line"
             count={post.replyCount}
             color="blue"
+            // 有真实回复（非注水虚数）时点亮：一眼可知点进去有内容
+            active={post.replyCount - post.injectedReplyCount > 0}
             large={large}
             onClick={
               onReply

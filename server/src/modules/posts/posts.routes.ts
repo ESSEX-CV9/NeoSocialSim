@@ -115,13 +115,13 @@ export function registerPostsRoutes(app: FastifyInstance, deps: PostsRoutesDeps)
     },
     controller.getById,
   );
-  app.get<{ Params: { id: number }; Querystring: { cursor?: string; limit?: number; children?: number } }>(
+  app.get<{ Params: { id: number }; Querystring: { cursor?: string; limit?: number; children?: number; folded?: boolean } }>(
     '/api/posts/:id/replies',
     {
       preHandler: deps.optionalAuth,
       schema: {
         tags: ['posts'],
-        summary: '某帖的回复（children>0 时每条附楼中楼部分展开）',
+        summary: '某帖的回复（children>0 时每条附楼中楼部分展开；folded=true 列折叠回复）',
         operationId: 'listPostReplies',
         security: OPTIONAL_JWT,
         params: idParamsSchema,
@@ -137,6 +137,10 @@ export function registerPostsRoutes(app: FastifyInstance, deps: PostsRoutesDeps)
               maximum: 5,
               description:
                 '每条回复附带的楼中楼条数（沿对话链下钻：楼主回复优先→层主互回次之，链走完用其他直接子回复补足）；缺省 0 不附带',
+            },
+            folded: {
+              type: 'boolean',
+              description: 'true = 只列折叠回复（"被折叠的更多回复"，平铺无楼中楼）；缺省列常规回复（不含折叠）',
             },
           },
         } as const,

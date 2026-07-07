@@ -17,6 +17,7 @@ import type { ContentSource } from '../content-source/types.js';
 import type { StatusWritebackQueue } from './status-writeback-queue.js';
 import type { RpRoundRunner } from './rp-round.js';
 import type { AmbientRoster } from '../ambient/ambient-roster.js';
+import { leaseInventoryReplyText, pickAmbientStance } from './sm/inventory-lease.js';
 import { req } from './sm/util.js';
 import { logger } from '../logger.js';
 
@@ -171,10 +172,10 @@ export class CascadeScheduler implements System {
   private async fireAmbient(r: CascadeReaction, parent: WorldPost, threadUsed: Set<string>, simNow: number, rng: () => number): Promise<boolean> {
     const topic = r.topic ? this.topics.get(r.topic) : undefined;
     if (!topic) return false;
-    const stance = this.pickAmbientStance(rng);
+    const stance = pickAmbientStance(this.tuning, rng);
     const poster: Poster | null = await this.ambient.lease(topic, stance, threadUsed, simNow, rng, r.language);
     if (!poster) return false;
-    const text = this.leaseAmbientReplyText(r.topic!, stance, r.language ?? this.worldLanguage, simNow, rng);
+    const text = leaseInventoryReplyText(this.store, this.tuning, r.topic!, stance, r.language ?? this.worldLanguage, simNow, rng);
     if (!text) return false; // 氛围号无货可领（模板兜底不适用它）→ 跳过
 
     const sentiment = stanceToSentiment(stance);
@@ -202,32 +203,6 @@ export class CascadeScheduler implements System {
     if (!res) return false;
     logger.info(`💬 级联氛围补位 @${poster.profile.handle} 回「${r.topic}」：「${text}」`);
     return true;
-  }
-
-  /** 领一条氛围号用的库存回复（同 inventory-content-source.renderReply 的领取，但无 Entity）。 */
-  private leaseAmbientReplyText(topicName: string, stance: InventoryStance, lang: string, simNow: number, rng: () => number): string | null {
-    const reuseMs = req<number>(this.tuning, 'inventory.reuseIntervalSimMin') * 60_000;
-    const maxUses = req<number>(this.tuning, 'inventory.maxUses');
-    const stances: InventoryStance[] = stance === 'earnest' ? ['earnest', 'neutral'] : [stance];
-    const leasable = this.store.listLeasableInventory(topicName, 'reply', stances, simNow, reuseMs, lang);
-    const exact = leasable.filter((i) => i.stance === stance);
-    const item = pick(exact, rng) ?? pick(leasable, rng);
-    if (!item) return null;
-    this.store.markInventoryUse(item.id, simNow, maxUses);
-    return item.text;
-  }
-
-  /** 氛围号是白纸路人，立场按库存 stanceMix 权重抽（防翻脸/冷却由名册 lease 兜）。 */
-  private pickAmbientStance(rng: () => number): InventoryStance {
-    const mix = req<Record<string, number>>(this.tuning, 'inventory.stanceMix');
-    const entries = Object.entries(mix) as Array<[InventoryStance, number]>;
-    const total = entries.reduce((s, [, w]) => s + w, 0);
-    let x = rng() * total;
-    for (const [s, w] of entries) {
-      x -= w;
-      if (x <= 0) return s;
-    }
-    return 'neutral';
   }
 
   /** 一条反应发出后，按概率、逐层衰减地再往下追一条楼中楼（深度受限、够深起只用模板）。 */

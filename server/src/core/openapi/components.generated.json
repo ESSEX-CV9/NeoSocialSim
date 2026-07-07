@@ -42,6 +42,10 @@
       "replyCount": {
         "type": "number"
       },
+      "injectedReplyCount": {
+        "type": "number",
+        "description": "replyCount 里注水的部分：真实回复数 = replyCount − injectedReplyCount（回复图标按真实数点亮）"
+      },
       "viewCount": {
         "type": "number",
         "description": "浏览量：曝光计数（卡片进入视口由客户端批量上报；模拟器层可经同一 API 或管理端注入）"
@@ -49,6 +53,10 @@
       "deleted": {
         "type": "boolean",
         "description": "软删除：保留占位以维持对话串完整（\"此帖已删除\"）"
+      },
+      "folded": {
+        "type": "boolean",
+        "description": "折叠回复（\"被折叠的更多回复\"实体帖）：不进常规回复列表与通知，详情页真实回复取尽后按页放出"
       },
       "author": {
         "$ref": "UserSummary#"
@@ -130,7 +138,9 @@
       "content",
       "createdAt",
       "deleted",
+      "folded",
       "id",
+      "injectedReplyCount",
       "likeCount",
       "likedByViewer",
       "linkCard",
@@ -566,6 +576,10 @@
       "replyCount": {
         "type": "number"
       },
+      "injectedReplyCount": {
+        "type": "number",
+        "description": "replyCount 里注水的部分：真实回复数 = replyCount − injectedReplyCount（回复图标按真实数点亮）"
+      },
       "viewCount": {
         "type": "number",
         "description": "浏览量：曝光计数（卡片进入视口由客户端批量上报；模拟器层可经同一 API 或管理端注入）"
@@ -573,6 +587,10 @@
       "deleted": {
         "type": "boolean",
         "description": "软删除：保留占位以维持对话串完整（\"此帖已删除\"）"
+      },
+      "folded": {
+        "type": "boolean",
+        "description": "折叠回复（\"被折叠的更多回复\"实体帖）：不进常规回复列表与通知，详情页真实回复取尽后按页放出"
       }
     },
     "required": [
@@ -586,8 +604,10 @@
       "repostCount",
       "quoteCount",
       "replyCount",
+      "injectedReplyCount",
       "viewCount",
-      "deleted"
+      "deleted",
+      "folded"
     ],
     "additionalProperties": false,
     "description": "帖子实体（贫血模型：纯数据，无行为）"

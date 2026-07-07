@@ -100,11 +100,14 @@ export class AdminService {
     createdAt?: number;
     replyToId?: number;
     quoteOfId?: number;
+    /** 折叠回复：不加父帖 reply_count（那截数字已由注水计入）、不进常规回复列表。须与 replyToId 同用。 */
+    folded?: boolean;
   }): Promise<{ id: number }> {
     const { db, clock } = this.worldManager.current();
 
     const content = (input.content ?? '').trim();
     if (!content) throw new ValidationError('content is required');
+    if (input.folded && !input.replyToId) throw new ValidationError('folded 只能用于回复（须带 replyToId）');
 
     const authorExists = db
       .prepare('SELECT 1 FROM users WHERE id = ?')
@@ -130,9 +133,11 @@ export class AdminService {
         replyToId: input.replyToId ?? null,
         quoteOfId: input.quoteOfId ?? null,
         createdAt,
+        ...(input.folded ? { folded: true } : {}),
       });
 
-      if (input.replyToId) {
+      // 折叠回复不加父帖回复数：那截数字已由回复数注水计入，再加会双记。
+      if (input.replyToId && !input.folded) {
         db.prepare('UPDATE posts SET reply_count = reply_count + 1 WHERE id = ?')
           .run(input.replyToId);
       }
@@ -179,7 +184,13 @@ export class AdminService {
 
     if (deltas.likeCount) { sets.push('like_count = like_count + ?'); params.push(deltas.likeCount); }
     if (deltas.repostCount) { sets.push('repost_count = repost_count + ?'); params.push(deltas.repostCount); }
-    if (deltas.replyCount) { sets.push('reply_count = reply_count + ?'); params.push(deltas.replyCount); }
+    if (deltas.replyCount) {
+      // 回复数注水拆账：显示数与注水台账同增，真实回复数 = reply_count − injected_reply_count。
+      sets.push('reply_count = reply_count + ?');
+      params.push(deltas.replyCount);
+      sets.push('injected_reply_count = injected_reply_count + ?');
+      params.push(deltas.replyCount);
+    }
     if (deltas.viewCount) { sets.push('view_count = view_count + ?'); params.push(deltas.viewCount); }
 
     if (sets.length === 0) return;

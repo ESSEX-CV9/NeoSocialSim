@@ -399,8 +399,9 @@ export class Simulator {
       new ActiveTopicChatter(this.api, this.tuning, this.npcState, this.traceSink, runtime, entityMap, rivals, topicRegistry, ambientRoster, ambientRoster.getDefaultLanguage()),
       // 推送级联调度器（L5-4 §5.4）：把顶层帖按档位排的延迟反应到点点火——挑相容账号领回复陆续发出。
       new CascadeScheduler(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, router, runtime, entityMap, rivals, topicRegistry, ambientRoster, ambientRoster.getDefaultLanguage(), statusQueue, rpRounds, this.config.dataDir),
-      // 计数注水写回（L5-4）：周期性把顶层帖的浏览/赞/转注水量与合成粉丝盘子推进真站。
-      new CountsWriteback(this.tuning, this.npcState, this.api, this.config.adminToken),
+      // 计数注水写回（L5-4）：周期性把顶层帖的浏览/赞/转注水量与合成粉丝盘子推进真站；
+      // 注入的回复数由氛围号领库存实体化为折叠回复（方案乙：滚到底真能看到）。
+      new CountsWriteback(this.tuning, this.npcState, this.api, this.config.adminToken, topicRegistry, ambientRoster, runtime, ambientRoster.getDefaultLanguage()),
     ];
     // 库存水位补水（L5-2）：有 LLM 才补（batch 环节内部再判可用）；无则库存空着、消费端自然落模板。
     if (this.llm) {

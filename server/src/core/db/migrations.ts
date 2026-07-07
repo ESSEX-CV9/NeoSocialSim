@@ -310,6 +310,19 @@ const migrations: Migration[] = [
       ALTER TABLE users ADD COLUMN injected_follower_count INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    version: 17,
+    name: 'posts-injected-replies-and-folded',
+    // 回复数注水拆账 + 折叠回复：
+    // injected_reply_count = reply_count 里注水的部分（admin 计数接口的 replyCount 增量同步计入），
+    //   真实回复数 = reply_count − injected_reply_count，前端据此点亮"有真实回复"的图标。
+    // folded = 折叠回复标记（模拟器预生成的"被折叠的更多回复"实体帖）：创建时不加父帖 reply_count
+    //   （那截数字已由注水计入）、不发通知；常规回复列表不含它，详情页真实回复取尽后按页放出。
+    sql: `
+      ALTER TABLE posts ADD COLUMN injected_reply_count INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE posts ADD COLUMN folded INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
 export function migrate(db: WorldDb): void {

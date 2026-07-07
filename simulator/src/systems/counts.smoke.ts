@@ -41,6 +41,7 @@ writeFileSync(path.join(worldDir, 'tuning.json'), JSON.stringify({
     activeWindowSimHours: 72,
     writebackMaxPostsPerRun: 200,
   },
+  inventory: { stanceMix: { neutral: 1 } }, // F 组：立场抽取钉死 neutral，folded 领取可确定断言
 }), 'utf-8');
 
 const tuning = new TuningService(dataDir);
@@ -65,14 +66,19 @@ const NOW = Date.parse('2026-07-05T12:00:00');
 const c = req<CountsFormulaTuning>(tuning, 'counts');
 
 class FakeApi {
-  counts: Array<{ postId: string; deltas: { likeCount?: number; repostCount?: number; viewCount?: number } }> = [];
+  counts: Array<{ postId: string; deltas: { likeCount?: number; repostCount?: number; viewCount?: number; replyCount?: number } }> = [];
   followers: Array<{ userId: string; injected: number }> = [];
+  created: Array<{ authorId: string; content: string; replyToId?: string; folded?: boolean }> = [];
   userPosts = new Map<string, Array<{ id: string; likeCount: number; replyCount: number }>>();
-  async adminUpdateCounts(_t: string, postId: string, deltas: { likeCount?: number; repostCount?: number; viewCount?: number }): Promise<void> {
+  async adminUpdateCounts(_t: string, postId: string, deltas: { likeCount?: number; repostCount?: number; viewCount?: number; replyCount?: number }): Promise<void> {
     this.counts.push({ postId, deltas });
   }
   async adminSetFollowerCount(_t: string, userId: string, injected: number): Promise<void> {
     this.followers.push({ userId, injected });
+  }
+  async adminCreatePost(_t: string, body: { authorId: string; content: string; replyToId?: string; folded?: boolean }): Promise<{ id: string }> {
+    this.created.push(body);
+    return { id: `f${this.created.length}` };
   }
   async getUserPosts(handle: string): Promise<{ items: Array<{ id: string; likeCount: number; replyCount: number }>; nextCursor: null }> {
     return { items: this.userPosts.get(handle) ?? [], nextCursor: null };
@@ -153,6 +159,40 @@ async function run(): Promise<void> {
   api.counts.length = 0;
   await wb.update([kolE], tick);
   ok(api.counts.length === 0, 'D4 幂等：同 simTime 二次不重复灌（且注水赞被当真实会自放大——已减去，未发生）');
+
+  console.log('F. 折叠回复实体化（方案乙）');
+  // 高档串根 + 带话题标记 + 真实回复够垫底 → 注入回复数并把注入量实体化为折叠帖（氛围号领同话题库存）。
+  store.putPostMeta({ postId: 'pf', authorId: '7001', rootId: 'pf', birthSceneHeat: 1, source: 'llm', createdAtSim: NOW - 5 * SIM_MS_PER_HOUR, topic: { scene: '测试话题', bindings: {} } });
+  store.upTierPost('pf', 'high');
+  store.insertInventoryItems([
+    { kind: 'loose', lifespan: 'evergreen', topic: '测试话题', shape: 'reply', stance: 'neutral', text: '围观一下' },
+    { kind: 'loose', lifespan: 'evergreen', topic: '测试话题', shape: 'reply', stance: 'neutral', text: '蹲后续' },
+  ], NOW - SIM_MS_PER_HOUR);
+  const fakeTopics = { get: (name: string) => (name === '测试话题' ? { name: '测试话题', audience: [] } : undefined) };
+  let leaseCalls = 0;
+  const fakeAmbient = {
+    lease: async () => {
+      leaseCalls++;
+      return { profile: { userId: `90${leaseCalls}`, handle: `amb${leaseCalls}`, displayName: `路人${leaseCalls}` }, activity: { state: 'idle' } };
+    },
+    persist: () => {},
+  };
+  const fakeRuntime = { rngFor: () => () => 0.42 };
+  const api2 = new FakeApi();
+  api2.userPosts.set('kol_c', [{ id: 'pf', likeCount: 0, replyCount: 10 }]);
+  const wb2 = new CountsWriteback(
+    tuning, store, api2 as unknown as ApiClient, 'admintok',
+    fakeTopics as never, fakeAmbient as never, fakeRuntime as never, 'zh',
+  );
+  await wb2.update([kolE], tick);
+  const pfInject = api2.counts.find((x) => x.postId === 'pf');
+  ok(!!pfInject && (pfInject.deltas.replyCount ?? 0) === 4, `F1 高档串注入回复数（slice=min(10×0.4,30)=${pfInject?.deltas.replyCount}）`);
+  const foldedCreated = api2.created.filter((x) => x.replyToId === 'pf');
+  ok(foldedCreated.length === 2 && foldedCreated.every((x) => x.folded === true), `F2 注入量实体化为折叠帖（库存 2 条→发 2 条，宁缺毋滥）`);
+  ok(new Set(foldedCreated.map((x) => x.authorId)).size === foldedCreated.length, 'F3 折叠帖作者为氛围号且一串不重号');
+  ok(foldedCreated.every((x) => x.content === '围观一下' || x.content === '蹲后续'), 'F4 折叠帖正文来自同话题库存回复');
+  // 无话题标记的帖：注数字但不实体化（p1 无 topic，本轮它的 created 应为 0）。
+  ok(!api2.created.some((x) => x.replyToId === 'p1'), 'F5 无话题标记的帖不实体化折叠帖');
 
   console.log('E. 死帖判定');
   const deadE = mk(7003, 'dead_c', 'regular');

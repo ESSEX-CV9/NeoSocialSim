@@ -57,6 +57,8 @@ export interface InflatablePost {
   injectedReplies: number;
   /** 注意力档位（回复数注水只对 high）。 */
   attentionTier?: AttentionTier;
+  /** 帖子话题名（sim_post_meta.topic_json 的 scene）：折叠回复按它领同话题库存。无话题标记则缺省。 */
+  topic?: string;
 }
 
 /**
@@ -488,7 +490,7 @@ export class NpcStateStore {
       `);
       // 灌水写回：候选顶层帖（root_id = post_id）+ 只取活跃窗口内、有作者的帖。
       this.metaInflatableStmt = db.prepare(`
-        SELECT post_id, author_id, birth_scene_heat, created_at_sim, injected_likes, injected_views, injected_reposts, injected_replies, attention_tier
+        SELECT post_id, author_id, birth_scene_heat, created_at_sim, injected_likes, injected_views, injected_reposts, injected_replies, attention_tier, topic_json
         FROM sim_post_meta
         WHERE author_id IS NOT NULL AND root_id = post_id AND created_at_sim >= @windowStart
         ORDER BY created_at_sim DESC
@@ -568,18 +570,29 @@ export class NpcStateStore {
       const rows = this.metaInflatableStmt.all({ windowStart: windowStartSim, limit }) as Array<{
         post_id: string; author_id: string; birth_scene_heat: number | null; created_at_sim: number;
         injected_likes: number; injected_views: number; injected_reposts: number; injected_replies: number; attention_tier: string | null;
+        topic_json: string | null;
       }>;
-      return rows.map((r) => ({
-        postId: r.post_id,
-        authorId: r.author_id,
-        birthSceneHeat: r.birth_scene_heat ?? 0,
-        createdAtSim: r.created_at_sim,
-        injectedLikes: r.injected_likes,
-        injectedViews: r.injected_views,
-        injectedReposts: r.injected_reposts,
-        injectedReplies: r.injected_replies,
-        ...(r.attention_tier ? { attentionTier: r.attention_tier as AttentionTier } : {}),
-      }));
+      return rows.map((r) => {
+        let topic: string | undefined;
+        if (r.topic_json) {
+          try {
+            const t = JSON.parse(r.topic_json) as { scene?: string };
+            if (typeof t.scene === 'string' && t.scene) topic = t.scene;
+          } catch { /* 非法 JSON 当无话题 */ }
+        }
+        return {
+          postId: r.post_id,
+          authorId: r.author_id,
+          birthSceneHeat: r.birth_scene_heat ?? 0,
+          createdAtSim: r.created_at_sim,
+          injectedLikes: r.injected_likes,
+          injectedViews: r.injected_views,
+          injectedReposts: r.injected_reposts,
+          injectedReplies: r.injected_replies,
+          ...(r.attention_tier ? { attentionTier: r.attention_tier as AttentionTier } : {}),
+          ...(topic ? { topic } : {}),
+        };
+      });
     } catch (err) {
       logger.error('sim_post_meta listInflatable failed:', err);
       return [];

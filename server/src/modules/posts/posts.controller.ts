@@ -20,7 +20,7 @@ export class PostsController {
   };
 
   listReplies = async (
-    req: FastifyRequest<{ Params: { id: number }; Querystring: PageQuery & { children?: number } }>,
+    req: FastifyRequest<{ Params: { id: number }; Querystring: PageQuery & { children?: number; folded?: boolean } }>,
     reply: FastifyReply,
   ) => {
     reply.send(
@@ -30,6 +30,7 @@ export class PostsController {
         req.query.cursor,
         req.query.limit,
         req.query.children ?? 0,
+        req.query.folded === true,
       ),
     );
   };

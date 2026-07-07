@@ -211,6 +211,8 @@ export class ApiClient {
     createdAt?: number;
     replyToId?: string;
     quoteOfId?: string;
+    /** 折叠回复（"被折叠的更多回复"）：不加父帖回复数、不进常规回复列表；须与 replyToId 同用。 */
+    folded?: boolean;
   }): Promise<{ id: string }> {
     return await this.post('/api/admin/posts', body, adminToken) as { id: string };
   }

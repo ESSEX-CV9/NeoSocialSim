@@ -20,6 +20,10 @@ const adminPostBodySchema = {
     createdAt: { type: 'integer', description: '世界模拟时间（建历史帖时指定）' },
     replyToId: { type: 'integer' },
     quoteOfId: { type: 'integer' },
+    folded: {
+      type: 'boolean',
+      description: '折叠回复（"被折叠的更多回复"）：不加父帖回复数（那截数字已注水计入）、不进常规回复列表；须与 replyToId 同用',
+    },
   },
 } as const;
 

@@ -123,12 +123,15 @@ export class PostsService {
     cursor?: string,
     limit?: number,
     childLimit = 0,
+    folded = false,
   ): Page<PostView> {
     const focal = this.getLiveRow(postId);
     const { db } = this.worldManager.current();
     const pageSize = clampLimit(limit);
-    const rows = postsRepo.listReplies(db, postId, viewerId, decodeTsIdCursor(cursor), pageSize + 1);
+    const rows = postsRepo.listReplies(db, postId, viewerId, decodeTsIdCursor(cursor), pageSize + 1, folded);
     const page = this.toPage(rows, pageSize, viewerId);
+    // 折叠回复列表（"被折叠的更多回复"）：平铺不做楼中楼下钻。
+    if (folded) return page;
     if (childLimit > 0 && page.items.length > 0) {
       type Row = ReturnType<typeof postsRepo.listChildrenForParents>[number];
       const byParent = new Map<number, Row[]>();
@@ -406,8 +409,10 @@ export class PostsService {
       repostCount: row.repost_count,
       quoteCount: row.quote_count,
       replyCount: row.reply_count,
+      injectedReplyCount: row.injected_reply_count,
       viewCount: row.view_count,
       deleted: row.deleted === 1,
+      folded: row.folded === 1,
       author: toUserSummary(
         row,
         row.author_avatar_media_id !== null
