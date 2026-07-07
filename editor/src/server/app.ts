@@ -916,6 +916,18 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     (req, reply) => proxySim('/inventory/revive', req.body, reply),
   );
 
+  app.post<{ Body: unknown }>(
+    '/api/npc-params',
+    { schema: { tags: ['npc'], summary: '读某 NPC 参数现值（状态参数运行值 + 性格细项派生/生效值，代理模拟器控制口）', operationId: 'getNpcParams' } },
+    (req, reply) => proxySim('/npc-params', req.body, reply),
+  );
+
+  app.post<{ Body: unknown }>(
+    '/api/npc-params/set',
+    { schema: { tags: ['npc'], summary: '写某 NPC 一个状态参数运行值（单写者原则：经模拟器落 npc-state.db）', operationId: 'setNpcParam' } },
+    (req, reply) => proxySim('/npc-params/set', req.body, reply),
+  );
+
   // --- LLM 配置：代理社交站 admin llm-config（规范配置入口，与 server AgentRunner 同一份 data/llm-config.json）。 ---
 
   app.get(

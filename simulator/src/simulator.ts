@@ -33,7 +33,9 @@ import { RpRoundRunner } from './systems/rp-round.js';
 import { buildPersonaPrompt, describePersonaDims, readCharacterProfile } from './prompt/persona-prompt.js';
 import { assembleLiveContext, renderLifeLines, type PromptLiveContext } from './prompt/live-context.js';
 import { runRpGeneration } from './agents/rp.js';
-import type { LifeLineEntry, LoadedPools, PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse, StatusPreviewRequest, StatusPreviewResponse } from '@socialsim/shared';
+import type { LifeLineEntry, LoadedPools, NpcParamSetRequest, NpcParamSetResponse, NpcParamsResponse, NpcProfile, PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse, StatusPreviewRequest, StatusPreviewResponse } from '@socialsim/shared';
+import { TRAIT_NAMES } from '@socialsim/shared';
+import { derivePersona } from './ecs/derive-npc.js';
 import { runStatusManage } from './agents/status.js';
 import { applyParamOps } from './prompt/up-bridge.js';
 import { req } from './systems/sm/util.js';
@@ -173,6 +175,8 @@ export class Simulator {
       editLifeline: (req) => this.editLifelineHandler(req),
       listInventory: (req) => this.npcState.listInventory(req),
       reviveInventory: (req) => ({ ok: this.npcState.reviveInventory(req.id) }),
+      getNpcParams: (req) => this.npcParamsHandler(req),
+      setNpcParam: (req) => this.setNpcParamHandler(req),
     });
     this.scheduleNext();
   }
@@ -468,6 +472,44 @@ export class Simulator {
     if (!req.entry?.id || !req.entry.title || !req.entry.status) return { ok: false, error: 'entry 的 id/title/status 必填' };
     this.npcState.upsertLifeLine(e.profile.userId, req.entry);
     return { ok: true };
+  }
+
+  /** 控制接口：读某 NPC 的参数现值（状态参数运行值 + 性格细项派生/生效值），供 NPC 设计器数值页。 */
+  private npcParamsHandler(preq: { handle: string }): NpcParamsResponse | { error: string } {
+    const e = this.session?.registry.getAll().find((x) => x.profile.handle === preq.handle);
+    if (!e) return { error: `当前世界没有被驱动的账号 @${preq.handle}` };
+    const params = this.tuning.params().list().map((m) => {
+      const cur = e.mood[m.name];
+      return {
+        name: m.name,
+        displayName: m.displayName,
+        value: typeof cur === 'number' ? cur : null,
+        range: m.range,
+        kind: m.kind,
+        llmAdjustable: m.llmAdjustable,
+      };
+    });
+    // 基线 = 纯双轴派生（derivePersona 只读 alignment 与 personaOverrides，不带覆盖即得基线）；
+    // 生效值 = 实体上的 persona（注册时已含档案覆盖）。
+    const base = derivePersona({ alignment: { ...e.profile.alignment } } as NpcProfile, this.tuning) as unknown as Record<string, number>;
+    const effective = e.profile.persona as unknown as Record<string, number>;
+    const traits = TRAIT_NAMES.map(({ key }) => ({ key, base: base[key] ?? 0, effective: effective[key] ?? 0 }));
+    return { handle: preq.handle, params, traits };
+  }
+
+  /** 控制接口：写某 NPC 的一个状态参数运行值（累积型才可手改；夹取范围、立即落盘）。 */
+  private setNpcParamHandler(preq: NpcParamSetRequest): NpcParamSetResponse {
+    const e = this.session?.registry.getAll().find((x) => x.profile.handle === preq.handle);
+    if (!e) return { ok: false, error: `当前世界没有被驱动的账号 @${preq.handle}` };
+    const meta = this.tuning.params().get(preq.name);
+    if (!meta) return { ok: false, error: `未知参数「${preq.name}」` };
+    if (meta.kind !== 'cumulative') return { ok: false, error: '派生参数的值由公式现算，不能直接改（改公式或它引用的参数）' };
+    if (typeof preq.value !== 'number' || !Number.isFinite(preq.value)) return { ok: false, error: 'value 须为有限数字' };
+    const [lo, hi] = meta.range;
+    const v = Math.min(hi!, Math.max(lo!, preq.value));
+    e.mood[preq.name] = v;
+    this.npcState.flush([e], this.simNow(), true);
+    return { ok: true, value: v };
   }
 
   /** 预览路径的近期窗口装配：自我时间线走真站 API；预览暂无回复任务，串上文依赖给空实现。 */

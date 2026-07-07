@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
-import type { NpcProfile, PromptPreviewResponse, PromptRunResponse, PoolPreviewResponse } from '@socialsim/shared';
+import type { NpcParamSetResponse, NpcParamsResponse, NpcProfile, PromptPreviewResponse, PromptRunResponse, PoolPreviewResponse } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
 import { EntityRegistry } from '../ecs/entity-registry.js';
@@ -10,7 +10,8 @@ import { startControlServer, type ControlDeps } from '../control/control-server.
 /**
  * 提示词预览模块冒烟（纯本地，无需 key）：
  *  describePersonaDims——列出可拨维度，带范围/分档，且命中档随当前值变；
- *  控制接口路由——/preview-prompt 与 /preview-prompt/run 各自委托对、且不被 /preview（内容池）抢路由。
+ *  控制接口路由——/preview-prompt 与 /preview-prompt/run 各自委托对、且不被 /preview（内容池）抢路由；
+ *  /npc-params 与 /npc-params/set 各自委托对（set 路径更长优先）。
  * 跑：npm run smoke:preview -w @socialsim/simulator
  */
 
@@ -82,6 +83,12 @@ async function run(): Promise<void> {
     optionalProb: () => 0.5,
     previewPrompt: (req) => { previewSeen = req.handle; return Promise.resolve({ system: 'SYS', sections: [{ title: '任务', source: '本次动作', text: req.task ?? '' }], dims: [] }); },
     runPrompt: (req) => { runSeen = req.handle; return Promise.resolve({ text: `RUN:${req.handle}` }); },
+    getNpcParams: (req) => ({
+      handle: req.handle,
+      params: [{ name: 'valence', displayName: '心情', value: 12, range: [-100, 100], kind: 'cumulative', llmAdjustable: true }],
+      traits: [{ key: 'socialNeed', base: 40, effective: 55 }],
+    }),
+    setNpcParam: (req) => (req.name === 'valence' ? { ok: true, value: req.value } : { ok: false, error: `未知参数「${req.name}」` }),
   };
   const server = startControlServer(PORT, deps);
   try {
@@ -97,6 +104,15 @@ async function run(): Promise<void> {
 
     const pool = (await (await post('/preview', { pool: { id: 'x', dimensions: {}, grammars: [] } })).json()) as PoolPreviewResponse;
     ok(Array.isArray(pool.samples) && pool.samples.length === 0, '/preview 仍走内容池分支（未被 /preview-prompt 抢路由）');
+
+    // ---- NPC 参数路由：/npc-params 读、/npc-params/set 写（set 不被 /npc-params 抢） ----
+    const np = (await (await post('/npc-params', { handle: HANDLE })).json()) as NpcParamsResponse;
+    ok(np.handle === HANDLE && np.params[0]?.name === 'valence' && np.traits[0]?.effective === 55, '/npc-params 委托 getNpcParams 并回传参数与细项');
+    const setOk = await post('/npc-params/set', { handle: HANDLE, name: 'valence', value: 33 });
+    const setBody = (await setOk.json()) as NpcParamSetResponse;
+    ok(setOk.status === 200 && setBody.ok === true && setBody.value === 33, '/npc-params/set 委托 setNpcParam（未被 /npc-params 抢路由）');
+    const setBad = await post('/npc-params/set', { handle: HANDLE, name: 'nope', value: 1 });
+    ok(setBad.status === 400 && ((await setBad.json()) as NpcParamSetResponse).ok === false, '/npc-params/set 未知参数返回 400');
   } finally {
     server.close();
   }

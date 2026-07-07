@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   DRIVING_MODES,
+  TRAIT_NAMES,
   pickBand,
   type Chronotype,
   type DegradePolicy,
   type DrivingMode,
+  type NpcParamsResponse,
   type NpcProfile,
   type PersonaPromptConfig,
+  type PersonaTraits,
   type PostingArchetype,
 } from '@socialsim/shared';
 import { reloadNpcProfiles } from '../../state/npc-bus.js';
 import { usePoolsView, reloadPools } from '../../state/pools-bus.js';
+import { traitRange } from '../bridge/expr-utils.js';
 import { api } from './ui.js';
 import { btn, btnPrimary, Checkbox, Field, input } from '../../ui.js';
 
@@ -49,6 +53,8 @@ interface FormState {
   customHours: boolean;
   activeHours: number[];
   overrides: Record<OverrideKey, string>;
+  /** 性格细项覆盖（trait key → 输入串；空 = 按双轴派生）。 */
+  traitOverrides: Record<string, string>;
 }
 
 function emptyOverrides(): Record<OverrideKey, string> {
@@ -60,6 +66,11 @@ function fromProfile(p: NpcProfile): FormState {
   for (const f of OVERRIDE_FIELDS) {
     const v = p.behaviorOverrides?.[f.key];
     if (typeof v === 'number') ov[f.key] = String(v);
+  }
+  const tov: Record<string, string> = {};
+  for (const { key } of TRAIT_NAMES) {
+    const v = p.personaOverrides?.[key as keyof PersonaTraits];
+    tov[key] = typeof v === 'number' ? String(v) : '';
   }
   return {
     drivingMode: p.drivingMode,
@@ -75,6 +86,7 @@ function fromProfile(p: NpcProfile): FormState {
     activeHours:
       Array.isArray(p.activeHours) && p.activeHours.length === 24 ? p.activeHours.map((v) => (v > 0 ? 1 : 0)) : new Array(24).fill(1),
     overrides: ov,
+    traitOverrides: tov,
   };
 }
 
@@ -85,10 +97,34 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
   const [persona, setPersona] = useState<PersonaPromptConfig | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [runtime, setRuntime] = useState<NpcParamsResponse | null>(null);
+  const [runtimeErr, setRuntimeErr] = useState<string | null>(null);
 
   useEffect(() => {
     setForm(fromProfile(profile));
   }, [profile]);
+
+  /** 参数现值来自模拟器控制口（单写者原则）；模拟器没跑则只读离线。 */
+  async function loadRuntime(): Promise<void> {
+    try {
+      const res = await api('/api/npc-params', 'POST', { handle: profile.handle });
+      const data = (await res.json().catch(() => ({}))) as NpcParamsResponse & { error?: string };
+      if (res.ok && !data.error) {
+        setRuntime(data);
+        setRuntimeErr(null);
+      } else {
+        setRuntime(null);
+        setRuntimeErr(data.error ?? `后端 ${res.status}`);
+      }
+    } catch {
+      setRuntime(null);
+      setRuntimeErr('模拟器未运行');
+    }
+  }
+  useEffect(() => {
+    void loadRuntime();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile.handle]);
   useEffect(() => {
     void reloadPools();
     void (async () => {
@@ -126,6 +162,11 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
         const raw = form.overrides[f.key].trim();
         if (raw !== '' && Number.isFinite(Number(raw))) behaviorOverrides[f.key] = Number(raw);
       }
+      const personaOverrides: Record<string, number> = {};
+      for (const { key } of TRAIT_NAMES) {
+        const raw = (form.traitOverrides[key] ?? '').trim();
+        if (raw !== '' && Number.isFinite(Number(raw))) personaOverrides[key] = Number(raw);
+      }
       const body: Record<string, unknown> = {
         drivingMode: form.drivingMode,
         degradePolicy: form.degradePolicy,
@@ -137,6 +178,7 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
         chronotype: form.chronotype,
         ...(form.customHours ? { activeHours: form.activeHours } : {}),
         ...(Object.keys(behaviorOverrides).length ? { behaviorOverrides } : {}),
+        ...(Object.keys(personaOverrides).length ? { personaOverrides } : {}),
       };
       const res = await api(`/api/npc-profiles/${profile.userId}`, 'PUT', body);
       if (!res.ok) {
@@ -188,6 +230,31 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
           <AxisSlider label="秩序（混乱 ↔ 守序）" value={form.lawfulness} hint={lawText} onChange={(lawfulness) => patch({ lawfulness })} />
           <AxisSlider label="善恶（邪恶 ↔ 善良）" value={form.morality} hint={moralText} onChange={(morality) => patch({ morality })} />
         </div>
+      </Field>
+
+      <Field label="性格细项（留空 = 按双轴派生；填值即覆盖该项）">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-1 max-w-xl">
+          {TRAIT_NAMES.map(({ key, zh }) => {
+            const [lo, hi] = traitRange(key);
+            const rt = runtime?.traits.find((t) => t.key === key);
+            const derived = rt ? String(Math.round(rt.base * 100) / 100) : '';
+            return (
+              <div key={key} className="flex items-center gap-2">
+                <span className="text-(--dim) text-[11px] w-20 shrink-0">{zh}</span>
+                <input
+                  className={`${input} w-20`}
+                  value={form.traitOverrides[key] ?? ''}
+                  placeholder={derived || '派生'}
+                  onChange={(e) => patch({ traitOverrides: { ...form.traitOverrides, [key]: e.target.value } })}
+                />
+                <span className="text-(--dim) text-[10px] shrink-0">
+                  {lo}–{hi}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        <p className="text-(--dim) text-[11px] mt-1">输入框的灰字是当前双轴派生出的基线值（模拟器在跑时可见）。</p>
       </Field>
 
       <Field label="兴趣标签（逗号分隔；选题与「帖子是否与我相关」用）">
@@ -277,9 +344,96 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
         {msg && <span className="text-(--dim) text-xs">{msg}</span>}
       </div>
 
+      <div className="border-t border-(--border) pt-2">
+        <div className="flex items-center gap-2 mb-1">
+          <span className="font-semibold text-xs">状态参数（运行值，写入立即生效）</span>
+          <button className={btn} onClick={() => void loadRuntime()}>
+            <i className="ri-refresh-line" /> 刷新
+          </button>
+        </div>
+        {runtimeErr && <p className="text-(--dim) text-[11px]">读不到运行值：{runtimeErr}。模拟器在跑且驱动此账号时这里可看可改。</p>}
+        {runtime && (
+          <div className="space-y-1 max-w-xl">
+            {runtime.params.map((p) => (
+              <RuntimeParamRow
+                key={p.name}
+                p={p}
+                onSet={async (name, value) => {
+                  const res = await api('/api/npc-params/set', 'POST', { handle: profile.handle, name, value });
+                  const d = (await res.json().catch(() => ({}))) as { ok?: boolean; value?: number; error?: string };
+                  if (res.ok && d.ok) {
+                    await loadRuntime();
+                    return null;
+                  }
+                  return d.error ?? `后端 ${res.status}`;
+                }}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
       <div className="border-t border-(--border) pt-2 text-(--dim) text-xs">
         数值 → 提示词材料的分档翻译在「下行桥编辑」面板里写（NPC 设计布局的右侧格）。
       </div>
+    </div>
+  );
+}
+
+/** 一行状态参数：现值可改（累积型）或只读（派生型由公式现算）。 */
+function RuntimeParamRow({
+  p,
+  onSet,
+}: {
+  p: NpcParamsResponse['params'][number];
+  onSet: (name: string, value: number) => Promise<string | null>;
+}) {
+  const shown = p.value === null ? '' : String(Math.round(p.value * 100) / 100);
+  const [val, setVal] = useState(shown);
+  const [err, setErr] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setVal(shown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown]);
+  const editable = p.kind === 'cumulative';
+  const dirty = editable && val.trim() !== shown;
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-(--dim) text-[11px] w-20 shrink-0" title={p.name}>
+        {p.displayName}
+      </span>
+      <input
+        className={`${input} w-20`}
+        value={val}
+        disabled={!editable}
+        onChange={(e) => {
+          setVal(e.target.value);
+          setErr(null);
+        }}
+      />
+      <span className="text-(--dim) text-[10px] shrink-0">
+        {p.range[0]}–{p.range[1]}
+      </span>
+      {editable ? (
+        dirty && (
+          <button
+            className={btn}
+            disabled={saving || !Number.isFinite(Number(val))}
+            onClick={() => {
+              setSaving(true);
+              void onSet(p.name, Number(val))
+                .then((e) => setErr(e))
+                .finally(() => setSaving(false));
+            }}
+          >
+            <i className="ri-check-line" /> 写入
+          </button>
+        )
+      ) : (
+        <span className="text-(--dim) text-[10px]">公式现算</span>
+      )}
+      {err && <span className="text-(--pink) text-[10px]">{err}</span>}
     </div>
   );
 }

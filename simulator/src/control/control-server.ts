@@ -6,6 +6,9 @@ import {
   type LifelineRunRequest,
   type LifelineRunResponse,
   type LoadedPools,
+  type NpcParamSetRequest,
+  type NpcParamSetResponse,
+  type NpcParamsResponse,
   type PoolPreviewRequest,
   type PoolPreviewResponse,
   type PoolPreviewSample,
@@ -44,6 +47,10 @@ export interface ControlDeps {
   listInventory?(req: InventoryListRequest): InventoryListResponse;
   /** 手动复活一条退役库存（编辑器「强制再次使用」）：退役→在役、重置复用闸、删发布进度（打包串可重发）。 */
   reviveInventory?(req: { id: number }): { ok: boolean; error?: string };
+  /** 读某 NPC 的参数现值（状态参数运行值 + 性格细项派生/生效值），供 NPC 设计器数值页。 */
+  getNpcParams?(req: { handle: string }): NpcParamsResponse | { error: string };
+  /** 写某 NPC 的一个状态参数运行值（单写者原则：编辑器经此改，值夹取到参数范围）。 */
+  setNpcParam?(req: NpcParamSetRequest): NpcParamSetResponse;
 }
 
 export function startControlServer(port: number, deps: ControlDeps): http.Server {
@@ -110,6 +117,19 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, deps:
     const body = (await readJson(req)) as LifelineEditRequest;
     const r = deps.editLifeline ? await deps.editLifeline(body) : { ok: false, error: '不支持' };
     sendJson(res, r.ok ? 200 : 400, r);
+    return;
+  }
+  // NPC 参数：/npc-params/set 须在 /npc-params 之前判（路径更长优先）。
+  if (req.method === 'POST' && url.startsWith('/npc-params/set')) {
+    const body = (await readJson(req)) as NpcParamSetRequest;
+    const r = deps.setNpcParam ? deps.setNpcParam(body) : { ok: false, error: '不支持' };
+    sendJson(res, r.ok ? 200 : 400, r);
+    return;
+  }
+  if (req.method === 'POST' && url.startsWith('/npc-params')) {
+    const body = (await readJson(req)) as { handle: string };
+    const r = deps.getNpcParams ? deps.getNpcParams(body) : { error: '不支持' };
+    sendJson(res, 'error' in r ? 400 : 200, r);
     return;
   }
   sendJson(res, 404, { error: 'not found' });
