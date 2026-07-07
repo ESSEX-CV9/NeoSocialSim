@@ -72,6 +72,11 @@ function buildEmitTool(options: UpBridgeOption[]): ToolDefinition {
   };
 }
 
+/** Status 工具集（emit_param_ops；导出供覆盖面板列默认说明，档位枚举与具体可调参数无关，空 options 即可）。 */
+export function statusToolDefs(): ToolDefinition[] {
+  return [buildEmitTool([])];
+}
+
 /** 从一次 chat 响应里抽出 emit_param_ops 的操作（容错：丢弃形态不合法的条目）。 */
 export function parseParamOps(content: ContentBlock[]): ParamOp[] {
   const ops: ParamOp[] = [];

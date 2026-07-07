@@ -130,7 +130,7 @@ function renderLifeLinesWithMeta(lines: LifeLineEntry[]): string {
 
 // ─── 工具闭集 ───
 
-function lifeToolDefs(): ToolDefinition[] {
+export function lifeToolDefs(): ToolDefinition[] {
   return [
     {
       name: 'update_line',

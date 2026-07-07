@@ -132,6 +132,11 @@ function isStance(v: unknown): v is InventoryStance {
   return typeof v === 'string' && (INVENTORY_STANCES as readonly string[]).includes(v);
 }
 
+/** batch 工具集（导出供覆盖面板列默认说明）。 */
+export function batchToolDefs(): ToolDefinition[] {
+  return [SUBMIT_LOOSE, SUBMIT_PACKAGE];
+}
+
 /** 从响应抽松散条目（容错：标记不合闭集/形态不合法的条目丢弃——没打对标记等于没打）。 */
 export function parseLooseItems(content: ContentBlock[]): BatchLooseItem[] {
   const out: BatchLooseItem[] = [];

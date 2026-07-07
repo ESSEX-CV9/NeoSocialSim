@@ -1,11 +1,13 @@
-import type { AgentPromptBlockMeta, AgentPromptSchema } from '@socialsim/shared';
-import { caSystemBlocks } from '../agents/ca.js';
-import { statusSystemBlocks } from '../agents/status.js';
-import { lifeSystemBlocks } from '../agents/life.js';
-import { batchSystemBlocks } from '../agents/batch.js';
+import type { AgentPromptBlockMeta, AgentPromptSchema, AgentPromptToolMeta } from '@socialsim/shared';
+import { caSystemBlocks, caToolDefs } from '../agents/ca.js';
+import { statusSystemBlocks, statusToolDefs } from '../agents/status.js';
+import { lifeSystemBlocks, lifeToolDefs } from '../agents/life.js';
+import { batchSystemBlocks, batchToolDefs } from '../agents/batch.js';
 import { RP_INSTRUCTION } from '../agents/rp.js';
-import { ROUND_MECHANICS } from '../systems/rp-round.js';
+import { ROUND_MECHANICS, roundToolDefs } from '../systems/rp-round.js';
+import { mediaToolDefs } from '../llm/media-tools.js';
 import { RP_OUTPUT_RULES } from './persona-prompt.js';
+import type { ToolDefinition } from '../llm/types.js';
 import type { PromptBlock } from './blocks.js';
 
 /**
@@ -27,6 +29,10 @@ function staticBlock(key: string, label: string, stream: 'system' | 'user', defa
   return { key, label, kind: 'static', stream, defaultText };
 }
 
+function toolMetas(defs: ToolDefinition[]): AgentPromptToolMeta[] {
+  return defs.map((d) => ({ name: d.name, description: d.description }));
+}
+
 export function describeAgentPrompts(): AgentPromptSchema {
   const rpDynamicAnchors: AgentPromptBlockMeta[] = [
     ['rp.persona', '基础人设'],
@@ -43,12 +49,12 @@ export function describeAgentPrompts(): AgentPromptSchema {
 
   return {
     agents: [
-      { id: 'ca', label: 'CA 备料', tools: [], blocks: metasFrom(caSystemBlocks(), 'system') },
+      { id: 'ca', label: 'CA 备料', tools: toolMetas(caToolDefs()), blocks: metasFrom(caSystemBlocks(), 'system') },
       {
         id: 'rp',
         label: 'RP·半 LLM 生成',
-        note: '系统提示词由角色人设/数值/上下文动态拼；可整块覆盖的静态块只有「框架前言」和「输出规则」，其余为动态块（只能前后插入）。',
-        tools: [],
+        note: '系统提示词由角色人设/数值/上下文动态拼；可整块覆盖的静态块只有「框架前言」和「输出规则」，其余为动态块（只能前后插入）。媒体工具仅在配图注入闸开时给。',
+        tools: toolMetas(mediaToolDefs()),
         blocks: [
           staticBlock('sys.preamble', '框架前言', 'system', ''),
           ...rpDynamicAnchors,
@@ -61,7 +67,7 @@ export function describeAgentPrompts(): AgentPromptSchema {
         id: 'rp_round',
         label: 'RP·纯 LLM 回合',
         note: '系统提示词与「RP·半 LLM 生成」共用 rp 覆盖，此处只列回合独有的用户块。',
-        tools: [],
+        tools: toolMetas([...roundToolDefs(), ...mediaToolDefs()]),
         blocks: [
           anchor('context_material', '备料', 'user'),
           staticBlock('mechanics', '回合玩法', 'user', ROUND_MECHANICS),
@@ -70,15 +76,15 @@ export function describeAgentPrompts(): AgentPromptSchema {
       {
         id: 'status',
         label: 'Status 回写',
-        tools: [],
+        tools: toolMetas(statusToolDefs()),
         blocks: [
           ...metasFrom(statusSystemBlocks(), 'system'),
           staticBlock('tools_hint', '工具引导', 'user', ''),
           staticBlock('instructions', '收尾指令', 'user', '用 emit_param_ops 给出调整（没变化就发空 ops）。'),
         ],
       },
-      { id: 'life', label: '生活推演', tools: [], blocks: metasFrom(lifeSystemBlocks(), 'system') },
-      { id: 'batch', label: '批量生成', tools: [], blocks: metasFrom(batchSystemBlocks(), 'system') },
+      { id: 'life', label: '生活推演', tools: toolMetas(lifeToolDefs()), blocks: metasFrom(lifeSystemBlocks(), 'system') },
+      { id: 'batch', label: '批量生成', tools: toolMetas(batchToolDefs()), blocks: metasFrom(batchSystemBlocks(), 'system') },
     ],
   };
 }

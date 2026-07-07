@@ -73,7 +73,7 @@ export const ROUND_MECHANICS =
   'attach_media 按编号选定——先选好再发，附件会随帖带出。找不到合适的就纯文本发，' +
   '但没用 attach_media 选定就是没有图——正文别写「如图/👆/看图」这类指涉不存在的图的话。做完就停。';
 
-function roundToolDefs(): ToolDefinition[] {
+export function roundToolDefs(): ToolDefinition[] {
   return [
     {
       name: 'submit_post',

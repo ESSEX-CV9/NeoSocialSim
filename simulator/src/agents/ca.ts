@@ -1,4 +1,4 @@
-import type { LLMProvider } from '../llm/types.js';
+import type { LLMProvider, ToolDefinition } from '../llm/types.js';
 import type { ApiClient } from '../api-client.js';
 import type { Entity } from '../ecs/types.js';
 import type { AgentPromptOverride, LifeLineEntry } from '@socialsim/shared';
@@ -147,6 +147,11 @@ export function createCaToolExecutor(
       return base.execute(name, input, ctx);
     },
   };
+}
+
+/** CA 工具集定义（导出供覆盖面板列默认说明；仅取定义、execute 不触发，故 api/store 用空桩）。 */
+export function caToolDefs(): ToolDefinition[] {
+  return createCaToolExecutor({} as ApiClient, {} as NpcStateStore, '').definitions;
 }
 
 /** CA 审计落库依赖（gm_agent_log kind='ca'）：调用方给了才落，冒烟/预览可不给。 */

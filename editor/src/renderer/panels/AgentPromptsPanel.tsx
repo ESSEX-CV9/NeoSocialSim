@@ -6,6 +6,8 @@ import type {
   AgentPromptContextSchema,
   AgentPromptsFile,
   AgentPromptSchema,
+  AgentPromptToolMeta,
+  AgentToolOverride,
 } from '@socialsim/shared';
 
 /**
@@ -35,6 +37,23 @@ function setBlockField(file: AgentPromptsFile, agentId: string, key: string, fie
   else delete blocks[key];
   if (Object.keys(blocks).length) agent.blocks = blocks;
   else delete agent.blocks;
+  if (Object.keys(agent).length) agents[agentId] = agent;
+  else delete agents[agentId];
+  return { ...file, agents };
+}
+
+/** value=undefined 删该工具覆盖（回落默认说明）；否则写入（空串=覆盖成空说明）。 */
+function setToolField(file: AgentPromptsFile, agentId: string, name: string, value: string | undefined): AgentPromptsFile {
+  const agents = { ...file.agents };
+  const agent = { ...(agents[agentId] ?? {}) };
+  const tools = { ...(agent.tools ?? {}) };
+  const t: AgentToolOverride = { ...(tools[name] ?? {}) };
+  if (value === undefined) delete t.description;
+  else t.description = value;
+  if (Object.keys(t).length) tools[name] = t;
+  else delete tools[name];
+  if (Object.keys(tools).length) agent.tools = tools;
+  else delete agent.tools;
   if (Object.keys(agent).length) agents[agentId] = agent;
   else delete agents[agentId];
   return { ...file, agents };
@@ -116,6 +135,11 @@ export function AgentPromptsPanel(_props: IDockviewPanelProps) {
 
   function edit(key: string, field: BlockField, value: string | undefined): void {
     setFile((f) => setBlockField(f, agentId, key, field, value));
+    setDirty(true);
+  }
+
+  function editTool(name: string, value: string | undefined): void {
+    setFile((f) => setToolField(f, agentId, name, value));
     setDirty(true);
   }
 
@@ -217,6 +241,10 @@ export function AgentPromptsPanel(_props: IDockviewPanelProps) {
         {userBlocks.map((b) => (
           <BlockRow key={b.key} meta={b} ov={agentOv?.blocks?.[b.key]} onEdit={edit} />
         ))}
+        {(agentSchema?.tools.length ?? 0) > 0 && <SectionTitle>工具说明（模型判断调不调、怎么调的依据）</SectionTitle>}
+        {agentSchema?.tools.map((t) => (
+          <ToolRow key={t.name} meta={t} ov={agentOv?.tools?.[t.name]} onEdit={editTool} />
+        ))}
       </div>
     </div>
   );
@@ -275,6 +303,47 @@ function BlockRow({
       )}
       <Field label="前插入（选填）" placeholder="插在这块之前" value={ov?.before ?? ''} onChange={(v) => onEdit(meta.key, 'before', v.length ? v : undefined)} />
       <Field label="后插入（选填）" placeholder="插在这块之后" value={ov?.after ?? ''} onChange={(v) => onEdit(meta.key, 'after', v.length ? v : undefined)} />
+    </div>
+  );
+}
+
+function ToolRow({
+  meta,
+  ov,
+  onEdit,
+}: {
+  meta: AgentPromptToolMeta;
+  ov: AgentToolOverride | undefined;
+  onEdit: (name: string, value: string | undefined) => void;
+}) {
+  const [showDefault, setShowDefault] = useState(false);
+  const overridden = ov?.description !== undefined;
+  return (
+    <div className={`mb-2 rounded border ${overridden ? 'border-(--blue)' : 'border-(--border)'} p-2`}>
+      <div className="flex items-center gap-1.5">
+        <span className="font-medium">{meta.name}</span>
+        <span className="px-1 rounded text-[10px] border border-(--border) text-(--dim)">工具说明</span>
+        {overridden && <span className="px-1 rounded text-[10px] border border-(--blue) text-(--blue)">已修改</span>}
+        {overridden && (
+          <>
+            <button onClick={() => onEdit(meta.name, undefined)} className="text-(--dim) hover:text-(--pink) cursor-pointer text-[10px]">
+              <i className="ri-arrow-go-back-line" /> 恢复默认
+            </button>
+            <button onClick={() => setShowDefault((v) => !v)} className="text-(--dim) hover:text-(--blue) cursor-pointer text-[10px]">
+              <i className={showDefault ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} /> 看默认说明
+            </button>
+          </>
+        )}
+      </div>
+      {showDefault && (
+        <pre className="mt-1 p-1.5 rounded bg-(--panel2) text-(--dim) whitespace-pre-wrap break-words text-[11px]">{meta.description}</pre>
+      )}
+      <Field
+        label="工具说明（直接改，改动即覆盖；参数 schema 不可改）"
+        placeholder=""
+        value={ov?.description ?? meta.description}
+        onChange={(v) => onEdit(meta.name, v === meta.description ? undefined : v)}
+      />
     </div>
   );
 }

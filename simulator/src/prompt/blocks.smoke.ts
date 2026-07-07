@@ -6,6 +6,7 @@ import { TuningService } from '../tuning/tuning-service.js';
 import type { ToolDefinition } from '../llm/types.js';
 import { blk, renderStream, renderXml, applyPromptOverrides, applyToolOverrides, type PromptBlock } from './blocks.js';
 import { resolveAgentOverride } from './agent-prompt-config.js';
+import { describeAgentPrompts } from './agent-prompt-schema.js';
 import { buildCaSystem } from '../agents/ca.js';
 import { buildStatusSystem } from '../agents/status.js';
 import { buildLifeSystem } from '../agents/life.js';
@@ -118,6 +119,14 @@ function run(): void {
   ok(m?.prefill === 'W-pre', 'prefill 世界级盖全局');
   ok(resolveAgentOverride(cfgRoot, 'W', 'status') === undefined, '未配置的 agent 解析为 undefined');
   ok(resolveAgentOverride(cfgRoot, 'nonexist', 'ca')?.blocks?.['sys.role']?.override === 'G-role', '世界文件缺失时只用全局层');
+
+  // ── ⑥ schema 工具元信息（覆盖面板「工具说明」列的默认值来源）──
+  const schema = describeAgentPrompts();
+  const caAgent = schema.agents.find((a) => a.id === 'ca')!;
+  ok(caAgent.tools.some((t) => t.name === 'search_posts' && t.description.length > 0), 'schema：CA 工具含 search_posts + 默认说明');
+  ok(schema.agents.find((a) => a.id === 'status')!.tools.some((t) => t.name === 'emit_param_ops'), 'schema：Status 工具含 emit_param_ops');
+  ok(schema.agents.find((a) => a.id === 'batch')!.tools.length === 2, 'schema：batch 两个提交工具');
+  ok(schema.agents.every((a) => a.blocks.length > 0), 'schema：每个 agent 都有块结构');
 
   rmSync(worldDir, { recursive: true, force: true });
 }
