@@ -4,7 +4,7 @@ import type { NpcProfile } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
 import { EntityRegistry } from '../ecs/entity-registry.js';
-import { buildPersonaPrompt, type RpPrompt } from './persona-prompt.js';
+import { buildPersonaPrompt, renderExamplesBlock, type RpPrompt } from './persona-prompt.js';
 import type { PromptLiveContext } from './live-context.js';
 import { applyParamOps, upBridgeOptions, type ParamOp } from './up-bridge.js';
 
@@ -12,7 +12,7 @@ import { applyParamOps, upBridgeOptions, type ParamOp } from './up-bridge.js';
  * 双向桥模块冒烟（纯本地）：
  *  下行桥——读 character.yaml(宏)/fewshot/全局分档/角色覆盖，按当前数值拼出完整 RP 提示词（非一句话）；
  *  近期窗口必给块——自我时间线/近身事件/串上文/当下语境按 live 参数进提示词（含窗口过滤）；
- *  例帖选取——按体裁过滤、命中档优先、基础库随机补足（不同随机源组合不同）；
+ *  例帖库——全量分组渲染（本次体裁组在前、band 例帖并组、examplesCharCap 安全闸、json 优先于旧 yaml）；
  *  关系下行桥——有对象动作按 指定对象→任何人→全局 三层取材（层内值命中、缺口回落）；
  *  上行桥——把粗粒度操作（增量/状态档）按幅度梯子/状态档翻成数值，拒非 llmAdjustable 参数、夹取。
  * 跑：npm run smoke:bridge -w @socialsim/simulator
@@ -69,7 +69,9 @@ try {
   ok(prompt.system.includes('@KIRA_studio'), '基础人设的 {{宏}} 被展开（@KIRA_studio）');
   ok(prompt.system.includes('随性'), 'alignment 混乱档（lawfulness=-60）的完整行为指导进了提示词');
   ok(prompt.system.includes('【本角色覆盖】'), 'valence 高位档用了角色覆盖、盖过全局默认');
-  ok(prompt.sections.some((s) => s.title === '基础人设') && prompt.sections.some((s) => s.title === '腔调样本') && prompt.sections.some((s) => s.title === '任务'), '提示词含基础人设/腔调样本/任务分块');
+  ok(prompt.sections.some((s) => s.title === '基础人设') && prompt.sections.some((s) => s.title === '例帖库') && prompt.sections.some((s) => s.title === '任务'), '提示词含基础人设/例帖库/任务分块');
+  ok(prompt.system.includes('<identity>') && prompt.system.includes('<output_rules>'), '身份包裹与输出规则块进系统提示词');
+  ok(prompt.system.includes('idiomatic Chinese') && !prompt.system.includes('{{contentLanguage}}'), '输出语言占位符按世界默认回填（Chinese）');
   const bandSection = prompt.sections.find((s) => s.source.startsWith('persona 分档'));
   ok(!!bandSection && bandSection.text.length > 15, '命中档是写满的模块、非一句话空壳');
   ok(prompt.system.length > 200, `提示词成段非一句话（${prompt.system.length} 字）`);
@@ -78,17 +80,23 @@ try {
   ok(!prompt.system.includes('valence'), '提示词正文不再出现英文引擎键');
   const ovSection = prompt.sections.find((s) => s.title === '心情·上头');
   ok(!!ovSection && ovSection.text.includes('语气：高亢') && ovSection.text.includes('爱聊：本命角色') && ovSection.text.includes('底线：不发丧话'), '语气/爱聊/底线三字段进模块');
-  // ---- 例帖选取（设计 m5-context-assembly §11）：体裁过滤 + 命中档优先 + 基础库随机补足 ----
-  const exText = (p: RpPrompt): string => p.sections.find((s) => s.title === '腔调样本')?.text ?? '';
-  ok(!exText(prompt).includes('scene="粉丝夸新图"') && !exText(prompt).includes('回复体裁基础库'), '体裁过滤：「帖子」任务不收「回复」体裁例帖（命中档与基础库都滤）');
+  // ---- 例帖库全量分组渲染（设计 m5-agent-prompt-defaults §3.2，取代抽样）----
+  const exText = (p: RpPrompt): string => p.sections.find((s) => s.title === '例帖库')?.text ?? '';
+  const exPost = exText(prompt);
+  ok(exPost.includes('<post_examples>') && exPost.includes('<reply_examples>'), '例帖库全量进提示词（帖子/回复组都在，不再按体裁过滤）');
+  ok(exPost.indexOf('<post_examples>') < exPost.indexOf('<reply_examples>'), '体裁=帖子时帖子组排最前');
+  ok((exPost.match(/<example /g) ?? []).length === 23, `作者库全量渲染（21 帖 + 1 回复 + 1 命中档回复 = ${(exPost.match(/<example /g) ?? []).length} 条）`);
+  ok(exPost.includes('scene="日常"') && exPost.includes('谢谢摄影 @KIRA_studio'), '例帖行带场景属性、宏展开');
   const pGenre = buildPersonaPrompt(dataDir, WORLD, e, '回复', tuning, undefined, { genre: '回复' });
-  ok(exText(pGenre).includes('scene="粉丝夸新图"') && exText(pGenre).includes('@KIRA_studio 拍的谁懂'), '体裁=回复时命中档回复例帖进场（XML 例子：scene+宏展开）');
-  ok(!exText(pGenre).includes('修图日常'), '体裁=回复时基础库的帖子条目被滤掉');
-  const seedRng = (s: number): (() => number) => { let a = s >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
-  const pa = buildPersonaPrompt(dataDir, WORLD, e, '发帖', tuning, undefined, { rng: seedRng(1) });
-  const pb = buildPersonaPrompt(dataDir, WORLD, e, '发帖', tuning, undefined, { rng: seedRng(99) });
-  ok(exText(pa) !== exText(pb), '基础库随机补足：不同随机源抽到不同组合（治固定样板锚死句式）');
-  ok(exText(pa).split('\n').length <= 12, `示例帖不超上限 fewShotCap（${exText(pa).split('\n').length} 条）`);
+  const exReply = exText(pGenre);
+  ok(exReply.indexOf('<reply_examples>') < exReply.indexOf('<post_examples>'), '体裁=回复时回复组排最前');
+  ok(exReply.includes('scene="粉丝夸新图"') && exReply.includes('@KIRA_studio 拍的谁懂'), '命中档例帖并入对应体裁组（宏展开）');
+  ok(exText(buildPersonaPrompt(dataDir, WORLD, e, '发一条顶层帖', tuning)) === exPost, '全量渲染确定性：同输入两次组装逐字节一致');
+  const capped = renderExamplesBlock(
+    [{ genre: '帖子', scene: 's', examples: ['aaaa', 'bbbb'] }, { genre: '回复', scene: 'r', examples: ['cccc'] }],
+    [], '帖子', {}, 120,
+  );
+  ok(!capped.text.includes('cccc') && capped.text.includes('aaaa') && capped.text.includes('bbbb'), 'examplesCharCap 超闸先裁非当前体裁组、当前组保全');
 
   // ---- 近期窗口必给块（设计 m5-context-assembly §3.1）----
   const NOW = 1_700_000_000_000;
@@ -161,12 +169,19 @@ try {
   const p3 = buildPersonaPrompt(dataDir, WORLD, e, '回复', tuning, target);
   const rel3 = p3.sections.find((s) => s.source.startsWith('rel 分档'));
   ok(!!rel3 && rel3.title === '对KIRA（@kira_photo）·老搭档' && rel3.source.includes('层=指定对象'), '指定对象专属档最高优先');
-  ok(p3.sections.find((s) => s.title === '腔调样本')!.text.includes('scene="成片发布例行谢摄影"'), '专属档的结构化例帖进 few-shot（宏展开）');
+  ok(p3.sections.find((s) => s.title === '例帖库')!.text.includes('scene="成片发布例行谢摄影"'), '专属档的结构化例帖进 few-shot（宏展开）');
   // 专属档缺口回落：好感拽到 -70（专属档只覆盖 40..100）→ 回落全局「宿敌」。
   e.relationships.set('8001', { affinity: -70, salience: 0.5, lastInteractedAt: 0 });
   const p4 = buildPersonaPrompt(dataDir, WORLD, e, '回复', tuning, target);
   const rel4 = p4.sections.find((s) => s.source.startsWith('rel 分档'));
   ok(!!rel4 && rel4.title.includes('宿敌') && rel4.source.includes('层=全局'), '专属档缺口按顺位回落（-70→全局宿敌）');
+
+  // ---- fewshot.json 优先于旧 yaml（迁移读取路径）----
+  writeFileSync(path.join(npcDir, 'fewshot.json'), JSON.stringify([
+    { genre: '帖子', scene: 'json场景', examples: ['来自 json 的例子'] },
+  ]), 'utf-8');
+  const pJson = buildPersonaPrompt(dataDir, WORLD, e, '发帖', tuning);
+  ok(exText(pJson).includes('scene="json场景"') && !exText(pJson).includes('修图日常'), 'fewshot.json 存在时优先、旧 yaml 不再读');
 
   // ---- 上行桥 ----
   // 增量：valence 中幅下降（幅度梯子 中=18）→ 70-18=52。

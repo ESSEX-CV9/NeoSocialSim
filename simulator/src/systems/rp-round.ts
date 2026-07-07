@@ -62,73 +62,88 @@ export function normalizePostRef(input: unknown): string {
   return String(input ?? '').replace(/[[\]【】\s]/g, '').replace(/^帖/, '');
 }
 
-export const ROUND_MECHANICS =
-  '这一回合你可以（发帖类三选一，一回合至多发一条）：\n' +
-  '- submit_post 发一条顶层帖（自说自话、发自己的内容）；\n' +
-  '- submit_reply 回复某条帖（挂在它下面，只有点进串的人看到；也可以回自己的帖盖楼）；\n' +
-  '- submit_quote 引用某条帖（把它转到你自己主页评一句，你的粉丝都看得到）；\n' +
-  '上下文里每条帖前面的 [帖 N] 就是它的 id，回复/引用/点赞都用它指认对象。\n' +
-  '另外：decline 不发/不回应（说下原因，这完全合法）；add_intent 往自己的计划里加一条"晚点再发"；like_post 顺手点赞。\n' +
-  '想配图就自己配：search_media 搜素材、read_line_media 看自己生活线上挂着的素材（同一件事用同一组图）、' +
-  'attach_media 按编号选定——先选好再发，附件会随帖带出。找不到合适的就纯文本发，' +
-  '但没用 attach_media 选定就是没有图——正文别写「如图/👆/看图」这类指涉不存在的图的话。做完就停。';
+export const ROUND_MECHANICS = `This is one round of you being online. You may publish at most one thing
+this round, through exactly one of:
+- submit_post — a new top-level post on your feed;
+- submit_reply — a reply under an existing post, seen only by people who
+  open the thread;
+- submit_quote — quote a post onto your own feed with your comment, seen
+  by all your followers.
+A tool call is you tapping 发布 on your phone — text outside tool calls
+is never seen by anyone. Every post in the context is labeled [帖 N];
+that N is the id you use to reply, quote or like.
+You may also, any number of times: like_post to like something,
+add_intent to note something you want to post later, and decline to end
+the round without posting — a real person scrolls past most things, so
+declining with a one-line reason is a perfectly normal outcome.
+Images: search_media finds new material, read_line_media lists photos
+already tied to your life (the same event keeps the same set of photos),
+attach_media picks candidates by number — attach BEFORE you submit. If
+nothing fits, post text-only; with no attach_media call the post has no
+image, so never write anything that points at an image ("如图", "👆").
+When you have posted or declined, stop.`;
 
 export function roundToolDefs(): ToolDefinition[] {
   return [
     {
       name: 'submit_post',
-      description: '发一条顶层帖（自说自话、发自己的内容，出现在你主页和关注者时间线）。与 submit_reply/submit_quote 一回合合计至多发一条。',
+      description:
+        'Publish a new top-level post to your feed — it appears on your profile and your followers\' timelines. One submit_* call per round.',
       input_schema: {
         type: 'object',
-        properties: { content: { type: 'string', description: '正文（≤280 字）' } },
+        properties: { content: { type: 'string', description: 'post text (≤280 chars)' } },
         required: ['content'],
       },
     },
     {
       name: 'submit_reply',
-      description: '回复某条帖：挂在它下面，只有点进串的人看到。可以回任何一条（含别人的回复=楼中楼、自己的帖=盖楼）。replyToId 用上下文里的 [帖 N]。',
+      description:
+        'Reply under an existing post — seen only by people who open the thread. Works on any post: someone\'s reply (nested), or your own post (a follow-up). replyToId is the N from the [帖 N] label. One submit_* call per round.',
       input_schema: {
         type: 'object',
         properties: {
-          content: { type: 'string', description: '正文（≤280 字）' },
-          replyToId: { type: 'string', description: '被回复帖的 id（上下文里的 [帖 N]）' },
+          content: { type: 'string', description: 'reply text (≤280 chars)' },
+          replyToId: { type: 'string', description: 'id of the post being replied to (the N from [帖 N])' },
         },
         required: ['content', 'replyToId'],
       },
     },
     {
       name: 'submit_quote',
-      description: '引用某条帖：把它转到你自己主页、配上你的评论，你的粉丝都看得到（想公开回应/翻牌时用）。quoteOfId 用上下文里的 [帖 N]。',
+      description:
+        'Quote a post onto your own feed with your comment — all your followers see it. The public way to respond or spotlight a fan. quoteOfId is the N from [帖 N]. One submit_* call per round.',
       input_schema: {
         type: 'object',
         properties: {
-          content: { type: 'string', description: '正文（≤280 字）' },
-          quoteOfId: { type: 'string', description: '被引用帖的 id（上下文里的 [帖 N]）' },
+          content: { type: 'string', description: 'your comment (≤280 chars)' },
+          quoteOfId: { type: 'string', description: 'id of the quoted post (the N from [帖 N])' },
         },
         required: ['content', 'quoteOfId'],
       },
     },
     {
       name: 'decline',
-      description: '这次不发/不回应。',
-      input_schema: { type: 'object', properties: { reason: { type: 'string', description: '为什么不（一句话）' } } },
+      description:
+        'End this round without posting. A real person scrolls past most things — declining is a normal outcome, not a failure. Use it when nothing genuinely moves you to speak, when engaging would be out of character, or when you could not get material the post would need.',
+      input_schema: { type: 'object', properties: { reason: { type: 'string', description: 'one line, in character' } } },
     },
     {
       name: 'add_intent',
-      description: '往自己的发帖计划里加一条（如"这事晚点再发条跟进"）。',
+      description:
+        'Add an entry to your own posting plan (e.g. "follow up on this tonight").',
       input_schema: {
         type: 'object',
         properties: {
-          inHours: { type: 'number', description: '大约几小时后' },
-          note: { type: 'string', description: '想聊什么' },
-          lineId: { type: 'string', description: '绑哪条生活线（可省）' },
+          inHours: { type: 'number', description: 'roughly how many hours from now' },
+          note: { type: 'string', description: 'what it is about' },
+          lineId: { type: 'string', description: 'which life thread it belongs to (optional)' },
         },
         required: ['inHours', 'note'],
       },
     },
     {
       name: 'like_post',
-      description: '给某条帖点赞。postId 用上下文里的 [帖 N]。',
+      description: 'Like a post. postId is the N from the [帖 N] label.',
       input_schema: { type: 'object', properties: { postId: { type: 'string' } }, required: ['postId'] },
     },
   ];
@@ -205,8 +220,8 @@ export class RpRoundRunner {
         ? live.lifeLines.find((l) => l.id === trigger.intent.lineId)
         : undefined;
       const task = trigger.kind === 'intent'
-        ? `到点了：你之前打算「${trigger.intent.note}」${boundLine ? `（关于「${boundLine.title}」）` : ''}。想发就写出来发；改主意也随你。`
-        : `${target ? `@${target.handle} ` : ''}回复了你（来龙去脉见上）。要不要理、怎么理由你定。`;
+        ? `Your own plan is due: you meant to post about 「${trigger.intent.note}」${boundLine ? ` (tied to 「${boundLine.title}」)` : ''}. Write and post it if you still want to — changing your mind is fine too.`
+        : `${target ? `@${target.handle} ` : 'Someone '}replied to you (thread above). Whether and how to respond is yours to decide.`;
 
       // CA 备料（同实时发帖路径：档案员翻窗口之外的增量）。
       let material = '';
@@ -225,11 +240,9 @@ export class RpRoundRunner {
         }
       }
 
-      const rng = ctx.runtime.rngFor(handle, ctx.tickNumber);
       const prompt = buildPersonaPrompt(this.dataDir, worldId, entity, task, this.tuning, target, {
         live,
         genre: parent ? '回复' : '帖子',
-        rng,
       });
 
       // 回合工具循环。形态归她：三个发帖工具三种形态，引擎不再按触发类型代订（挂串/引用的对象由工具参数指认）。

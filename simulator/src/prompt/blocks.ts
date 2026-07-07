@@ -86,6 +86,22 @@ export function applyToolOverrides(tools: ToolDefinition[], ov?: AgentPromptOver
 }
 
 /**
+ * 占位符回填（设计 docs/llm-layer/m5-agent-prompt-defaults.md §10）：块文（含作者覆盖与前后插入）里的
+ * `{{key}}`（英文键）用参数表回填。在 applyPromptOverrides 之后调用——作者覆盖文里写占位符同样生效。
+ * 键限英文标识符，不碰人设宏（{{中文键}} 由 persona 层的 macros.json 展开）。缺参的占位符原样保留（便于发现漏配）。
+ */
+export function fillPlaceholders(blocks: PromptBlock[], params: Record<string, string | number>): PromptBlock[] {
+  const fill = (t: string): string =>
+    t.replace(/\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g, (m, k: string) => (k in params ? String(params[k]) : m));
+  return blocks.map((b) => ({
+    ...b,
+    text: fill(b.text),
+    ...(b.before ? { before: fill(b.before) } : {}),
+    ...(b.after ? { after: fill(b.after) } : {}),
+  }));
+}
+
+/**
  * 渲染为 XML 分区（设计 §2，标杆范式：Claude 偏爱 XML 结构）：每块 `<group>\n正文\n</group>`，
  * 连续同 group 的块合并进一个标签（正文按 \n 相接）；无 group 的块裸文本输出（框架前言/收尾祈使）。
  * 空正文且无插入的块跳过。前/后插入夹在该块标签外。

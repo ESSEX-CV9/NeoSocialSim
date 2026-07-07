@@ -1,14 +1,15 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { pickBand, ALIGNMENT_NAMES, TRAIT_NAMES, REL_NAMES, type AgentPromptOverride, type BandExample, type BandExampleGenre, type PersonaBand, type PersonaDim, type PersonaDimGroup, type PersonaOverride, type PersonaOverrides, type PersonaPromptConfig, type PromptSection } from '@socialsim/shared';
+import { pickBand, ALIGNMENT_NAMES, TRAIT_NAMES, REL_NAMES, type AgentPromptOverride, type BandExample, type BandExampleGenre, type NpcFewshotRow, type PersonaBand, type PersonaDim, type PersonaDimGroup, type PersonaOverride, type PersonaOverrides, type PersonaPromptConfig, type PromptSection } from '@socialsim/shared';
 import type { Entity } from '../ecs/types.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import { TRAIT_MAX } from '../ecs/derive-npc.js';
 import type { ParamRegistry } from '../state/param-registry.js';
 import { req } from '../systems/sm/util.js';
-import { blk, renderXml, applyPromptOverrides, type PromptBlock } from './blocks.js';
+import { blk, renderXml, applyPromptOverrides, fillPlaceholders, type PromptBlock } from './blocks.js';
 import { resolveAgentOverride } from './agent-prompt-config.js';
+import { resolveContentLanguage } from './content-language.js';
 import { fmtSimTime, gateLifeLines, renderLifeLines, renderRecentEvents, renderSelfTimeline, renderThread, type PromptLiveContext } from './live-context.js';
 import { logger } from '../logger.js';
 
@@ -39,11 +40,10 @@ export interface PromptTarget {
   displayName?: string;
 }
 
-/** 组装的可选料：近期窗口（live）、本次体裁（例帖按体裁过滤，缺省「帖子」）、随机源（例帖补足抽样；缺省定值种子，预览稳定）。 */
+/** 组装的可选料：近期窗口（live）、本次体裁（例帖分组排序用，缺省「帖子」）。 */
 export interface PromptExtras {
   live?: PromptLiveContext;
   genre?: BandExampleGenre;
-  rng?: () => number;
 }
 
 /** Activity 状态 → 当下语境的人话。 */
@@ -57,28 +57,6 @@ const ACTIVITY_ZH: Record<string, string> = {
   Hyped: '正兴奋上头',
   Tilted: '刚吃瘪心态不太好',
 };
-
-/** 定值种子 PRNG（mulberry32）：无外部随机源时例帖抽样可复现（预览/冒烟稳定）。 */
-function defaultRng(seed = 1): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** 无放回抽样 k 个（Fisher–Yates 前缀）。 */
-function sampleWithoutReplacement<T>(arr: T[], k: number, rng: () => number): T[] {
-  if (k >= arr.length) return [...arr];
-  const a = [...arr];
-  for (let i = 0; i < k; i++) {
-    const j = i + Math.floor(rng() * (a.length - i));
-    [a[i], a[j]] = [a[j]!, a[i]!];
-  }
-  return a.slice(0, k);
-}
 
 type Group = 'alignment' | 'traits' | 'mood';
 
@@ -162,17 +140,124 @@ function renderBand(band: PersonaBand): string {
   return parts.filter(Boolean).join('\n');
 }
 
-/** 一条结构化例帖 → XML 例子（照大凤人设 dialogue_examples 的场景标注思路，零元注释）。 */
-function renderExample(ex: BandExample, macros: Record<string, string>): string {
-  const scene = ex.ctx?.trim() ? expandMacros(ex.ctx.trim(), macros) : ex.genre;
-  return `<example scene="${scene}">${expandMacros(ex.text, macros)}</example>`;
+/** 体裁 → 例帖分组 XML 标签（设计 m5-agent-prompt-defaults §3.2；外层 <examples> 由块 group 包）。 */
+const GENRE_GROUP_TAGS: Record<BandExampleGenre, string> = {
+  帖子: 'post_examples',
+  回复: 'reply_examples',
+  引用: 'quote_examples',
+  私信: 'dm_examples',
+};
+const GENRE_ORDER: BandExampleGenre[] = ['帖子', '回复', '引用', '私信'];
+
+function isGenre(v: unknown): v is BandExampleGenre {
+  return typeof v === 'string' && (GENRE_ORDER as string[]).includes(v);
 }
 
-/** RP 输出规则（标杆范式：命令式与描述式分离——数据段只放数据，"别怎样"统一进这里；导出供覆盖面板列默认块）。 */
-export const RP_OUTPUT_RULES = `只输出帖子正文：不解释、不加引号、不带前后缀。
-保持人设，别把内部状态（current_state / recent_context 里的设定）当成话说出来。
-你是真人发社交媒体：不出现"设定""状态""任务""工具""AI"这类词，也不预告你要做什么。
-篇幅像随手发。`;
+/** 一条例帖 → XML 例子行（场景标注，零元注释）。 */
+function renderExampleLine(scene: string, text: string, macros: Record<string, string>): string {
+  return `<example scene="${expandMacros(scene, macros)}">${expandMacros(text, macros)}</example>`;
+}
+
+/**
+ * 读例帖库（设计 §3.1）：fewshot.json 优先（编辑器序列化写盘）；缺失读旧 fewshot.yaml
+ * （ctx 字段映射为 scene）——过渡兼容，作者在编辑器首次存盘即完成迁移。体裁不合闭集按「帖子」并告警。
+ */
+export function loadFewshotRows(npcDir: string, handle: string): NpcFewshotRow[] {
+  const jsonPath = path.join(npcDir, 'fewshot.json');
+  if (existsSync(jsonPath)) {
+    const parsed = readJsonFile<NpcFewshotRow[]>(jsonPath, []);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((r) => r && Array.isArray(r.examples))
+      .map((r) => {
+        if (isGenre(r.genre)) return r;
+        logger.warn(`persona-prompt: fewshot.json 的 genre「${String(r.genre)}」不是体裁（帖子/回复/引用/私信），按「帖子」处理 @${handle}`);
+        return { ...r, genre: '帖子' as BandExampleGenre };
+      });
+  }
+  const raw = readTextFile(path.join(npcDir, 'fewshot.yaml'));
+  if (!raw) return [];
+  try {
+    const parsed = YAML.parse(raw) as Array<{ genre?: string; ctx?: string; examples?: string[] }> | undefined;
+    const rows: NpcFewshotRow[] = [];
+    for (const row of parsed ?? []) {
+      let genre: BandExampleGenre = '帖子';
+      if (row.genre !== undefined) {
+        if (isGenre(row.genre)) genre = row.genre;
+        else logger.warn(`persona-prompt: fewshot.yaml 的 genre「${row.genre}」不是体裁（帖子/回复/引用/私信），按「帖子」处理 @${handle}`);
+      }
+      const examples = (row.examples ?? []).filter((e): e is string => typeof e === 'string' && !!e.trim());
+      if (examples.length) rows.push({ genre, ...(row.ctx?.trim() ? { scene: row.ctx.trim() } : {}), examples });
+    }
+    return rows;
+  } catch (err) {
+    logger.warn(`persona-prompt: fewshot.yaml 解析失败 @${handle}: ${String(err)}`);
+    return [];
+  }
+}
+
+/**
+ * 例帖全量分组渲染（设计 §3.2，取代按体裁抽样）：作者库全量 + 当前命中档的 band 例帖并组去重；
+ * 本次体裁的组排最前（首个例子权重最大）、组内保持作者行序；prompt.examplesCharCap 字符安全闸，
+ * 超闸从非当前体裁的组末尾裁起、当前体裁组最后动。
+ */
+export function renderExamplesBlock(
+  fileRows: NpcFewshotRow[],
+  bandExamples: BandExample[],
+  genre: BandExampleGenre,
+  macros: Record<string, string>,
+  charCap: number,
+): { text: string; total: number } {
+  const byGenre = new Map<BandExampleGenre, string[]>();
+  const seen = new Set<string>();
+  const push = (g: BandExampleGenre, line: string): void => {
+    if (seen.has(line)) return;
+    seen.add(line);
+    if (!byGenre.has(g)) byGenre.set(g, []);
+    byGenre.get(g)!.push(line);
+  };
+  for (const row of fileRows) {
+    for (const ex of row.examples) push(row.genre, renderExampleLine(row.scene?.trim() || row.genre, ex, macros));
+  }
+  for (const ex of bandExamples) push(ex.genre, renderExampleLine(ex.ctx?.trim() || ex.genre, ex.text, macros));
+
+  const orderedGenres = [genre, ...GENRE_ORDER.filter((g) => g !== genre)];
+  const render = (): string =>
+    orderedGenres
+      .filter((g) => byGenre.get(g)?.length)
+      .map((g) => `<${GENRE_GROUP_TAGS[g]}>\n${byGenre.get(g)!.join('\n')}\n</${GENRE_GROUP_TAGS[g]}>`)
+      .join('\n');
+  let text = render();
+  // 安全闸：从优先级最低的组（orderedGenres 末尾）的末行裁起
+  for (let gi = orderedGenres.length - 1; gi >= 0 && text.length > charCap; gi--) {
+    const lines = byGenre.get(orderedGenres[gi]!);
+    while (lines?.length && text.length > charCap) {
+      lines.pop();
+      text = render();
+    }
+  }
+  return { text, total: [...byGenre.values()].reduce((n, a) => n + a.length, 0) };
+}
+
+/** RP 身份包裹（设计 m5-agent-prompt-defaults §4.2；导出供覆盖面板列默认块）。 */
+export const RP_IDENTITY = `You are the person described below, living your life and posting on your
+own social feed. Everything that follows — persona, current state, recent
+life — is you, right now. Whatever you write is published exactly as
+written; nobody edits or reviews it.`;
+
+/** RP 输出规则（设计 §4.3：英文脚手架 + {{contentLanguage}} 输出语言占位符；导出供覆盖面板列默认块）。 */
+export const RP_OUTPUT_RULES = `Write in natural, idiomatic {{contentLanguage}}, exactly as this person
+would type on their phone.
+Output the post text only — no explanations, no surrounding quotes, no
+meta commentary.
+Start from what is happening in your life right now. The examples show
+your voice, not your topics: never reuse their sentences or openings.
+Most posts are one or two casual lines; write longer only when the moment
+earns it.
+current_state and the recent_* sections are your inner world, not things
+you say out loud. Nothing about the system — personas, states, tasks,
+tools, AI — ever appears in a post, and you never announce what you are
+about to do.`;
 
 /** 维度稳定键 → 中文显示名（提示词标题与预览用；参数查注册表、双轴/性格细项查 shared 固定表）。 */
 function dimDisplayName(group: Group, dim: string, params: ParamRegistry): string {
@@ -183,14 +268,10 @@ function dimDisplayName(group: Group, dim: string, params: ParamRegistry): strin
 
 /**
  * 组装一个角色的 RP 提示词。task = 本次任务（如「发一条顶层帖」）。
- * tuning 供显示名（注册表）、示例帖上限（prompt.fewShotCap）与上下文总闸（context.rp.contextCharCap）。
+ * tuning 供显示名（注册表）、例帖字符安全闸（prompt.examplesCharCap）与上下文总闸（context.rp.contextCharCap）。
  * target = 有对象动作（回复/引用）的对方——传入即激活关系下行桥；顶层帖与具体某人无关，不传。
- * extras.live = 近期窗口（自我时间线/串上文；缺省不出这些块）；extras.genre = 本次体裁（例帖过滤）；
- * extras.rng = 例帖补足抽样的随机源（实时路径传每帖种子 RNG，使组合每次不同）。
+ * extras.live = 近期窗口（自我时间线/串上文；缺省不出这些块）；extras.genre = 本次体裁（例帖分组排序）。
  */
-/** 内容语言代码 → 提示词人话标签；未知代码回落用代码本身。 */
-const LANGUAGE_LABELS: Record<string, string> = { zh: '中文', en: '英文', ja: '日文', ko: '韩文' };
-
 export function buildPersonaPrompt(
   dataDir: string,
   worldId: string,
@@ -203,16 +284,15 @@ export function buildPersonaPrompt(
 ): RpPrompt {
   const handle = entity.profile.handle;
   const params = tuning.params();
-  const fewShotCap = req<number>(tuning, 'prompt.fewShotCap');
   const genre: BandExampleGenre = extras?.genre ?? '帖子';
-  const rng = extras?.rng ?? defaultRng();
   const live = extras?.live;
   const { npcDir, macros, global, ov } = loadPersonaConfig(dataDir, worldId, handle);
 
   const blocks: PromptBlock[] = [];
 
-  // 0) 框架前言（作者可覆盖/前插；默认空不渲染）
+  // 0) 框架前言（作者可覆盖/前插；默认空不渲染）+ 身份包裹（设计 §4.2）
   blocks.push(blk('sys.preamble', '框架前言', 'static', ''));
+  blocks.push(blk('rp.identity', '身份', 'static', RP_IDENTITY, 'identity'));
 
   // 1) 基础人设（character.yaml，宏展开）
   const charRaw = readTextFile(path.join(npcDir, 'character.yaml'));
@@ -307,58 +387,31 @@ export function buildPersonaPrompt(
     blocks.push(blk('rp.live.now', '当下', 'dynamic', `现在是 ${fmtSimTime(live.nowSim)}，你${stateZh}。`, 'now', '模拟时钟 + 活动状态'));
   }
 
-  // 3) 示例帖（设计 §11 选取规则）：按本次体裁过滤（宁缺毋滥）→ 命中档例帖优先全收 → 基础库随机补足到上限。
-  const fewRaw = readTextFile(path.join(npcDir, 'fewshot.yaml'));
-  const fileExamples: BandExample[] = [];
-  if (fewRaw) {
-    try {
-      const parsed = YAML.parse(fewRaw) as Array<{ genre?: string; ctx?: string; examples?: string[] }> | undefined;
-      for (const blk of parsed ?? []) {
-        let blkGenre: BandExampleGenre = '帖子';
-        if (blk.genre !== undefined) {
-          if ((['帖子', '回复', '引用', '私信'] as const).includes(blk.genre as BandExampleGenre)) {
-            blkGenre = blk.genre as BandExampleGenre;
-          } else {
-            logger.warn(`persona-prompt: fewshot.yaml 的 genre「${blk.genre}」不是体裁（帖子/回复/引用/私信），按「帖子」处理 @${handle}`);
-          }
-        }
-        for (const ex of blk.examples ?? []) {
-          fileExamples.push({ genre: blkGenre, ...(blk.ctx ? { ctx: blk.ctx } : {}), text: ex });
-        }
-      }
-    } catch (err) {
-      logger.warn(`persona-prompt: fewshot.yaml 解析失败 @${handle}: ${String(err)}`);
-    }
-  }
-  const bandHit = bandExamples.filter((ex) => ex.genre === genre);
-  const fileHit = fileExamples.filter((ex) => ex.genre === genre);
-  const picked = sampleWithoutReplacement(bandHit, fewShotCap, rng);
-  picked.push(...sampleWithoutReplacement(fileHit, fewShotCap - picked.length, rng));
-  const examples = [...new Set(picked.map((ex) => renderExample(ex, macros)))];
-  if (examples.length) {
-    blocks.push(blk('rp.examples', '腔调样本', 'dynamic', examples.join('\n'), 'voice_examples', `few-shot（体裁=${genre}：命中档 ${bandHit.length} 条优先 + 基础库随机补足）`));
+  // 3) 例帖库（设计 m5-agent-prompt-defaults §3.2）：作者库全量 + 命中档 band 例帖并组去重、
+  //    本次体裁组在前、prompt.examplesCharCap 安全闸。
+  const fileRows = loadFewshotRows(npcDir, handle);
+  const examplesCharCap = req<number>(tuning, 'prompt.examplesCharCap');
+  const rendered = renderExamplesBlock(fileRows, bandExamples, genre, macros, examplesCharCap);
+  if (rendered.text) {
+    blocks.push(blk('rp.examples', '例帖库', 'dynamic', rendered.text, 'examples', `few-shot 全量（共 ${rendered.total} 条，体裁=${genre} 组在前）`));
   }
 
   // 4) 全局/覆盖的额外说明
   const extra = (ov.extra ?? global.extra ?? '').trim();
   if (extra) blocks.push(blk('rp.extra', '补充说明', 'dynamic', extra, 'notes', 'persona extra'));
 
-  // 4b) 内容语言（可选）：档案设了 language 才加，明确约束发帖语言；缺省不加（由人设文件的语言隐式决定）。
-  const lang = entity.profile.language?.trim();
-  if (lang) {
-    blocks.push(blk('rp.language', '语言', 'dynamic', `你只用${LANGUAGE_LABELS[lang] ?? lang}发帖。`, 'language', '账号语言'));
-  }
-
-  // 4c) 输出规则（命令式与描述式分离：数据段只放数据，"别怎样"统一进这里）
+  // 4b) 输出规则（命令式与描述式分离：数据段只放数据，"别怎样"统一进这里；输出语言经 {{contentLanguage}} 回填）
   blocks.push(blk('rp.output_rules', '输出规则', 'static', RP_OUTPUT_RULES, 'output_rules'));
 
   // 5) 本次任务
   blocks.push(blk('rp.task', '任务', 'dynamic', task, 'task', '本次动作'));
 
-  // 作者覆盖（system 流：override 静态块 / 前后插入 / 重排），再渲染逐块。
+  // 作者覆盖（system 流：override 静态块 / 前后插入 / 重排）→ 占位符回填 → 渲染逐块。
   // rp 与 rp_round 共用 'rp' 系统覆盖；调用方没给才自解析（避免重复读盘）。
   const eff = promptOverride ?? resolveAgentOverride(dataDir, worldId, 'rp');
-  const finalBlocks = applyPromptOverrides('system', blocks, eff);
+  const finalBlocks = fillPlaceholders(applyPromptOverrides('system', blocks, eff), {
+    contentLanguage: resolveContentLanguage(dataDir, worldId, entity.profile.language),
+  });
 
   // 上下文总闸（context.rp.contextCharCap，宽松只防失控）：超闸先砍列表块最老的一半，再超才硬截尾。
   const cap = req<number>(tuning, 'context.rp.contextCharCap');

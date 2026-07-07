@@ -21,20 +21,32 @@ import { logger } from '../logger.js';
  * 产出 ParamOp[]，交上行桥 applyParamOps 落数值。
  */
 
-/** Status 系统提示词块（设计 §2；功能 agent：身份+目标 / 调整方式 / 规则；XML 分区；导出供覆盖面板）。 */
+/** Status 系统提示词块（设计 m5-agent-prompt-defaults §6：英文脚手架；导出供覆盖面板）。 */
 export function statusSystemBlocks(): PromptBlock[] {
   return [
     blk('role', '角色', 'static',
-      `你是一个角色状态回写 agent。
-你的目标：看刚发生在角色身上的事，结合它的人设和各参数当前值，判断这件事对它的内心（情绪、自信等）意味着什么，用 emit_param_ops 把相应参数调到位。`, 'role'),
+      `You are the state-writeback agent of a character simulation. Something
+just happened to a character. Your goal: judge what it means for their
+inner state — given who they are and where each parameter stands now —
+and apply the adjustments with emit_param_ops.`, 'role'),
     blk('how_to_adjust', '调整方式', 'static',
-      `你不直接填数字，只给粗粒度档位：
-- 增量（kind=delta）：往上或往下（direction）配一个幅度档（level），在历史值基础上挪——日常默认用这个。
-- 状态（kind=state）：直接锚到某个极端档（anchor）、覆盖历史值——只用于被彻底打到底或捧上天。`, 'how_to_adjust'),
+      `You never set raw numbers; you nudge:
+- delta: move a parameter up or down by a coarse step (level) from its
+  current value — the default for everyday events.
+- state: anchor a parameter to a named extreme, overwriting history —
+  reserve this for events that truly crush or elate.`, 'how_to_adjust'),
     blk('rules', '规则', 'static',
-      `- 一次可以同时调多个参数。
-- 没什么真变化就别调，宁可不动。
-- 只动给出的可调参数，别的不碰。`, 'rules'),
+      `- One call may adjust several parameters when the event touches several.
+- Small events leave small traces, and most ordinary interactions change
+  nothing — when in doubt, do not adjust.
+- Only touch the parameters listed in the request.`, 'rules'),
+    blk('examples', '好坏例', 'static',
+      `<example>
+Event: a stranger's mildly mocking reply. The persona is thick-skinned;
+confidence currently reads 72.
+Good: one small delta down on mood — or an empty ops list.
+Bad: state-anchoring confidence to rock-bottom over one snide comment.
+</example>`, 'examples'),
   ];
 }
 
@@ -48,7 +60,8 @@ function buildEmitTool(options: UpBridgeOption[]): ToolDefinition {
   const anchors = [...new Set(options.flatMap((o) => o.anchors))];
   return {
     name: 'emit_param_ops',
-    description: '对角色参数发出粗粒度调整（增量或状态档）。一次可含多条。',
+    description:
+      'Apply coarse adjustments to the character\'s parameters; one call may carry several ops. delta: direction + level, steps from the current value. state: anchor, overwrites to a named extreme.',
     input_schema: {
       type: 'object',
       properties: {
@@ -59,9 +72,9 @@ function buildEmitTool(options: UpBridgeOption[]): ToolDefinition {
             properties: {
               param: { type: 'string', enum: options.map((o) => o.param) },
               kind: { type: 'string', enum: ['delta', 'state'] },
-              level: { type: 'string', enum: levels, description: '增量幅度档（kind=delta 时）' },
-              direction: { type: 'string', enum: ['up', 'down'], description: '增量方向（kind=delta 时）' },
-              anchor: { type: 'string', enum: anchors, description: '极端状态档（kind=state 时）' },
+              level: { type: 'string', enum: levels, description: 'step size (when kind=delta)' },
+              direction: { type: 'string', enum: ['up', 'down'], description: 'which way to move (when kind=delta)' },
+              anchor: { type: 'string', enum: anchors, description: 'named extreme (when kind=state)' },
             },
             required: ['param', 'kind'],
           },
@@ -124,9 +137,9 @@ export function buildStatusUserMessage(
     const def = params.get(o.param);
     const zh = def?.displayName ?? o.param;
     const cur = entity.mood[o.param];
-    const range = def?.range ? `，范围 ${def.range[0]}..${def.range[1]}` : '';
-    const curDesc = typeof cur === 'number' ? `当前 ${cur.toFixed(1)}${range}` : '当前值未知';
-    return `- ${zh}（${o.param}）：${curDesc}；增量档 ${o.levels.join('/')}；状态档 ${o.anchors.join('/')}`;
+    const range = def?.range ? ` (range ${def.range[0]}..${def.range[1]})` : '';
+    const curDesc = typeof cur === 'number' ? `current ${cur.toFixed(1)}${range}` : 'current value unknown';
+    return `- ${zh} (${o.param}): ${curDesc}; delta levels: ${o.levels.join('/')}; state anchors: ${o.anchors.join('/')}`;
   });
   const blocks: PromptBlock[] = [];
   if (input.personaText) blocks.push(blk('subject', '这个角色是谁', 'dynamic', input.personaText, 'subject'));
@@ -135,7 +148,8 @@ export function buildStatusUserMessage(
   if (input.relationsDesc) blocks.push(blk('relationships', '关系现状', 'dynamic', input.relationsDesc, 'relationships'));
   blocks.push(blk('adjustable_params', '可调参数', 'dynamic', paramLines.join('\n'), 'adjustable_params'));
   blocks.push(blk('tools_hint', '工具引导', 'static', '', 'tools_hint')); // 默认空，作者可填 emit_param_ops 用法
-  blocks.push(blk('instructions', '收尾指令', 'static', '用 emit_param_ops 给出调整（没变化就发空 ops）。'));
+  blocks.push(blk('instructions', '收尾指令', 'static',
+    'Report your judgement through emit_param_ops. If nothing meaningfully changed, submit an empty ops list.'));
   let msg = renderXml(applyPromptOverrides('user', blocks, ov));
   const cap = req<number>(tuning, 'context.status.contextCharCap');
   if (msg.length > cap) {

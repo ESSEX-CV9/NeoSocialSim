@@ -50,7 +50,7 @@ class FakeProvider implements LLMProvider {
         stopReason: 'tool_use', usage,
       });
     }
-    if (params.system.includes('内容检索 agent')) {
+    if (params.system.includes('research assistant')) {
       this.caCalls++;
       if (this.caCalls === 1) {
         return Promise.resolve({ content: [{ type: 'tool_use', id: 'c1', name: 'browse_timeline', input: { limit: 5 } }], stopReason: 'tool_use', usage });
@@ -127,18 +127,18 @@ async function run(): Promise<void> {
 
   // ---- 任务两档（设计 m5-context-assembly §3.1 任务块约定）----
   const pureTask = buildTask({ entity: e, shape: 'standalone' });
-  ok(!pureTask.includes('立场'), '纯 LLM 任务只交代事实、不带立场指令');
+  ok(!pureTask.includes('Stance:') && !pureTask.includes('Form:'), '纯 LLM 任务只交代事实、不带立场/形态指令');
   const parentPost: WorldPost = { id: 'p1', authorId: '9001', authorHandle: 'bob', authorName: 'Bob', text: '这把薙刀做得也就那样吧', shape: 'standalone', createdAt: SIMNOW - 60_000, rootId: 'p1', likeCount: 0, replyCount: 0, viewCount: 10 };
   const halfE = { ...e, profile: { ...e.profile, drivingMode: 'half_llm' as const } };
   const halfTask = buildTask(
     { entity: halfE as typeof e, shape: 'reply', intent: 'mock', topic: { scene: 'cos圈', bindings: { 主体: '薙刀' } }, parentPost },
     { userId: '9001', handle: 'bob' },
   );
-  ok(halfTask.includes('立场：嘲讽') && halfTask.includes('话题：cos圈') && halfTask.includes('薙刀'), '半 LLM 任务必带确定性立场与话题');
+  ok(halfTask.includes('Stance: mock') && halfTask.includes('Topic: cos圈') && halfTask.includes('薙刀'), '半 LLM 任务必带确定性立场与话题');
 
   // ---- CA 简报（必给全量 + 窗口边界明示）----
   const caMsg = buildCaUserMessage(tuning, { entity: e, personaText: '【人设全文占位】', live: { nowSim: SIMNOW, selfPosts: [] }, taskDetail: pureTask });
-  ok(caMsg.includes('【人设全文占位】') && caMsg.includes('48 模拟小时'), 'CA 简报含人设全文与近期窗口边界明示');
+  ok(caMsg.includes('【人设全文占位】') && caMsg.includes('last 48 in-world hours'), 'CA 简报含人设全文与近期窗口边界明示');
 
   // ---- Status 输入（人设 + 参数当前值 + 关系现值）----
   const smsg = buildStatusUserMessage(e, tuning, upBridgeOptions(tuning), {
@@ -148,7 +148,7 @@ async function run(): Promise<void> {
     lifeLinesDesc: '- 赶工薙刀（自 6-28，更新于 7-1）：上腻子打磨中',
   });
   ok(smsg.includes('赶工薙刀'), 'Status 输入含进行中生活线摘要');
-  ok(smsg.includes('当前 80.0') && smsg.includes('当前 60.0'), 'Status 输入含可调参数当前值（confidence=80/valence=60）');
+  ok(smsg.includes('current 80.0') && smsg.includes('current 60.0'), 'Status 输入含可调参数当前值（confidence=80/valence=60）');
   ok(smsg.includes('【人设占位】') && smsg.includes('好感 -70'), 'Status 输入含人设与关系现值');
 
   // ---- 近身事件流水（recordNpcEvent 双落点 + 环形上限）----

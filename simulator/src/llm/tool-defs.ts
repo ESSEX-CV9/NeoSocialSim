@@ -14,13 +14,13 @@ import type { ToolDefinition } from './types.js';
 
 export const browseTimeline: ToolDefinition = {
   name: 'browse_timeline',
-  description: '浏览最近的全站帖子（最新在前），看看大家在聊什么。',
-  input_schema: { type: 'object', properties: { limit: { type: 'number', description: '取多少条，默认 12' } } },
+  description: 'Browse the latest posts site-wide, newest first — a quick feel for what people are talking about.',
+  input_schema: { type: 'object', properties: { limit: { type: 'number', description: 'how many (default 12)' } } },
 };
 
 export const readNpcProfile: ToolDefinition = {
   name: 'read_npc_profile',
-  description: '按 userId 看另一个用户是谁（昵称、关注圈子、立场）。',
+  description: 'Look up who a user is by userId: display name, circles, leanings.',
   input_schema: { type: 'object', properties: { userId: { type: 'number' } }, required: ['userId'] },
 };
 
@@ -32,10 +32,11 @@ export const likePost: ToolDefinition = {
 
 export const searchMedia: ToolDefinition = {
   name: 'search_media',
-  description: '按关键词搜图素材，返回编号候选（编号 n 供后续选定/关联时指认）。没搜到可换关键词再搜。',
+  description:
+    'Search image material by keyword; returns numbered candidates (refer to a candidate by its number n when selecting or linking later). No hits? Try different keywords — or go without an image.',
   input_schema: {
     type: 'object',
-    properties: { query: { type: 'string' }, source: { type: 'string', description: '图源（选填）' } },
+    properties: { query: { type: 'string' }, source: { type: 'string', description: 'image source (optional)' } },
     required: ['query'],
   },
 };
@@ -44,17 +45,17 @@ export const searchMedia: ToolDefinition = {
 export const readLineMedia: ToolDefinition = {
   name: 'read_line_media',
   description:
-    '看你生活线上挂着的素材（你自己的照片——同一件事的帖子该用同一组素材，别每次配不相干的图）。返回编号候选。',
+    'List the photos already linked to your life threads — your own pictures. The same event keeps the same set of photos across posts, so check here before searching anew. Returns numbered candidates.',
   input_schema: { type: 'object', properties: {} },
 };
 
 export const attachMedia: ToolDefinition = {
   name: 'attach_media',
   description:
-    '把选好的素材定为本帖附件（用 search_media / read_line_media 返回的编号 n）。发帖时附件随帖带出；某个失败会告诉你，可换素材或直接纯文本发。',
+    'Attach chosen material to this post by candidate number(s) from search_media / read_line_media. Call it BEFORE submitting — with no attach_media call the post has no image. If attaching fails you will be told; switch material or post text-only.',
   input_schema: {
     type: 'object',
-    properties: { ns: { type: 'array', items: { type: 'number' }, description: '候选编号列表（按想要的顺序）' } },
+    properties: { ns: { type: 'array', items: { type: 'number' }, description: 'candidate numbers, in display order' } },
     required: ['ns'],
   },
 };
@@ -110,34 +111,36 @@ export const replyToPost: ToolDefinition = {
 
 export const getTrendingTopics: ToolDefinition = {
   name: 'get_trending_topics',
-  description: '取当前世界活跃话题列表。',
+  description: 'List the topics currently trending in this world.',
   input_schema: { type: 'object', properties: {} },
 };
 
 export const readLore: ToolDefinition = {
   name: 'read_lore',
-  description: '按文件名读一篇世界观设定文档。',
-  input_schema: { type: 'object', properties: { filename: { type: 'string', description: '.md 文件名' } }, required: ['filename'] },
+  description:
+    'Read one world-lore document in full by filename. Always read the full text before citing anything an index mentioned — summaries lose the usable detail.',
+  input_schema: { type: 'object', properties: { filename: { type: 'string', description: '.md filename' } }, required: ['filename'] },
 };
 
 export const listLore: ToolDefinition = {
   name: 'list_lore',
-  description: '列全部设定文档与其摘要。',
+  description: 'List all world-lore documents with one-line summaries.',
   input_schema: { type: 'object', properties: {} },
 };
 
 /** 定向检索工具共用的日期参数描述（模拟世界日期，执行器转模拟时间 ms）。 */
-const SINCE_DESC = '只要这个日期之后发的（格式 2026-04-01 或 2026-04-01 14:30）';
-const UNTIL_DESC = '只要这个日期之前发的（格式同上）';
+const SINCE_DESC = 'only posts after this in-world date (e.g. "2026-04-01" or "2026-04-01 14:30")';
+const UNTIL_DESC = 'only posts before this in-world date (same format)';
 
 export const searchPosts: ToolDefinition = {
   name: 'search_posts',
-  description: '按关键词搜帖，可选限定作者和时间范围（翻几个月前的旧帖用 sinceDate/untilDate 圈定时段）。',
+  description:
+    'Search past posts by keyword, optionally filtered by author (handle) and in-world date range. Unfiltered searches surface only recent matches — set sinceDate/untilDate whenever the task points at a period months back.',
   input_schema: {
     type: 'object',
     properties: {
       query: { type: 'string' },
-      author: { type: 'string', description: '只搜这个账号发的帖（handle，即 @ 后面的账号名）' },
+      author: { type: 'string', description: 'only posts by this account (handle — the name after @)' },
       sinceDate: { type: 'string', description: SINCE_DESC },
       untilDate: { type: 'string', description: UNTIL_DESC },
       limit: { type: 'number' },
@@ -148,7 +151,8 @@ export const searchPosts: ToolDefinition = {
 
 export const getUserPosts: ToolDefinition = {
   name: 'get_user_posts',
-  description: '取某用户最近的帖子（handle 即 @ 后面的账号名），可选限定时间范围。',
+  description:
+    "Fetch a user's recent posts by handle (the name after @), optionally within a date range — their public track record.",
   input_schema: {
     type: 'object',
     properties: {
@@ -164,13 +168,13 @@ export const getUserPosts: ToolDefinition = {
 export const searchUserInteractions: ToolDefinition = {
   name: 'search_user_interactions',
   description:
-    '查两个账号之间的历史互动（互相的回复与引用，最新在前）——回复某人前翻旧往来用。可选按关键词与时间范围收窄。',
+    'Fetch the interaction history between two accounts — replies and quotes in both directions, newest first. Check this before briefing any reply: old acquaintances must not read like strangers. Optional keyword and date filters.',
   input_schema: {
     type: 'object',
     properties: {
-      handle: { type: 'string', description: '一方的账号名' },
-      otherHandle: { type: 'string', description: '另一方的账号名' },
-      query: { type: 'string', description: '关键词（选填）' },
+      handle: { type: 'string', description: 'one account (handle)' },
+      otherHandle: { type: 'string', description: 'the other account (handle)' },
+      query: { type: 'string', description: 'keyword (optional)' },
       sinceDate: { type: 'string', description: SINCE_DESC },
       untilDate: { type: 'string', description: UNTIL_DESC },
       limit: { type: 'number' },
@@ -183,8 +187,8 @@ export const searchUserInteractions: ToolDefinition = {
 export const searchArchivedLifelines: ToolDefinition = {
   name: 'search_archived_lifelines',
   description:
-    '按关键词搜 ta 自己已完结归档的生活线（过去做完的事的全记录），命中返回条目全文。想不起来的旧事先来这里翻。关键词留空则列全部归档。',
-  input_schema: { type: 'object', properties: { query: { type: 'string', description: '关键词（可空）' } } },
+    "Search the character's own archived life records — full accounts of finished past affairs. The first place to look for something she would half-remember. Empty query lists all archives.",
+  input_schema: { type: 'object', properties: { query: { type: 'string', description: 'keyword (may be empty)' } } },
 };
 
 export const repost: ToolDefinition = {

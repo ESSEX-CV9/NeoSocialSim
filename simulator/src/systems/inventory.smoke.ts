@@ -9,7 +9,8 @@ import { LLMScheduler } from '../llm/scheduler.js';
 import type { LlmResolver } from '../llm/registry.js';
 import type { ApiClient } from '../api-client.js';
 import type { ContentBlock, LLMProvider, LLMResponse, ToolDefinition } from '../llm/types.js';
-import { buildBatchUserMessage, parseLooseItems, parsePackage, runBatchGeneration } from '../agents/batch.js';
+import { buildBatchSystem, buildBatchUserMessage, parseLooseItems, parsePackage, runBatchGeneration } from '../agents/batch.js';
+import { languageEnName } from '../prompt/content-language.js';
 import { InventoryRefill } from './inventory-refill.js';
 
 /**
@@ -115,9 +116,9 @@ async function run(): Promise<void> {
   ok(pkg.replies?.[0]?.replies?.[0]?.text === '楼上醒醒', 'B3 parent 索引成楼中楼（楼层关系完整）');
 
   const msg = buildBatchUserMessage({ mode: 'loose', topic: '通勤吐槽', desc: '早晚高峰', keywords: ['地铁', '早八'], language: 'ja', posts: 2, replies: 2 }, tuning);
-  ok(msg.includes('2 条顶层帖') && msg.includes('2 条路人回复'), 'C1 任务消息带条数');
-  ok(msg.includes('地铁') && msg.includes('support 约'), 'C2 关键词与立场配比进提示词');
-  ok(msg.includes('日本語'), 'C2b 语言指令进提示词（ja→日本語）');
+  ok(msg.includes('write 2 top-level posts') && msg.includes('2 bystander replies'), 'C1 任务消息带条数（占位符回填）');
+  ok(msg.includes('地铁') && msg.includes('support ≈'), 'C2 关键词与立场配比进提示词');
+  ok(buildBatchSystem({ contentLanguage: languageEnName('ja') }).includes('Write every item in Japanese.'), 'C2b 语言指令进系统提示词（ja→Japanese）');
   ok(parseLooseItems([{ type: 'text', text: '没调工具' } as ContentBlock]).length === 0 && parsePackage([]) === null, 'C3 无工具产出安全为空');
 
   console.log('D. 库存表（npc-state.db v4）');

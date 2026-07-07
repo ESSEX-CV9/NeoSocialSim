@@ -34,7 +34,7 @@ function textOf(content: ContentBlock[]): string {
 }
 
 /** RP 收尾触发指令（输出规则已移入系统提示词的 <output_rules>；导出供作者覆盖面板列默认块）。 */
-export const RP_INSTRUCTION = '现在按你的人设与当前状态，写这条内容。';
+export const RP_INSTRUCTION = 'Write it now — as yourself, true to your current state above. Output the post text only.';
 
 /**
  * 生成一段内容。systemPrompt = 下行桥组装的完整角色提示词（基础人设 + 各参数命中档模块 + 例帖 + 任务）。

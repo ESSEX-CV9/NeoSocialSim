@@ -261,8 +261,8 @@
     "retryCount": 3
   },
   "prompt": {
-    "_note": "RP 提示词组装（persona-prompt.ts）。fewShotCap=示例帖条数上限（按体裁过滤后：命中档例帖全收 + 基础库随机补足到此上限）。",
-    "fewShotCap": 12
+    "_note": "RP 提示词组装（persona-prompt.ts）。examplesCharCap=例帖块字符安全闸（作者例帖库全量进提示词、按体裁分组、本次体裁组在前；仅超闸时从非当前体裁的组末尾裁减，宽松只防失控）。",
+    "examplesCharCap": 20000
   },
   "context": {
     "_note": "上下文组装（docs/llm-layer/m5-context-assembly.md 总则）：必给信息厚给、每环节只有 上下文总闸(contextCharCap,字符,宽松只防失控) + 产出上限(maxOutputTokens) 两类上限，不在代码散设微型截断。recentWindow=近期窗口（必给与 CA 按需检索的分界，条数/模拟小时先到者为准）；recentEventsCap=每角色近身事件流水条数上限；thread=串上文取数安全阀（maxDepth=向上取父帖的最大层数、repliesLimit=取自己在串内发言的翻查条数）。",

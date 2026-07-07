@@ -3,8 +3,9 @@ import { INVENTORY_STANCES } from '@socialsim/shared';
 import type { ContentBlock, LLMProvider, ToolDefinition } from '../llm/types.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
 import type { TuningService } from '../tuning/tuning-service.js';
-import { blk, renderXml, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
+import { blk, renderXml, applyPromptOverrides, applyToolOverrides, fillPlaceholders, type PromptBlock } from '../prompt/blocks.js';
 import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
+import { languageEnName } from '../prompt/content-language.js';
 import { req } from '../systems/sm/util.js';
 
 /**
@@ -17,24 +18,33 @@ import { req } from '../systems/sm/util.js';
  * 预写内容不知道未来的具体父帖，只按话题与立场写——服务路人回复，核心 NPC 恒实时生成。
  */
 
-/** batch 系统提示词块（设计 §2；功能 agent：身份+目标 / 规则；XML 分区；导出供覆盖面板列默认块）。 */
+/** batch 系统提示词块（设计 m5-agent-prompt-defaults §8：英文脚手架；{{contentLanguage}} 按话题回填；导出供覆盖面板）。 */
 export function batchSystemBlocks(): PromptBlock[] {
   return [
     blk('role', '角色', 'static',
-      `你是一个批量内容预写 agent。你为一个模拟社交平台批量预写"路人内容"，之后会由各种普通账号在合适的时机发出。
-你的目标：围绕给定话题，写一批彼此明显不同、像真人随手发的帖子和回复。`, 'role'),
+      `You are a bulk content-writing agent for a social-network simulation.
+You pre-write "crowd content" — posts and replies that ordinary accounts
+will publish later at fitting moments. Your goal: given a topic, produce
+a batch that reads like many different real people posting offhand.`, 'role'),
     blk('rules', '规则', 'static',
-      `- 彼此之间明显不同：立场、语气、长度、切入点都要岔开。
-- 像真人随手发，不是文案；不要编号、不要解释。
-- 不要提具体人名或只有某个人才知道的事（发它的人是谁还没定）。
-- 回复类写成能挂在多数同话题帖子下都成立的样子。
-- 按给定的立场配比大致分布（不必精确），每条用工具提交时带上它的立场标记。`, 'rules'),
+      `- Make items genuinely different: stance, tone, length, angle. If two
+  items could plausibly be by the same person, rewrite one.
+- Write like real people post, not like copy — fragments and strong
+  opinions are fine; no numbering, no commentary around the text.
+- Name no specific people and reference no insider events: who publishes
+  each item is decided later.
+- Write replies so they could sit under most posts on this topic, not
+  under one imagined post.
+- Follow the given stance mix roughly and tag every item with its stance
+  on submission. If a stance won't come out credible, submit fewer items
+  of it rather than forcing filler.
+- Write every item in {{contentLanguage}}.`, 'rules'),
   ];
 }
 
-/** 拼 batch 系统提示词（XML 分区）。 */
-export function buildBatchSystem(ov?: AgentPromptOverride): string {
-  return renderXml(applyPromptOverrides('system', batchSystemBlocks(), ov));
+/** 拼 batch 系统提示词（XML 分区 + 占位符回填；contentLanguage 来自本次话题的语言码）。 */
+export function buildBatchSystem(params: { contentLanguage: string }, ov?: AgentPromptOverride): string {
+  return renderXml(fillPlaceholders(applyPromptOverrides('system', batchSystemBlocks(), ov), params));
 }
 
 export interface BatchTopicInput {
@@ -45,12 +55,6 @@ export interface BatchTopicInput {
   keywords?: string[];
   /** 该话题库存的语言码（zh/en/ja/ko…）；写手按此语言书写，入库打此标记。 */
   language: string;
-}
-
-/** 语言码 → 书写指令用的显示名（缺省回落语言码本身）。 */
-const LANGUAGE_NAMES: Record<string, string> = { zh: '中文', en: 'English', ja: '日本語', ko: '한국어' };
-function languageName(code: string): string {
-  return LANGUAGE_NAMES[code] ?? code;
 }
 
 export interface BatchLooseRequest extends BatchTopicInput {
@@ -80,7 +84,8 @@ const STANCE_ENUM = [...INVENTORY_STANCES];
 
 const SUBMIT_LOOSE: ToolDefinition = {
   name: 'submit_inventory',
-  description: '提交整批松散内容。每条自带形态与立场标记。',
+  description:
+    'Submit the whole batch of loose items in one call. Each item carries its own shape and stance tag.',
   input_schema: {
     type: 'object',
     properties: {
@@ -89,10 +94,10 @@ const SUBMIT_LOOSE: ToolDefinition = {
         items: {
           type: 'object',
           properties: {
-            text: { type: 'string', description: '正文（像真人随手发的）' },
-            shape: { type: 'string', enum: ['standalone', 'reply'], description: 'standalone=顶层帖 / reply=该话题下的路人回复' },
-            stance: { type: 'string', enum: STANCE_ENUM, description: '立场标记' },
-            genre: { type: 'string', description: '体裁短词（可选，如 吐槽/安利/提问）' },
+            text: { type: 'string', description: 'the post text, as a real person would type it' },
+            shape: { type: 'string', enum: ['standalone', 'reply'], description: 'standalone = top-level post / reply = a bystander reply for this topic' },
+            stance: { type: 'string', enum: STANCE_ENUM, description: 'stance tag' },
+            genre: { type: 'string', description: 'optional one-word genre (吐槽/安利/提问…)' },
           },
           required: ['text', 'shape', 'stance'],
         },
@@ -104,21 +109,22 @@ const SUBMIT_LOOSE: ToolDefinition = {
 
 const SUBMIT_PACKAGE: ToolDefinition = {
   name: 'submit_package',
-  description: '提交一个热帖及其配套回复树（整体按楼层关系发布，不拆散）。',
+  description:
+    'Submit one hot post with its attached reply tree — published later as a unit, floor by floor.',
   input_schema: {
     type: 'object',
     properties: {
-      post: { type: 'string', description: '热帖正文' },
-      postStance: { type: 'string', enum: STANCE_ENUM, description: '热帖立场' },
+      post: { type: 'string', description: 'the hot post text' },
+      postStance: { type: 'string', enum: STANCE_ENUM, description: 'stance of the hot post' },
       replies: {
         type: 'array',
-        description: '配套回复。parent 缺省=回热帖本体；给数字 n=楼中楼、回第 n 条回复（0 起）',
+        description: 'attached replies. Omit parent to reply to the post itself; give a number n to nest under the n-th reply (0-based)',
         items: {
           type: 'object',
           properties: {
             text: { type: 'string' },
             stance: { type: 'string', enum: STANCE_ENUM },
-            parent: { type: 'number', description: '楼中楼：回第几条回复（0 起）；缺省回热帖' },
+            parent: { type: 'number', description: 'nesting: 0-based index of the earlier reply this answers; omit to reply to the post' },
           },
           required: ['text', 'stance'],
         },
@@ -184,25 +190,28 @@ export function parsePackage(content: ContentBlock[]): InventoryPackageNode | nu
   return null;
 }
 
-/** 组装批量任务的用户消息（导出供冒烟断言）。 */
+/** 组装批量任务的用户消息（导出供冒烟断言）。语言指令在系统 rules 的 {{contentLanguage}}，不再单立数据块。 */
 export function buildBatchUserMessage(request: BatchRequest, tuning: TuningService, ov?: AgentPromptOverride): string {
   const mix = req<Record<string, number>>(tuning, 'inventory.stanceMix');
   const mixDesc = Object.entries(mix)
-    .map(([s, w]) => `${s} 约 ${(w * 100).toFixed(0)}%`)
-    .join('、');
+    .map(([s, w]) => `${s} ≈ ${(w * 100).toFixed(0)}%`)
+    .join(', ');
   const blocks: PromptBlock[] = [];
   blocks.push(blk('topic', '话题', 'dynamic', `${request.topic}\n${request.desc}`, 'topic'));
   if (request.keywords?.length) blocks.push(blk('keywords', '常见说法/关键词', 'dynamic', request.keywords.join('、'), 'keywords'));
-  blocks.push(blk('language', '语言', 'dynamic', `全部用${languageName(request.language)}书写。`, 'language'));
   blocks.push(blk('stance_mix', '立场配比', 'dynamic', mixDesc, 'stance_mix'));
   const taskText =
     request.mode === 'loose'
-      ? `围绕这个话题写 ${request.posts} 条顶层帖（shape=standalone）和 ${request.replies} 条路人回复（shape=reply），` +
-        '长短混着来（多数短、少数长），用 submit_inventory 一次提交。'
-      : `围绕这个话题写一条会引起讨论的热帖，和它下面的 ${request.replies[0]}–${request.replies[1]} 条回复（可含少量楼中楼，用 parent 指回第几条回复），` +
-        '回复的立场按配比岔开，用 submit_package 提交。';
+      ? `Around this topic, write {{posts}} top-level posts (shape=standalone) and {{replies}} bystander replies (shape=reply). ` +
+        'Mix lengths — mostly short, a few longer. Submit everything in one submit_inventory call.'
+      : `Around this topic, write one post likely to draw discussion, plus {{repliesMin}}–{{repliesMax}} replies under it ` +
+        '(a few may nest, using parent = the 0-based index of an earlier reply). Spread reply stances per the mix. Submit with submit_package.';
   blocks.push(blk('task', '任务', 'static', taskText, 'task'));
-  return renderXml(applyPromptOverrides('user', blocks, ov));
+  const params =
+    request.mode === 'loose'
+      ? { posts: request.posts, replies: request.replies }
+      : { repliesMin: request.replies[0], repliesMax: request.replies[1] };
+  return renderXml(fillPlaceholders(applyPromptOverrides('user', blocks, ov), params));
 }
 
 /** 跑一次批量生成（low 档排队；产出已按闭集过滤）。 */
@@ -220,7 +229,7 @@ export async function runBatchGeneration(
   const maxTokens = req<number>(tuning, 'context.batch.maxOutputTokens');
   const res = await scheduler.enqueue('low', `Batch:${request.topic}(${request.mode})`, () =>
     provider.chat({
-      system: buildBatchSystem(eff),
+      system: buildBatchSystem({ contentLanguage: languageEnName(request.language) }, eff),
       messages: [{ role: 'user', content: userMessage }],
       tools,
       model,

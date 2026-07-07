@@ -156,10 +156,10 @@ async function run(): Promise<void> {
 
   console.log('B. 任务块');
   const bHalf = buildTask({ entity: half, shape: 'standalone', form: { category: '打卡', desc: '每日打卡帖', lengthTier: '一句话' }, media: { count: 2 } });
-  ok(bHalf.includes('形态：打卡') && bHalf.includes('篇幅：一句话'), 'B1 半 LLM 任务块带形态指令行');
-  ok(bHalf.includes('本帖配图，找 2 张左右'), 'B2 配图行与形态抽样张数一致');
+  ok(bHalf.includes('Form: 打卡') && bHalf.includes('length: 一句话'), 'B1 半 LLM 任务块带形态指令行');
+  ok(bHalf.includes('Attach about 2 image(s)'), 'B2 配图行与形态抽样张数一致');
   const bPure = buildTask({ entity: pureLlm, shape: 'standalone' });
-  ok(!bPure.includes('形态：') && bPure.includes('此刻想发'), 'B3 纯 LLM 任务块不带形态指令');
+  ok(!bPure.includes('Form:') && bPure.includes('posting moments'), 'B3 纯 LLM 任务块不带形态指令');
 
   console.log('C. 内容来源路由');
   calls.length = 0;

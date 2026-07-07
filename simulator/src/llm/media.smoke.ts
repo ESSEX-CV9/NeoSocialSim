@@ -292,9 +292,9 @@ async function run(): Promise<void> {
   ok(provider.sawTools.some((t) => t.includes('attach_media')), '半 LLM 带 media 字段：注入媒体工具');
   ok(rcHalfYes?.mediaIds?.length === 2, '半 LLM 注入后产出附件');
   const halfTask = buildTask({ entity: halfE, shape: 'standalone', media: { count: 2 } });
-  ok(halfTask.includes('配图') && halfTask.includes('2 张'), '半 LLM 任务块带引擎的配图张数要求');
-  ok(!buildTask({ entity: halfE, shape: 'standalone' }).includes('配图'), '不配图时任务块无配图行（不写"不要配图"式叮嘱）');
-  ok(!buildTask({ entity: e, shape: 'standalone' }).includes('配图'), '纯 LLM 任务块不带配图指令（配不配归她）');
+  ok(halfTask.includes('Attach about 2 image(s)'), '半 LLM 任务块带引擎的配图张数要求');
+  ok(!buildTask({ entity: halfE, shape: 'standalone' }).includes('Attach'), '不配图时任务块无配图行（不写"不要配图"式叮嘱）');
+  ok(!buildTask({ entity: e, shape: 'standalone' }).includes('Attach'), '纯 LLM 任务块不带配图指令（配不配归她）');
 
   // ---- 提交链：带 mediaIds 发帖 + 挂载失败降级纯文本照发 ----
   const commitCtx = {

@@ -27,7 +27,7 @@ import {
   writeRelation,
 } from './persona-files.js';
 import { readParams, writeWorldParam, deleteWorldParam, type RawParamEntry } from './param-files.js';
-import { readNpcDoc, writeNpcDoc, readNpcMacros, writeNpcMacros, isNpcDoc } from './npc-rp-files.js';
+import { readNpcDoc, writeNpcDoc, readNpcFewshot, writeNpcFewshot, readNpcMacros, writeNpcMacros, isNpcDoc } from './npc-rp-files.js';
 
 /** 编辑器后端：renderer 的唯一数据源，聚合/代理社交站 admin API，承载布局存档等编辑器配置。
  *  基础设施配置（端口/社交站地址/数据根目录）经 env，与具体世界无关。 */
@@ -1266,6 +1266,40 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
       }
       try {
         await writeNpcDoc(DATA_DIR, id, req.params.handle, req.params.doc, req.body?.content ?? '');
+        return { ok: true };
+      } catch (e) {
+        reply.status(400);
+        return { error: String(e) };
+      }
+    },
+  );
+  // 例帖库（结构化行，设计 m5-agent-prompt-defaults §3）：读 json 优先/旧 yaml 回落，写恒 json。
+  app.get<{ Params: { handle: string } }>(
+    '/api/npc-fewshot/:handle',
+    { schema: { tags: ['npc'], summary: '读 NPC 例帖库（结构化行；json 优先、旧 yaml 回落）', operationId: 'getNpcFewshot' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return { error: 'no active world' };
+      try {
+        return { rows: await readNpcFewshot(DATA_DIR, id, req.params.handle) };
+      } catch (e) {
+        reply.status(400);
+        return { error: String(e) };
+      }
+    },
+  );
+  app.put<{ Params: { handle: string }; Body: { rows?: unknown } }>(
+    '/api/npc-fewshot/:handle',
+    { schema: { tags: ['npc'], summary: '写 NPC 例帖库（fewshot.json）', operationId: 'putNpcFewshot' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return { error: 'no active world' };
+      if (!Array.isArray(req.body?.rows)) {
+        reply.status(400);
+        return { error: 'rows 须为数组' };
+      }
+      try {
+        await writeNpcFewshot(DATA_DIR, id, req.params.handle, req.body.rows as never);
         return { ok: true };
       } catch (e) {
         reply.status(400);

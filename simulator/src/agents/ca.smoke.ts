@@ -159,7 +159,7 @@ async function run(): Promise<void> {
   const msg = buildCaUserMessage(tuning, briefing);
   ok(msg.includes('<lore_index>') && msg.includes('coser圈.md') && msg.includes('生态一页速览'), '简报含 lore 索引卡');
   ok(msg.includes('<archive_index>') && msg.includes('4 月为漫展赶工薙刀'), '简报含归档索引卡');
-  ok(msg.includes('去翻窗口之外'), '分工说明交代去翻窗口之外');
+  ok(msg.includes('Retrieve what lies outside it') && msg.includes('last 48 in-world hours'), '分工说明交代去翻窗口之外（英文脚手架 + windowHours 回填）');
   const noCards = buildCaUserMessage(tuning, { ...briefing, loreIndex: [], archivedLines: [] });
   ok(!noCards.includes('<lore_index>') && !noCards.includes('<archive_index>'), '空索引卡不渲染空块');
 

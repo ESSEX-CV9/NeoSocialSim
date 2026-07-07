@@ -4,8 +4,9 @@ import type { Entity } from '../ecs/types.js';
 import type { AgentPromptOverride, LifeLineEntry } from '@socialsim/shared';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { NpcStateStore } from '../state/npc-state-store.js';
-import { blk, renderXml, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
+import { blk, renderXml, applyPromptOverrides, applyToolOverrides, fillPlaceholders, type PromptBlock } from '../prompt/blocks.js';
 import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
+import { resolveContentLanguage } from '../prompt/content-language.js';
 import { AgentRuntime } from '../llm/agent-runtime.js';
 import { createReadToolExecutor, fmtSimDateTime, type ToolExecutor, type ToolExecutorOptions } from '../llm/tools.js';
 import { searchArchivedLifelines } from '../llm/tool-defs.js';
@@ -26,33 +27,89 @@ import { logger } from '../logger.js';
  * search_archived_lifelines 翻自己完结归档的线（store 背书，只搜本人）、read_lore/list_lore 等世界公开资料。
  */
 
+/** CA 无增量可补时的哨兵回复（设计 m5-agent-prompt-defaults §5.3）：提交链识别此串即视为空料。 */
+export const CA_NO_MATERIAL = 'No additional material.';
+
+/** 判 CA 产出是否等于空料哨兵（剥首尾引号/句点差异，防模型加壳）。 */
+export function isCaNoMaterial(text: string): boolean {
+  const t = text.trim().replace(/^["'「『]|["'」』]$/g, '').trim().toLowerCase();
+  const sentinel = CA_NO_MATERIAL.toLowerCase();
+  return t === sentinel || t === sentinel.replace(/\.$/, '');
+}
+
 /**
- * CA 系统提示词块（设计 §2；功能 agent：身份+目标 / 工作方式(策略) / 产出 / 边界；XML 分区）。
- * 不再逐个复述工具——"每个工具是什么"归工具 description，系统里只留策略。导出供覆盖面板列默认块。
+ * CA 系统提示词块（设计 m5-agent-prompt-defaults §5：英文脚手架，身份+目标 / 输入结构 / 策略 /
+ * 产出与逃生舱 / 隐私边界 / 好坏例对照 / 尾部回指）。"每个工具是什么"归工具 description，系统里只留策略。
+ * {{windowHours}}/{{contentLanguage}} 由 buildCaSystem 回填。导出供覆盖面板列默认块。
  */
 export function caSystemBlocks(): PromptBlock[] {
   return [
     blk('role', '角色', 'static',
-      `你是一个内容检索 agent。写手马上要以某个角色的身份发一条内容。
-你的目标：检索出写手还不知道、且与本次发帖相关的历史信息——窗口之外的旧帖、旧往来、归档旧事、世界设定——整理成增量材料交给写手。写手已掌握近期窗口内的一切，无需重复。`, 'role'),
+      `You are the research assistant inside a social-media simulation. A writer
+agent is about to post as a character. The writer already knows everything
+in the recent window (roughly the last {{windowHours}} in-world hours);
+your job is to dig up what it cannot see — older posts, past interactions,
+archived life events, world lore — and deliver a briefing of genuinely new
+material. You succeed when the writer can reference the character's deeper
+history naturally, the way a real person remembers their own past.`, 'role'),
+    blk('environment', '输入结构', 'static',
+      `Each request contains, in XML sections:
+- subject and persona: who you are researching for, and who they are.
+- recent_life / recent_posts / recent_events: the recent window.
+  Everything here is already known to the writer — treat it as the map of
+  what NOT to repeat, and as clues to which older threads are worth digging.
+- lore_index and archive_index: tables of contents for world-lore files
+  and the character's archived past. They are pointers only — read the
+  full text with your tools before citing anything from them.
+- task: what the writer is about to do. For replies it names the other
+  person and quotes the post being replied to.`, 'environment'),
     blk('how_to_work', '工作方式', 'static',
-      `用给你的检索工具按需查，几条策略：
-- 回复某人前，先翻你俩过去的往来，别把旧交情当陌生人。
-- 要翻几个月前的事，就圈好时间段再搜，别漫无目的。
-- 简报里给了世界设定索引和归档索引——那是你的地图，按图去读全文。`, 'how_to_work'),
+      `Search with intent, not breadth:
+- Replying to someone? Check the two accounts' past interactions first.
+  An old acquaintance must never read like a stranger.
+- The task points at something months old? Constrain the search to that
+  date range instead of paging through recent results.
+- An index line looks relevant? Read the full document — index summaries
+  lose the concrete detail that makes material usable.
+- Two or three focused searches that come back empty ARE the answer:
+  there is no deeper history. Stop searching and say so.`, 'how_to_work'),
     blk('output', '产出', 'static',
-      `把找到的、写手还不知道的增量信息，整理成一份材料交给写手。
-- 写手已经知道的（简报里有的）不要复述。
-- 确实没有值得补的，直接说"没有需要补充的"。
-- 你只备料：不写帖子，不做任何发帖、点赞、关注等动作。`, 'output'),
+      `Deliver the briefing in {{contentLanguage}}, as short sourced facts the
+writer can weave into prose — dates, who said what, how something ended,
+each with where it came from (post date / archive / lore file).
+- Include only what the recent window does not contain; never restate it.
+- Nothing worth adding? Reply exactly "No additional material." — an
+  empty briefing is better than padding.
+- You research only: never draft the post, never post, like or follow.`, 'output'),
     blk('boundaries', '边界', 'static',
-      `简报里标"未公开"的私事，只供你判断往哪个方向检索，绝不能写进交给写手的材料。`, 'boundaries'),
+      `Entries marked private (未公开) may guide where you search, but the facts
+themselves must never appear in the briefing — the writer's post must not
+leak them.`, 'boundaries'),
+    blk('examples', '好坏例', 'static',
+      `<example>
+Task: reply to @old_fan_88, who asked what became of the naginata prop.
+Good: search_user_interactions(subject, old_fan_88) shows they talked in
+April; search_posts(author=subject, April, "薙刀") finds the finished-
+commission post with its paint details. Briefing: two dated facts, plus
+"old_fan_88 has commented on her props before — a familiar face."
+Bad: skipping the interaction check and briefing generic lore instead.
+</example>
+<example>
+Task: a routine top-level post about the character's day.
+Good: one check for related older threads; nothing relevant — reply
+"No additional material."
+Bad: ten unfocused searches, then a briefing that paraphrases the
+character's own recent posts back to the writer.
+</example>`, 'examples'),
+    blk('closing', '尾部回指', 'static',
+      `Search what the recent window can't see; report only what's new; when
+there is nothing, say so.`),
   ];
 }
 
-/** 拼 CA 系统提示词（XML 分区）。 */
-export function buildCaSystem(ov?: AgentPromptOverride): string {
-  return renderXml(applyPromptOverrides('system', caSystemBlocks(), ov));
+/** 拼 CA 系统提示词（XML 分区 + 占位符回填）。 */
+export function buildCaSystem(params: { windowHours: number; contentLanguage: string }, ov?: AgentPromptOverride): string {
+  return renderXml(fillPlaceholders(applyPromptOverrides('system', caSystemBlocks(), ov), params));
 }
 
 export interface CaResult {
@@ -114,9 +171,11 @@ export function buildCaUserMessage(tuning: TuningService, briefing: CaBriefing, 
   }
   blocks.push(blk('task', '本次任务', 'dynamic', taskDetail, 'task'));
   blocks.push(blk('instructions', '分工说明', 'static',
-    `以上是写手已知的全部（近期窗口=最近 ${windowHours} 模拟小时）。去翻窗口之外与本次相关的，整理成增量材料，已有的别重复。`,
+    `Everything above is what the writer already knows (recent window = the
+last {{windowHours}} in-world hours). Retrieve what lies outside it that
+bears on this task, and deliver the incremental briefing.`,
   ));
-  let msg = renderXml(applyPromptOverrides('user', blocks, ov));
+  let msg = renderXml(fillPlaceholders(applyPromptOverrides('user', blocks, ov), { windowHours }));
   const cap = req<number>(tuning, 'context.ca.contextCharCap');
   if (msg.length > cap) {
     logger.warn(`CA 简报超上下文总闸（${msg.length} > ${cap} 字符），已截尾 @${entity.profile.handle}`);
@@ -178,7 +237,12 @@ export async function runContextAssembly(
 ): Promise<CaResult> {
   const entity = briefing.entity;
   const token = entity.auth?.token ?? '';
-  const eff = ov ?? (tuning.worldId ? resolveAgentOverride(tuning.root, tuning.worldId, 'ca') : undefined);
+  const worldId = tuning.worldId ?? '';
+  const eff = ov ?? (worldId ? resolveAgentOverride(tuning.root, worldId, 'ca') : undefined);
+  const sysParams = {
+    windowHours: req<number>(tuning, 'context.recentWindow.simHours'),
+    contentLanguage: resolveContentLanguage(tuning.root, worldId, entity.profile.language),
+  };
   const timelineLimit = req<number>(tuning, 'context.ca.timelineLimit');
   // 索引卡装配（始终进上下文，是检索的地图；调用方没给才自取）
   if (briefing.loreIndex === undefined) {
@@ -207,7 +271,7 @@ export async function runContextAssembly(
   try {
     res = await scheduler.enqueue('normal', `CA:${entity.profile.handle}`, () =>
       runtime.run({
-        systemPrompt: buildCaSystem(eff),
+        systemPrompt: buildCaSystem(sysParams, eff),
         userMessage,
         toolContext: { token, adminToken, userId: entity.profile.userId, handle: entity.profile.handle },
         model,
@@ -229,15 +293,17 @@ export async function runContextAssembly(
     throw err;
   }
   const toolCalls = res.log.filter((e) => e.role === 'tool').length;
+  // 空料哨兵（设计 §5.3）：CA 明说没有增量 → 材料按空处理（不注入备料块）；审计仍记原文。
+  const material = isCaNoMaterial(res.finalText) ? '' : res.finalText;
   if (audit) {
     audit.trace.emitAgentLog({
       at: Date.now(),
       simTime: audit.simNow,
       kind: 'ca',
       taskLabel: `CA:@${entity.profile.handle}`,
-      summary: `检索 ${toolCalls} 次，材料 ${res.finalText.length} 字`,
+      summary: material ? `检索 ${toolCalls} 次，材料 ${material.length} 字` : `检索 ${toolCalls} 次，无增量材料`,
       detail: JSON.stringify({ task: briefing.taskDetail, material: res.finalText, log: res.log, tokens: res.totalTokens }),
     });
   }
-  return { material: res.finalText, toolCalls, tokens: res.totalTokens };
+  return { material, toolCalls, tokens: res.totalTokens };
 }

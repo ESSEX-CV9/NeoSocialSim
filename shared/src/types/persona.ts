@@ -18,6 +18,20 @@ export interface BandExample {
 }
 
 /**
+ * 例帖库行（npcs/<handle>/fewshot.json，设计 docs/llm-layer/m5-agent-prompt-defaults.md §3）：
+ * 一行 = 一个体裁下的一个场景 + 该场景的例子列表。编辑器列表编辑器序列化写盘、模拟器全量渲染进
+ * RP 提示词（按体裁分组、本次体裁组在前）。旧 fewshot.yaml（ctx 字段名）读入即映射为本形态。
+ */
+export interface NpcFewshotRow {
+  genre: BandExampleGenre;
+  /** 场景说明（渲染成 <example scene="…"> 属性；空=用体裁名）。 */
+  scene?: string;
+  examples: string[];
+  /** 语言码（多语言角色留位；缺省=角色语言）。 */
+  language?: string;
+}
+
+/**
  * 人设话术分档：数值命中此档（min≤值≤max，缺省边界不限）则激活一个**完整的角色刻画模块**。
  * 设计硬要求：模块要写满、写具体，**不得**写成一句话概括（一句话无表演价值）。结构由作者定、系统不限制，
  * 下列字段是推荐模板（行为指导 / 结构化例帖 / 语气·爱聊·底线），作者可经 extra 自由扩展。

@@ -5,8 +5,9 @@ import type { TuningService } from '../tuning/tuning-service.js';
 import type { ApiClient } from '../api-client.js';
 import type { Entity } from '../ecs/types.js';
 import type { NpcStateStore } from '../state/npc-state-store.js';
-import { blk, renderXml, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
+import { blk, renderXml, applyPromptOverrides, applyToolOverrides, fillPlaceholders, type PromptBlock } from '../prompt/blocks.js';
 import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
+import { resolveContentLanguage } from '../prompt/content-language.js';
 import { AgentRuntime, type AgentLogEntry } from '../llm/agent-runtime.js';
 import type { ToolContext, ToolExecutor, ToolResult } from '../llm/tools.js';
 import { searchMedia } from '../llm/tool-defs.js';
@@ -28,38 +29,68 @@ import { logger } from '../logger.js';
 export type LifeRunReason = 'first' | 'cadence' | 'stale' | 'gap' | 'manual';
 
 const REASON_TASK: Record<LifeRunReason, string> = {
-  first: '这是她的生活线第一次建立：按人设、剧情引导和她已发过的帖，把她"现在的日子"立起来（几条进行中的事），再排接下来的发帖意向。',
-  cadence: '例行推进：从上次推演到现在过了下面标注的时长，把她的日子按流逝的时间往前过，再重排接下来的发帖意向。',
-  stale: '她马上要发帖了，但生活线已经太久没推进：先把日子过到现在，再重排发帖意向。',
-  gap: '模拟中断了一段时间（时长见下），把这段日子一次性过完——该完结的完结、该发生的发生，再重排接下来的发帖意向。',
-  manual: '作者手动触发了一次推演：把她的日子按流逝的时间往前过，并重排发帖意向。',
+  first:
+    'Her life threads do not exist yet. Using her persona, the story guidance and what she has already posted, establish what her days currently look like (a few ongoing threads), then lay out her upcoming posting plan.',
+  cadence:
+    'Routine advance: the time noted below has passed since the last run. Move her days forward by that much, then re-lay her upcoming posting plan.',
+  stale:
+    'She is about to post, but her life threads have not been advanced for a while. Catch her days up to now first, then re-lay the posting plan.',
+  gap:
+    'The simulation was suspended for a stretch (duration below). Live those days out in one pass — close what would have ended, let happen what would have happened — then re-lay the posting plan.',
+  manual:
+    'The author triggered a run manually: move her days forward by the elapsed time and re-lay the posting plan.',
 };
 
 /**
- * 生活推演系统提示词块（设计 §2；功能 agent：身份+目标 / 工作方式 / 叙事纪律；XML 分区）。
- * 工具"怎么用"归各自 description，系统里只留推进策略。导出供覆盖面板列默认块。
+ * 生活推演系统提示词块（设计 m5-agent-prompt-defaults §7：英文脚手架；身份+目标 / 输入结构 /
+ * 工作方式(含 persistence) / 叙事纪律(含内容语言)）。工具"怎么用"归各自 description。导出供覆盖面板列默认块。
  */
 export function lifeSystemBlocks(): PromptBlock[] {
   return [
     blk('role', '角色', 'static',
-      `你是一个角色生活推演 agent。你在维护一个社交平台角色的"线下生活"——她现实里正在忙什么。
-你的目标：按人设、剧情引导、正在发生的事和她最近的经历，把她的日子按流逝的时间往前推，并排好她接下来的发帖计划。`, 'role'),
+      `You are the life-simulation agent of a social-platform character. You
+maintain her offline life — what she is actually busy with when she is
+not posting. Your goal: given her persona, the story guidance, world
+events and her recent experience, move her days forward by exactly the
+time that has passed, and lay out her upcoming posting plan.`, 'role'),
+    blk('environment', '输入结构', 'static',
+      `Each request contains, in XML sections: who she is (persona), the
+author's story guidance, her ongoing threads (active_lines, each with an
+id your tools refer to), her archived past, world events currently
+unfolding, her recent posts and what recently happened to her, her
+currently pending posting plan, and the current in-world time with how
+long has passed since the last run.`, 'environment'),
     blk('how_to_work', '工作方式', 'static',
-      `- 推进进行中的事：把现状叙述写具体、写满，别一句话糊弄。
-- 自然完结的事就归档；有新的事自然开始就开一条（别超过给定的同时进行上限）。
-- 排她接下来的发帖计划（几条、大约几小时后、想聊什么、绑哪条线）；忙碌期可以少排甚至不排。
-- 生活需要时临时改作息（如赶工通宵）；需要素材就搜、关联到相应的事上（如成品照）。`, 'how_to_work'),
+      `- Advance each ongoing thread with concrete, filled-in narration — what
+  happened, how it felt, what comes next. A one-line update is not
+  maintenance.
+- Close threads that have naturally ended; open new ones as life brings
+  them, staying within the given limit of concurrent threads.
+- Re-lay her posting plan: how many posts, roughly when, about what,
+  tied to which thread. In a busy stretch, planning few or none is
+  realistic.
+- Adjust her schedule temporarily when life demands it (crunch nights,
+  sickness); it reverts on its own.
+- When a thread needs material (finished photos, a haul), search for it
+  and link it to the thread.
+Keep going until the days are fully caught up and the plan is re-laid,
+then summarize what you did in two or three sentences.`, 'how_to_work'),
     blk('narrative', '叙事纪律', 'static',
-      `- 标 private 的事照常维护，但那是她不公开的部分。
-- "世界正在发生的事"只能以她可能听说/亲历的方式影响她——用她的视角转述进条目，别照抄原文。
-- 一切推进与流逝的时间相称：过了多久，日子就过了多久。
-- 最后用两三句话总结这次推进。`, 'narrative'),
+      `- Threads marked private are maintained like any other; they are simply
+  the part of her life she does not post about.
+- World events reach her only as she would plausibly hear of or
+  experience them — retell them from her viewpoint inside her threads,
+  never copy the announcement text.
+- Everything advances in proportion to elapsed time: days pass, life
+  moves.
+- Write all narration in {{contentLanguage}} — it feeds directly into
+  how she writes her posts.`, 'narrative'),
   ];
 }
 
-/** 拼生活推演系统提示词（XML 分区）。 */
-export function buildLifeSystem(ov?: AgentPromptOverride): string {
-  return renderXml(applyPromptOverrides('system', lifeSystemBlocks(), ov));
+/** 拼生活推演系统提示词（XML 分区 + 占位符回填）。 */
+export function buildLifeSystem(params: { contentLanguage: string }, ov?: AgentPromptOverride): string {
+  return renderXml(fillPlaceholders(applyPromptOverrides('system', lifeSystemBlocks(), ov), params));
 }
 
 /** 推演的一次运行结果（审计与控制口回显用）。 */
@@ -111,8 +142,11 @@ export function buildLifeUserMessage(entity: Entity, tuning: TuningService, brie
     blocks.push(blk('pending_intents', '现有待发计划', 'dynamic', briefing.pendingIntents.map((i) => `- ${fmtSimTime(i.dueAt)}：${i.note}`).join('\n'), 'pending_intents'));
   }
   blocks.push(blk('now', '现在', 'dynamic', `${fmtSimTime(nowSim)}${elapsedH !== null ? `；距上次推演已过 ${elapsedH} 模拟小时` : '（首次推演）'}`, 'now'));
-  blocks.push(blk('instructions', '本次任务', 'static', `${REASON_TASK[briefing.reason]}同时进行的事上限 ${req<number>(tuning, 'life.maxActiveLines')} 条。`));
-  let msg = renderXml(applyPromptOverrides('user', blocks, ov));
+  blocks.push(blk('instructions', '本次任务', 'static',
+    `${REASON_TASK[briefing.reason]} Keep at most {{maxActiveLines}} threads running at once.`));
+  let msg = renderXml(fillPlaceholders(applyPromptOverrides('user', blocks, ov), {
+    maxActiveLines: req<number>(tuning, 'life.maxActiveLines'),
+  }));
   const cap = req<number>(tuning, 'life.contextCharCap');
   if (msg.length > cap) {
     logger.warn(`生活线推演输入超上下文总闸（${msg.length} > ${cap} 字符），已截尾 @${entity.profile.handle}`);
@@ -134,26 +168,27 @@ export function lifeToolDefs(): ToolDefinition[] {
   return [
     {
       name: 'update_line',
-      description: '推进一条进行中的事：整段改写它的现状叙述（写满写具体）。',
+      description:
+        "Advance one ongoing thread: rewrite its status narration in full — concrete progress, how it feels, what comes next. A one-line rewrite loses the thread's texture.",
       input_schema: {
         type: 'object',
         properties: {
-          id: { type: 'string', description: '条目 id' },
-          status: { type: 'string', description: '新的现状叙述（进展/感受/接下来预期）' },
-          affectsMood: { type: 'boolean', description: '仅私密条目：当前是否正影响她的情绪表达（影响则它会隐约进入她的发帖状态）' },
+          id: { type: 'string', description: 'thread id (from active_lines)' },
+          status: { type: 'string', description: 'the new full narration (progress / feelings / what comes next)' },
+          affectsMood: { type: 'boolean', description: 'private threads only: whether it currently colors her posting mood' },
         },
         required: ['id', 'status'],
       },
     },
     {
       name: 'open_line',
-      description: '开一条新的"进行中的事"。',
+      description: 'Open a new ongoing thread in her life.',
       input_schema: {
         type: 'object',
         properties: {
-          id: { type: 'string', description: '新条目 id（短英文/拼音标识）' },
+          id: { type: 'string', description: 'new thread id (short latin identifier)' },
           title: { type: 'string' },
-          status: { type: 'string', description: '现状叙述（写满）' },
+          status: { type: 'string', description: 'full narration of where things stand' },
           visibility: { type: 'string', enum: ['public', 'private'] },
         },
         required: ['id', 'title', 'status'],
@@ -161,19 +196,20 @@ export function lifeToolDefs(): ToolDefinition[] {
     },
     {
       name: 'close_line',
-      description: '完结并归档一条事（这事结束了）。',
+      description: 'Close and archive a finished thread (this affair is over).',
       input_schema: {
         type: 'object',
         properties: {
           id: { type: 'string' },
-          summary: { type: 'string', description: '一行总结（她记忆里这件事的样子）' },
+          summary: { type: 'string', description: 'one line — how she will remember it' },
         },
         required: ['id', 'summary'],
       },
     },
     {
       name: 'set_intents',
-      description: '重排她接下来的发帖计划（整体替换现有待发计划）。忙碌期可传空数组。',
+      description:
+        'Replace her upcoming posting plan wholesale. An empty list is valid in a busy stretch — a real person often plans nothing.',
       input_schema: {
         type: 'object',
         properties: {
@@ -182,9 +218,9 @@ export function lifeToolDefs(): ToolDefinition[] {
             items: {
               type: 'object',
               properties: {
-                inHours: { type: 'number', description: '大约几小时后发' },
-                note: { type: 'string', description: '想聊什么' },
-                lineId: { type: 'string', description: '绑哪条生活线（可省）' },
+                inHours: { type: 'number', description: 'roughly how many hours from now' },
+                note: { type: 'string', description: 'what it is about' },
+                lineId: { type: 'string', description: 'which life thread it belongs to (optional)' },
               },
               required: ['inHours', 'note'],
             },
@@ -195,30 +231,32 @@ export function lifeToolDefs(): ToolDefinition[] {
     },
     {
       name: 'adjust_schedule',
-      description: '临时改写作息（如赶工通宵、生病早睡），到期自动恢复平时作息。',
+      description:
+        'Temporarily override her daily activity rhythm (crunch nights, sick days…). Reverts to her normal schedule automatically when it expires.',
       input_schema: {
         type: 'object',
         properties: {
-          activeHours: { type: 'array', items: { type: 'number' }, description: '24 个 0..1 的活跃强度（0点起）' },
-          untilInHours: { type: 'number', description: '这套作息维持大约几小时' },
+          activeHours: { type: 'array', items: { type: 'number' }, description: '24 values 0..1, from midnight' },
+          untilInHours: { type: 'number', description: 'how many hours this override lasts' },
         },
         required: ['activeHours', 'untilInHours'],
       },
     },
     {
       name: 'link_media',
-      description: '给一条事关联素材（先用 search_media 拿编号候选，再用编号 n 关联）。',
+      description:
+        'Link material to a thread (finished photos, the venue…). Get numbered candidates with search_media first, then link by number n.',
       input_schema: {
         type: 'object',
         properties: {
-          id: { type: 'string', description: '条目 id' },
+          id: { type: 'string', description: 'thread id' },
           items: {
             type: 'array',
             items: {
               type: 'object',
               properties: {
-                n: { type: 'number', description: 'search_media 返回的候选编号' },
-                note: { type: 'string', description: '这素材是什么' },
+                n: { type: 'number', description: 'candidate number from search_media' },
+                note: { type: 'string', description: 'what the material is' },
               },
               required: ['n'],
             },
@@ -382,12 +420,15 @@ export async function runLifeSimulation(
 ): Promise<LifeRunResult> {
   const applied: string[] = [];
   const eff = ov ?? (tuning.worldId ? resolveAgentOverride(tuning.root, tuning.worldId, 'life') : undefined);
+  const sysParams = {
+    contentLanguage: resolveContentLanguage(tuning.root, tuning.worldId ?? '', entity.profile.language),
+  };
   const executor = createLifeExecutor(store, api, tuning, entity, nowSim, applied, media);
   const runtime = new AgentRuntime(provider, { ...executor, definitions: applyToolOverrides(executor.definitions, eff) });
   const userMessage = buildLifeUserMessage(entity, tuning, briefing, nowSim, eff);
   const res = await scheduler.enqueue('normal', `Life:${entity.profile.handle}`, () =>
     runtime.run({
-      systemPrompt: buildLifeSystem(eff),
+      systemPrompt: buildLifeSystem(sysParams, eff),
       userMessage,
       toolContext: { token: entity.auth?.token ?? '', adminToken: '', userId: entity.profile.userId, handle: entity.profile.handle },
       model,

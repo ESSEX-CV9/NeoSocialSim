@@ -8,6 +8,8 @@
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import yaml from 'js-yaml';
+import type { BandExampleGenre, NpcFewshotRow } from '@socialsim/shared';
 
 /** 可编辑的 NPC 文档白名单：doc key → 文件名（挡任意文件名注入）。结构化 YAML（字段分明、LLM 好读）。
  *  lifeline = 生活线作者基线（初始生活线 + 剧情引导；运行态在 npc-state.db、不在此文件）。 */
@@ -49,6 +51,62 @@ export async function writeNpcDoc(
   const file = join(npcDir(dataDir, worldId, handle), DOCS[doc]);
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, content, 'utf-8');
+}
+
+const GENRES: BandExampleGenre[] = ['帖子', '回复', '引用', '私信'];
+function asGenre(v: unknown): BandExampleGenre {
+  return typeof v === 'string' && (GENRES as string[]).includes(v) ? (v as BandExampleGenre) : '帖子';
+}
+
+/**
+ * 读某 NPC 的例帖库为结构化行（设计 m5-agent-prompt-defaults §3.1）：
+ * fewshot.json 优先；缺失则解析旧 fewshot.yaml（ctx→scene 映射）——面板存盘写 json 即完成迁移。
+ * 文件缺失/损坏返回空列表。
+ */
+export async function readNpcFewshot(dataDir: string, worldId: string, handle: string): Promise<NpcFewshotRow[]> {
+  const dir = npcDir(dataDir, worldId, handle);
+  try {
+    const raw = (await readFile(join(dir, 'fewshot.json'), 'utf-8')).replace(/^﻿/, '');
+    const parsed = JSON.parse(raw) as NpcFewshotRow[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((r) => r && Array.isArray(r.examples))
+      .map((r) => ({ ...r, genre: asGenre(r.genre), examples: r.examples.map(String) }));
+  } catch {
+    /* json 缺失/损坏 → 试旧 yaml */
+  }
+  try {
+    const raw = (await readFile(join(dir, 'fewshot.yaml'), 'utf-8')).replace(/^﻿/, '');
+    const parsed = yaml.load(raw) as Array<{ genre?: unknown; ctx?: unknown; examples?: unknown }> | undefined;
+    if (!Array.isArray(parsed)) return [];
+    const rows: NpcFewshotRow[] = [];
+    for (const row of parsed) {
+      if (!row) continue;
+      const examples = Array.isArray(row.examples) ? row.examples.map(String).filter((e) => e.trim()) : [];
+      if (!examples.length) continue;
+      const scene = typeof row.ctx === 'string' && row.ctx.trim() ? row.ctx.trim() : undefined;
+      rows.push({ genre: asGenre(row.genre), ...(scene ? { scene } : {}), examples });
+    }
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
+/** 写某 NPC 的例帖库（fewshot.json，无 BOM；旧 yaml 保留不再被读）。 */
+export async function writeNpcFewshot(dataDir: string, worldId: string, handle: string, rows: NpcFewshotRow[]): Promise<void> {
+  const file = join(npcDir(dataDir, worldId, handle), 'fewshot.json');
+  await mkdir(dirname(file), { recursive: true });
+  const clean = rows
+    .filter((r) => r && Array.isArray(r.examples))
+    .map((r) => ({
+      genre: asGenre(r.genre),
+      ...(typeof r.scene === 'string' && r.scene.trim() ? { scene: r.scene.trim() } : {}),
+      examples: r.examples.map(String).filter((e) => e.trim()),
+      ...(typeof r.language === 'string' && r.language.trim() ? { language: r.language.trim() } : {}),
+    }))
+    .filter((r) => r.examples.length);
+  await writeFile(file, JSON.stringify(clean, null, 2), 'utf-8');
 }
 
 /** 读某 NPC 的自定义宏表（key→值）；文件缺失/损坏返回空表。 */

@@ -6,7 +6,7 @@ import { batchSystemBlocks, batchToolDefs } from '../agents/batch.js';
 import { RP_INSTRUCTION } from '../agents/rp.js';
 import { ROUND_MECHANICS, roundToolDefs } from '../systems/rp-round.js';
 import { mediaToolDefs } from '../llm/media-tools.js';
-import { RP_OUTPUT_RULES } from './persona-prompt.js';
+import { RP_IDENTITY, RP_OUTPUT_RULES } from './persona-prompt.js';
 import type { ToolDefinition } from '../llm/types.js';
 import type { PromptBlock } from './blocks.js';
 
@@ -41,9 +41,8 @@ export function describeAgentPrompts(): AgentPromptSchema {
     ['rp.live.events', '最近发生在你身上的'],
     ['rp.live.thread', '这串对话的来龙去脉'],
     ['rp.live.now', '当下'],
-    ['rp.examples', '腔调样本'],
+    ['rp.examples', '例帖库'],
     ['rp.extra', '补充说明'],
-    ['rp.language', '语言'],
     ['rp.task', '任务'],
   ].map(([k, l]) => anchor(k!, l!, 'system'));
 
@@ -57,6 +56,7 @@ export function describeAgentPrompts(): AgentPromptSchema {
         tools: toolMetas(mediaToolDefs()),
         blocks: [
           staticBlock('sys.preamble', '框架前言', 'system', ''),
+          staticBlock('rp.identity', '身份', 'system', RP_IDENTITY),
           ...rpDynamicAnchors,
           staticBlock('rp.output_rules', '输出规则', 'system', RP_OUTPUT_RULES),
           anchor('context_material', '备料', 'user'),
@@ -80,7 +80,8 @@ export function describeAgentPrompts(): AgentPromptSchema {
         blocks: [
           ...metasFrom(statusSystemBlocks(), 'system'),
           staticBlock('tools_hint', '工具引导', 'user', ''),
-          staticBlock('instructions', '收尾指令', 'user', '用 emit_param_ops 给出调整（没变化就发空 ops）。'),
+          staticBlock('instructions', '收尾指令', 'user',
+            'Report your judgement through emit_param_ops. If nothing meaningfully changed, submit an empty ops list.'),
         ],
       },
       { id: 'life', label: '生活推演', tools: toolMetas(lifeToolDefs()), blocks: metasFrom(lifeSystemBlocks(), 'system') },

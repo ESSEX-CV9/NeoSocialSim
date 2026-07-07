@@ -23,15 +23,15 @@ import { req } from '../systems/sm/util.js';
  * 无 worldId / token / rp 环节无可用模型时安全返回 null（调用方按 degradePolicy 降级）。
  */
 
-const INTENT_ZH: Record<ReplyIntent, string> = {
-  attack: '怼回去（敌意）',
-  mock: '嘲讽 / 玩梗',
-  support: '支持 / 捧场',
-  earnest: '认真讨论',
+const INTENT_EN: Record<ReplyIntent, string> = {
+  attack: 'hit back (hostile)',
+  mock: 'mock / meme it',
+  support: 'support / cheer',
+  earnest: 'discuss in earnest',
 };
 
 /**
- * 任务块按驱动模式分两档（设计 §3.1 任务块约定，导出供冒烟断言）：
+ * 任务块按驱动模式分两档（设计 §3.1 任务块约定，导出供冒烟断言；脚手架英文、引用内容原文保留）：
  * - 纯 LLM：只交代触发源（事实），不带立场指令、不带形态指令——发不发、怎么发她自己决定。
  * - 半 LLM：必须携带确定性立场层算出的意图与话题——RP 被告知立场，只把它演丰满，不自行决定敌对与否。
  */
@@ -40,29 +40,31 @@ export function buildTask(request: ContentRequest, target?: PromptTarget): strin
   const who = target ? `@${target.handle} ` : '';
   if (request.entity.profile.drivingMode === 'pure_llm') {
     if (parent) {
-      return `${who}发了这条：「${parent.text}」（来龙去脉见上）。写你对它的回复。`;
+      return `${who}posted this: 「${parent.text}」 (thread above). Write your reply to it.`;
     }
-    return '现在是你平时会发帖的时候。写一条你此刻想发的帖子。';
+    return 'It is one of your usual posting moments. Write the post you feel like posting right now.';
   }
   const parts: string[] = [];
-  parts.push(parent ? `回复 ${who}这条帖：「${parent.text}」` : '发一条顶层帖');
+  parts.push(parent ? `Reply to ${who}this post: 「${parent.text}」` : 'Write a top-level post.');
   // 形态指令（§5.3）：类别与篇幅由引擎抽样定好，RP 只把它演丰满；配图张数走下面的 media 行 + 工具注入。
   if (request.form) {
-    parts.push(`形态：${request.form.category}（${request.form.desc}），篇幅：${request.form.lengthTier}`);
+    parts.push(`Form: ${request.form.category} (${request.form.desc}); length: ${request.form.lengthTier}.`);
   }
-  if (request.intent) parts.push(`立场：${INTENT_ZH[request.intent]}——立场已由引擎定好，把它演丰满，不要自行改变敌友态度`);
+  if (request.intent) {
+    parts.push(`Stance: ${INTENT_EN[request.intent]} — the stance is already decided by the engine; act it out fully, never soften or flip it.`);
+  }
   if (request.topic) {
     const bound = Object.values(request.topic.bindings);
-    parts.push(`话题：${request.topic.scene}${bound.length ? `，围绕 ${bound.join('、')}` : ''}`);
+    parts.push(`Topic: ${request.topic.scene}${bound.length ? `, around ${bound.join('、')}` : ''}.`);
   }
   // 配图张数是引擎的形态决定（§6.2）；执行靠注入的媒体工具，任务块只交代要求。不配图时无此行也无工具。
   if (request.media) {
     parts.push(
-      `本帖配图，找 ${request.media.count} 张左右——先用媒体工具选定（attach_media 按编号），再写正文；` +
-        '找不到相称的可少配，但没选定的图不存在，正文不要指涉它',
+      `Attach about ${request.media.count} image(s): pick them with the media tools first (attach_media by candidate number), then write the text. ` +
+        'Fewer is fine if nothing fits — but an image you did not attach does not exist, so never reference it in the text.',
     );
   }
-  return `${parts.join('。')}。`;
+  return parts.join('\n');
 }
 
 export class LlmContentSource implements ContentSource {
@@ -126,11 +128,11 @@ export class LlmContentSource implements ContentSource {
         }
       }
 
-      // 3) 下行桥拼角色提示词（含近期窗口必给块；例帖按体裁过滤 + 每帖 rng 随机补足）
+      // 3) 下行桥拼角色提示词（含近期窗口必给块；例帖库全量分组渲染、本次体裁组在前）
       //    作者覆盖 'rp'（系统 + 用户指令 + 媒体工具说明）解析一次，喂给系统提示词与 RP 生成两处。
       const ovRp = resolveAgentOverride(this.dataDir, worldId, 'rp');
       const genre: BandExampleGenre = request.shape === 'reply' ? '回复' : request.shape === 'quote' ? '引用' : '帖子';
-      const prompt = buildPersonaPrompt(this.dataDir, worldId, entity, task, ctx.tuning, target, { live, genre, rng }, ovRp);
+      const prompt = buildPersonaPrompt(this.dataDir, worldId, entity, task, ctx.tuning, target, { live, genre }, ovRp);
 
       // 4) RP 生成。媒体工具注入闸（§6.2）：纯 LLM 恒注入（配不配归她）；
       //    半 LLM 仅当引擎的动作请求带 media 字段时注入——不注入则无从配图，不写"不要配图"式叮嘱。

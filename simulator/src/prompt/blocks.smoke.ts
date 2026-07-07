@@ -4,10 +4,11 @@ import type { AgentPromptOverride } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
 import type { ToolDefinition } from '../llm/types.js';
-import { blk, renderStream, renderXml, applyPromptOverrides, applyToolOverrides, type PromptBlock } from './blocks.js';
+import { blk, renderStream, renderXml, applyPromptOverrides, applyToolOverrides, fillPlaceholders, type PromptBlock } from './blocks.js';
 import { resolveAgentOverride } from './agent-prompt-config.js';
 import { describeAgentPrompts } from './agent-prompt-schema.js';
-import { buildCaSystem } from '../agents/ca.js';
+import { languageEnName, resolveContentLanguage } from './content-language.js';
+import { buildCaSystem, isCaNoMaterial } from '../agents/ca.js';
 import { buildStatusSystem } from '../agents/status.js';
 import { buildLifeSystem } from '../agents/life.js';
 import { buildBatchSystem, buildBatchUserMessage, type BatchRequest } from '../agents/batch.js';
@@ -28,16 +29,28 @@ function ok(cond: boolean, msg: string): void {
 }
 
 function run(): void {
-  // ── ① XML 分区结构 + 去工具复述（重构后，非逐字节零回归）──
-  const caSys = buildCaSystem();
-  ok(caSys.includes('<role>') && caSys.includes('内容检索 agent') && caSys.includes('<how_to_work>'), 'CA 系统提示词 XML 分区（role/how_to_work）');
-  ok(!caSys.includes('search_posts') && !caSys.includes('search_user_interactions'), 'CA 系统提示词不再逐个复述工具（下沉到 description）');
-  const batchSys = buildBatchSystem();
-  ok(batchSys.startsWith('<role>') && batchSys.includes('批量内容预写 agent') && batchSys.includes('<rules>'), 'batch 系统提示词 XML 分区');
+  // ── ① XML 分区结构 + 英文脚手架 + 占位符回填（设计 m5-agent-prompt-defaults）──
+  const caParams = { windowHours: 48, contentLanguage: 'Chinese' };
+  const caSys = buildCaSystem(caParams);
+  ok(caSys.includes('<role>') && caSys.includes('research assistant') && caSys.includes('<how_to_work>'), 'CA 系统提示词 XML 分区（role/how_to_work）');
+  ok(caSys.includes('<environment>') && caSys.includes('<examples>') && caSys.includes('Bad:'), 'CA 系统提示词含输入结构声明与好坏例对照');
+  ok(caSys.includes('last 48 in-world hours') && caSys.includes('briefing in Chinese') && !caSys.includes('{{'), 'CA 占位符回填（windowHours/contentLanguage）');
+  const batchSys = buildBatchSystem({ contentLanguage: 'Chinese' });
+  ok(batchSys.startsWith('<role>') && batchSys.includes('bulk content-writing agent') && batchSys.includes('<rules>'), 'batch 系统提示词 XML 分区');
+  ok(batchSys.includes('Write every item in Chinese.'), 'batch 输出语言占位符回填');
   const statusSys = buildStatusSystem();
-  ok(statusSys.includes('<role>') && statusSys.includes('<how_to_adjust>') && statusSys.includes('<rules>'), 'Status 系统提示词 XML 分区');
-  const lifeSys = buildLifeSystem();
-  ok(lifeSys.includes('<role>') && lifeSys.includes('<how_to_work>') && lifeSys.includes('<narrative>'), '生活推演系统提示词 XML 分区');
+  ok(statusSys.includes('<role>') && statusSys.includes('<how_to_adjust>') && statusSys.includes('<rules>') && statusSys.includes('<examples>'), 'Status 系统提示词 XML 分区（含好坏例）');
+  const lifeSys = buildLifeSystem({ contentLanguage: 'Chinese' });
+  ok(lifeSys.includes('<role>') && lifeSys.includes('<environment>') && lifeSys.includes('<how_to_work>') && lifeSys.includes('<narrative>'), '生活推演系统提示词 XML 分区（含输入结构声明）');
+  ok(lifeSys.includes('Write all narration in Chinese'), '生活推演内容语言回填');
+
+  // CA 空料哨兵
+  ok(isCaNoMaterial('No additional material.') && isCaNoMaterial(' "no additional material" '), 'CA 空料哨兵识别（含引号/无句点变体）');
+  ok(!isCaNoMaterial('Two facts: ... No additional material beyond these.'), 'CA 空料哨兵不误伤正常材料');
+
+  // 内容语言解析
+  ok(languageEnName('zh') === 'Chinese' && languageEnName('xx') === 'xx', '语言码→英文名（未知码原样）');
+  ok(resolveContentLanguage(loadConfig().dataDir, 'nonexist-world', 'ja') === 'Japanese', '账号语言优先于世界默认');
 
   const cfg = loadConfig();
   const WORLD = 'blocks-smoke';
@@ -50,20 +63,28 @@ function run(): void {
   const baseUser = buildBatchUserMessage(looseReq, tuning);
   ok(baseUser.includes('<topic>\n测试话题\n大家聊什么\n</topic>'), 'batch 用户消息话题 XML 块');
   ok(baseUser.includes('<stance_mix>') && baseUser.includes('submit_inventory') && !baseUser.includes('【'), 'batch 用户消息 XML 化（含配比与任务、无【】）');
+  ok(baseUser.includes('write 3 top-level posts') && baseUser.includes('5 bystander replies') && !baseUser.includes('{{'), 'batch 任务块条数占位符回填');
+  ok(!baseUser.includes('<language>'), 'batch 语言数据块退役（并入系统 rules）');
 
   // ── ② 块覆盖合并（键=XML 标签名）──
   const ovRole: AgentPromptOverride = { blocks: { role: { override: '改写的角色说明' } } };
-  ok(buildBatchSystem(ovRole).includes('<role>\n改写的角色说明\n</role>'), '静态块 override 整替生效');
+  ok(buildBatchSystem({ contentLanguage: 'Chinese' }, ovRole).includes('<role>\n改写的角色说明\n</role>'), '静态块 override 整替生效');
   const ovAfter: AgentPromptOverride = { blocks: { rules: { after: '追加尾注' } } };
-  ok(buildBatchSystem(ovAfter).includes('立场标记。\n追加尾注\n</rules>'), '块 after 插入生效');
+  ok(buildBatchSystem({ contentLanguage: 'Chinese' }, ovAfter).includes('in Chinese.\n追加尾注\n</rules>'), '块 after 插入生效');
   const ovBefore: AgentPromptOverride = { blocks: { role: { before: '开场白' } } };
-  ok(buildBatchSystem(ovBefore).includes('<role>\n开场白\n你是一个'), '块 before 插入生效');
+  ok(buildBatchSystem({ contentLanguage: 'Chinese' }, ovBefore).includes('<role>\n开场白\nYou are a bulk'), '块 before 插入生效');
   const ovOrder: AgentPromptOverride = { order: { system: ['rules', 'role'] } };
-  ok(buildBatchSystem(ovOrder).startsWith('<rules>'), 'order 重排 system 块生效');
+  ok(buildBatchSystem({ contentLanguage: 'Chinese' }, ovOrder).startsWith('<rules>'), 'order 重排 system 块生效');
+  const ovLangInOverride: AgentPromptOverride = { blocks: { rules: { override: '规则改写，语言 {{contentLanguage}}。' } } };
+  ok(buildBatchSystem({ contentLanguage: 'Japanese' }, ovLangInOverride).includes('语言 Japanese。'), '作者覆盖文里的占位符同样回填');
   const ovDynOverride: AgentPromptOverride = { blocks: { topic: { override: '不该生效' } } };
   ok(buildBatchUserMessage(looseReq, tuning, ovDynOverride) === baseUser, '动态块 override 被忽略');
   const ovDynBefore: AgentPromptOverride = { blocks: { topic: { before: '重点提示' } } };
   ok(buildBatchUserMessage(looseReq, tuning, ovDynBefore).includes('<topic>\n重点提示\n测试话题'), '动态块 before 插入生效');
+
+  // 纯函数 fillPlaceholders
+  const filled = fillPlaceholders([blk('t', 'T', 'static', 'a {{x}} b {{missing}}', 'g')], { x: 7 });
+  ok(filled[0]!.text === 'a 7 b {{missing}}', 'fillPlaceholders：有参回填、缺参原样保留');
 
   // 纯函数 applyPromptOverrides
   const raw: PromptBlock[] = [blk('a', 'A', 'static', 'aa'), blk('b', 'B', 'dynamic', 'bb'), blk('c', 'C', 'static', 'cc')];
