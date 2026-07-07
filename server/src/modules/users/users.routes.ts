@@ -22,6 +22,7 @@ const updateProfileBodySchema = {
     avatarMediaId: { type: ['integer', 'null'] },
     bannerMediaId: { type: ['integer', 'null'] },
     verified: { type: 'string', enum: ['none', 'personal', 'org'] },
+    verifiedAt: { type: 'integer' },
     website: { type: ['string', 'null'], maxLength: 200 },
     location: { type: ['string', 'null'], maxLength: 50 },
     birthDate: { type: ['string', 'null'], maxLength: 10 },

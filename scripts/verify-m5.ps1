@@ -84,6 +84,20 @@ try {
   Assert "follower injection missing user 404" ((Get-StatusCode { Post-Admin "$api/admin/users/99999/follower-count" @{ injected = 1 } }) -eq 404)
   Post-Admin "$api/admin/users/$aliceId/follower-count" @{ injected = 0 } | Out-Null  # 复位，不污染后续断言
 
+  # === Verified At (manual setting) ===
+  Write-Output "`n--- Verified At ---"
+  $aliceTok = @{ Authorization = "Bearer $($alice.token)"; 'Content-Type' = $json }
+  $vt1 = 1462060800000
+  $vr = Invoke-RestMethod -Method Patch -Uri "$api/users/me" -Headers $aliceTok -Body (@{ verified = 'personal'; verifiedAt = $vt1 } | ConvertTo-Json)
+  Assert "verifiedAt explicit value on verify" ($vr.user.verifiedAt -eq $vt1)
+  $vt2 = 1525132800000
+  $vr = Invoke-RestMethod -Method Patch -Uri "$api/users/me" -Headers $aliceTok -Body (@{ verifiedAt = $vt2 } | ConvertTo-Json)
+  Assert "verifiedAt time-only update keeps type" (($vr.user.verified -eq 'personal') -and ($vr.user.verifiedAt -eq $vt2))
+  $vr = Invoke-RestMethod -Method Patch -Uri "$api/users/me" -Headers $aliceTok -Body (@{ verified = 'personal' } | ConvertTo-Json)
+  Assert "verifiedAt unchanged when omitted" ($vr.user.verifiedAt -eq $vt2)
+  $vr = Invoke-RestMethod -Method Patch -Uri "$api/users/me" -Headers $aliceTok -Body (@{ verified = 'none' } | ConvertTo-Json)
+  Assert "verifiedAt cleared on unverify" ($null -eq $vr.user.verifiedAt)
+
   # === Admin Import ===
   Write-Output "`n--- Admin Import ---"
   $import = Post-Admin "$api/admin/import" @{

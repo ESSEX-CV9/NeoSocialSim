@@ -102,12 +102,17 @@ export class UsersService {
       throw new ValidationError('出生日期格式须为 YYYY-MM-DD');
     }
     const { db, clock } = this.worldManager.current();
-    // 认证状态变化时记录"通过认证"的模拟时间（取消认证清空）
+    // 认证时间：取消认证清空；已认证态下作者可手动指定（回溯资历）；状态变化未指定则取世界时钟现值
     let verifiedAt: number | null | undefined;
-    if (patch.verified !== undefined) {
+    if (patch.verified !== undefined || patch.verifiedAt !== undefined) {
       const row = usersRepo.findById(db, userId);
-      if (row && row.verified !== patch.verified) {
-        verifiedAt = patch.verified === 'none' ? null : clock.now();
+      const nextVerified = patch.verified ?? (row?.verified as VerifiedType | undefined) ?? 'none';
+      if (nextVerified === 'none') {
+        if (row && row.verified !== 'none') verifiedAt = null;
+      } else if (patch.verifiedAt !== undefined) {
+        verifiedAt = patch.verifiedAt;
+      } else if (row && row.verified !== nextVerified) {
+        verifiedAt = clock.now();
       }
     }
     const emptyToNull = (v: string | null | undefined) => {

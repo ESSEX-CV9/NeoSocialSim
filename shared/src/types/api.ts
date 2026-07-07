@@ -24,6 +24,11 @@ export interface UpdateProfileRequest {
   bannerMediaId?: number | null;
   /** 认证标识（模拟器内自助设定） */
   verified?: VerifiedType;
+  /**
+   * 认证时间（模拟时间毫秒），仅当结果认证状态非 none 时生效：
+   * 给了就用它（新设认证或单独改已有认证的时间均可）；省略 = 状态变化时取世界时钟现值。
+   */
+  verifiedAt?: number;
   /** 个人链接；空串或 null = 清除。无协议前缀时服务端补 https:// */
   website?: string | null;
   /** 位置（自由文本）；空串或 null = 清除 */

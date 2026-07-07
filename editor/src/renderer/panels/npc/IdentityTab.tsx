@@ -15,11 +15,21 @@ const VERIFIED: { value: VerifiedType; label: string }[] = [
   { value: 'org', label: '机构（金标）' },
 ];
 
+/** 模拟时间毫秒 ↔ datetime-local 值（本地时区口径，与 parseSimDate 一致） */
+function msToLocalInput(ms: number | null): string {
+  if (ms == null) return '';
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function IdentityTab({ userId, handle, worldId }: { userId: number; handle: string; worldId: string | null }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
   const [verified, setVerified] = useState<VerifiedType>('none');
+  const [verifiedAtInput, setVerifiedAtInput] = useState('');
+  const [verifiedAtDirty, setVerifiedAtDirty] = useState(false);
   const [avatarMediaId, setAvatarMediaId] = useState<number | null>(null);
   const [bannerMediaId, setBannerMediaId] = useState<number | null>(null);
   const [picking, setPicking] = useState<'avatar' | 'banner' | null>(null);
@@ -31,6 +41,8 @@ export function IdentityTab({ userId, handle, worldId }: { userId: number; handl
     setDisplayName(u.displayName);
     setBio(u.bio);
     setVerified(u.verified);
+    setVerifiedAtInput(msToLocalInput(u.verifiedAt));
+    setVerifiedAtDirty(false);
     setAvatarMediaId(u.avatarMediaId);
     setBannerMediaId(u.bannerMediaId);
   }
@@ -66,10 +78,14 @@ export function IdentityTab({ userId, handle, worldId }: { userId: number; handl
     setBusy(true);
     setMsg(null);
     try {
+      const verifiedAtMs = verifiedAtInput ? new Date(verifiedAtInput).getTime() : NaN;
       const res = await api(`/api/npc/${userId}/identity`, 'PATCH', {
         displayName: displayName.trim(),
         bio,
         verified,
+        ...(verified !== 'none' && verifiedAtDirty && Number.isFinite(verifiedAtMs)
+          ? { verifiedAt: verifiedAtMs }
+          : {}),
       });
       const data = (await res.json().catch(() => ({}))) as { user?: UserProfile; error?: string };
       if (res.ok && data.user) {
@@ -131,6 +147,20 @@ export function IdentityTab({ userId, handle, worldId }: { userId: number; handl
           ))}
         </select>
       </Field>
+      {verified !== 'none' && (
+        <Field label="认证时间">
+          <input
+            type="datetime-local"
+            className={`${input} w-56`}
+            value={verifiedAtInput}
+            onChange={(e) => {
+              setVerifiedAtInput(e.target.value);
+              setVerifiedAtDirty(true);
+            }}
+          />
+          <p className="text-(--dim) text-[11px] mt-1">世界内的模拟时间；不改则保持原值，新设认证未填时取世界当前时间。</p>
+        </Field>
+      )}
 
       <div className="flex items-center gap-2 pt-1">
         <button className={btnPrimary} disabled={busy} onClick={() => void save()}>
