@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview';
 import type { PostView, InteractionEvent, UserSummary, NarrativeEvent } from '@socialsim/shared';
-import { useSelectedBlock, setSelectedBlock } from '../state/selection.js';
+import { useSelectedBlock, setSelectedBlock, setSelectedStory } from '../state/selection.js';
 import { ACTION_COLOR, formatSimTime } from './trace-meta.js';
 import { Avatar } from './Avatar.js';
 import { CheckGlyph } from '../ui.js';
@@ -9,7 +9,6 @@ import { type TimelineBlock, interactionKey, interactionToBlock, postToBlock, bl
 import {
   NARRATIVE_LANE,
   NarrativeDialog,
-  StoryDetailDialog,
   buildStoryItems,
   computeStoryLayout,
   fetchStory,
@@ -146,7 +145,6 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
   const [dim, setDim] = useState<'account' | 'story'>('account');
   const [story, setStory] = useState<StoryData>({ narrative: [], lifelines: [], intents: [] });
   const [editingNarrative, setEditingNarrative] = useState<{ ev: NarrativeEvent | null } | null>(null);
-  const [storyDetail, setStoryDetail] = useState<StoryItem | null>(null);
   const [worldId, setWorldId] = useState<string | null>(null);
   const selected = useSelectedBlock();
   const [error, setError] = useState<string | null>(null);
@@ -341,6 +339,7 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
           worldRef.current = id;
           setWorldId(id);
           setSelectedBlock(null);
+          setSelectedStory(null);
           await loadInitial();
         } else if (alive && followingRef.current) {
           // 跟随时把覆盖区间往"现在"扩，拉入新产生的内容。
@@ -947,7 +946,7 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
                   );
                 })}
 
-                {/* 剧情维度：旁白事件（点击编辑）+ 生活线横条 + 意向块（点击看详情） */}
+                {/* 剧情维度：旁白/生活线/意向块，点击设选中态、在检视器里显示与编辑（不弹窗） */}
                 {dim === 'story' && storyVisible.map((x) => {
                   const pl = layout.place.get(x.key);
                   if (!pl) return null;
@@ -966,7 +965,7 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
                   return (
                     <button
                       key={x.key}
-                      onClick={() => (x.kind === 'narrative' ? setEditingNarrative({ ev: x.narrative! }) : setStoryDetail(x))}
+                      onClick={() => setSelectedStory({ item: x, laneName: storyLaneName(x.lane) })}
                       title={`${storyLaneName(x.lane)} · ${formatSimTime(x.from)}${x.to > x.from ? ` → ${formatSimTime(x.to)}` : ''}`}
                       style={style}
                       className="rounded-md px-2 flex items-center text-[11px] whitespace-nowrap overflow-hidden cursor-pointer hover:brightness-110 z-10"
@@ -997,7 +996,7 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
         </div>
       )}
 
-      {/* 旁白编辑 / 剧情详情对话框（自绘浮层，禁原生弹窗） */}
+      {/* 新增旁白对话框（自绘浮层，禁原生弹窗）；既有剧情块的编辑在检视器 */}
       {editingNarrative && (
         <NarrativeDialog
           ev={editingNarrative.ev}
@@ -1006,9 +1005,6 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
           onDelete={editingNarrative.ev ? () => void putNarrative(story.narrative.filter((e) => e.id !== editingNarrative.ev!.id)) : undefined}
           onClose={() => setEditingNarrative(null)}
         />
-      )}
-      {storyDetail && (
-        <StoryDetailDialog item={storyDetail} laneName={storyLaneName(storyDetail.lane)} onClose={() => setStoryDetail(null)} />
       )}
     </div>
   );

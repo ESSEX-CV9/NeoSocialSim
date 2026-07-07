@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview';
 import type { PostView, StoredSimTraceEvent } from '@socialsim/shared';
-import { useSelectedBlock, setSelectedBlock } from '../state/selection.js';
+import { useSelectedBlock, setSelectedBlock, useSelectedStory } from '../state/selection.js';
 import type { TimelineBlock, PostBlock, LikeBlock, RepostBlock, FollowBlock } from './timeline-model.js';
 import { formatSimTime, ACTION_LABEL } from './trace-meta.js';
 import { Avatar } from './Avatar.js';
+import { StoryInspector } from './story-inspector.js';
 
 /**
  * 检视器：展示当前选中块的详情（样式对齐 docs/editor-mockup.html）。
  * 帖子块→帖子预览；赞/转块→互动者 + 被作用帖预览；关注块→关注者 + 被关注者。
  * 帖子/赞/转块下附**决策轨迹"为什么"**（T.4）：若该动作是模拟器做的，按 postId / (actor+目标帖+动作)
  * 关联 sim-trace.db 的轨迹，展示意图/形态/池/配图原因等决策依据；真人或种子内容无轨迹。
+ * 剧情维度的选中（旁白/生活线/意向）走 StoryInspector：就地显示并直接编辑，不弹窗。
  */
 
 /** 时间窗兜底半宽：老数据无 postId 时按 simTime≈createdAt 取最接近的轨迹。 */
@@ -92,7 +94,10 @@ function useBlockTrace(block: TimelineBlock | null): { trace: StoredSimTraceEven
 }
 export function InspectorPanel(_props: IDockviewPanelProps) {
   const block = useSelectedBlock();
+  const storySel = useSelectedStory();
   const { trace, loading } = useBlockTrace(block);
+
+  if (storySel) return <StoryInspector sel={storySel} />;
 
   if (!block) {
     return (

@@ -266,45 +266,4 @@ export function NarrativeDialog({
   );
 }
 
-/** 生活线/意向的只读详情（运行态手改在 NPC 设计器的「生活线」页签）。 */
-export function StoryDetailDialog({ item, laneName, onClose }: { item: StoryItem; laneName: string; onClose: () => void }) {
-  const e = item.entry;
-  const i = item.intent;
-  return (
-    <div className={overlayCls} onMouseDown={onClose}>
-      <div className={cardCls} onMouseDown={(ev) => ev.stopPropagation()}>
-        <div className="flex items-center gap-2 mb-2">
-          <i className={i ? 'ri-alarm-line text-(--blue)' : 'ri-seedling-line text-(--blue)'} />
-          <span className="font-semibold text-sm">{item.label}</span>
-          <span className="text-(--dim)">{laneName}</span>
-        </div>
-        {e && (
-          <div className="space-y-2">
-            <p className="text-(--dim)">
-              {e.visibility === 'private' ? '未公开的私事 · ' : ''}
-              {e.archived ? `已完结（${formatSimTime(e.archivedAt ?? e.updatedAt)}）` : '进行中'} · 自 {formatSimTime(e.startedAt)} · 更新于 {formatSimTime(e.updatedAt)}
-            </p>
-            <p className="whitespace-pre-wrap leading-relaxed">{e.status}</p>
-            {e.archiveSummary && <p className="text-(--dim)">一行索引：{e.archiveSummary}</p>}
-            {e.media?.length ? (
-              <div className="text-(--dim)">
-                关联素材：{e.media.map((m, k) => <span key={k} className="mr-2">{m.note ?? m.url ?? m.mediaId}</span>)}
-              </div>
-            ) : null}
-            <p className="text-(--dim)">运行态手改在「NPC 设计器 → 生活线」页签。</p>
-          </div>
-        )}
-        {i && (
-          <div className="space-y-2">
-            <p className="text-(--dim)">角色自排的待发计划 · 预计 {formatSimTime(i.dueAt)}{i.lineId ? ` · 关于「${i.lineId}」` : ''}</p>
-            <p className="whitespace-pre-wrap">{i.note}</p>
-            <p className="text-(--dim)">到点会唤起该角色的发帖回合；是否发、怎么发由角色当场决定。</p>
-          </div>
-        )}
-        <div className="mt-3">
-          <button onClick={onClose} className={`${btnCls} border-(--border) text-(--dim) hover:bg-[#22262b]`}>关闭</button>
-        </div>
-      </div>
-    </div>
-  );
-}
+// 生活线/意向的只读详情弹窗已退役：剧情块点击设跨面板选中态，显示与编辑都在检视器（story-inspector.tsx）。
