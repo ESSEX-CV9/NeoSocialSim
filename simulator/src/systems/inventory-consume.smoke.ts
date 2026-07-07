@@ -308,10 +308,10 @@ async function run(): Promise<void> {
   ok(store.listInventory({ topic: '已删话题', kind: 'package' }).items.length === 0, 'E11 僵尸打包（话题不在注册表）被退役、不堵队列');
   ok(rOrphan.api.posts.length === 4, 'E11b 僵尸清理后有效打包照常发满');
 
-  // E12：发布计划审计带各楼正文（观测面板可见这串要发什么，不止 meta）。
+  // E12：发布计划审计（kind='publish'，与补货 'batch' 分开）带各楼正文（观测面板可见这串要发什么，不止 meta）。
   trace.close();
   const tdb = new Database(path.join(worldDir, 'sim-trace.db'), { readonly: true });
-  const prows = tdb.prepare("SELECT detail FROM gm_agent_log WHERE task_label LIKE 'Publish:%'").all() as { detail: string }[];
+  const prows = tdb.prepare("SELECT detail FROM gm_agent_log WHERE kind = 'publish'").all() as { detail: string }[];
   tdb.close();
   const pdetails = prows.map((r) => JSON.parse(r.detail) as { items?: { text?: string; shape?: string }[] });
   ok(

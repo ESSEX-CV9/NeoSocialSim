@@ -6,7 +6,7 @@ import { formatSimTime } from './trace-meta.js';
  * Agent 记录面板（重建"看 agent 怎么跑"，设计 docs/llm-layer/m5-context-assembly.md §9 /
  * m5-editor-design §6）：把每个 LLM agent 的完整过程摊开供回放审计——提示词、工具调用链、
  * 产出/落库操作。数据源 = 编辑器后端 GET /api/agent-logs（gm_agent_log 表：CA 备料 ca /
- * RP 回合 rp_round / 生活线推演 life / 状态回写 status_writeback / 批量生成与发布 batch）。
+ * RP 回合 rp_round / 生活线推演 life / 状态回写 status_writeback / 批量生成 batch / 打包发布 publish）。
  * 左列表（按 kind 过滤 + beforeId 向早翻页）｜右详情回放。
  */
 
@@ -26,8 +26,9 @@ const KIND_META: Record<string, { label: string; color: string }> = {
   life: { label: '生活线推演', color: 'var(--amber)' },
   status_writeback: { label: '状态回写', color: '#7e6bd6' },
   batch: { label: '批量生成', color: '#22b8cf' },
+  publish: { label: '打包发布', color: '#e0823d' },
 };
-const KIND_FILTERS = ['all', 'ca', 'rp_round', 'life', 'status_writeback', 'batch'] as const;
+const KIND_FILTERS = ['all', 'ca', 'rp_round', 'life', 'status_writeback', 'batch', 'publish'] as const;
 
 const POLL_MS = 4000;
 const LIST_LIMIT = 100;
@@ -179,7 +180,7 @@ export function AgentRunsPanel(_props: IDockviewPanelProps) {
         {error && <p className="px-3 py-2 text-(--pink)">编辑器后端不可达：{error}</p>}
         <div className="flex-1 overflow-y-auto">
           {merged.length === 0 && !error && (
-            <p className="px-3 py-3 text-(--dim)">还没有记录——agent 运行（备料 / 回合 / 推演 / 回写 / 批量生成）后会出现在这里。</p>
+            <p className="px-3 py-3 text-(--dim)">还没有记录——agent 运行（备料 / 回合 / 推演 / 回写 / 批量生成 / 打包发布）后会出现在这里。</p>
           )}
           {merged.map((r) => {
             const meta = KIND_META[r.kind];
@@ -190,11 +191,11 @@ export function AgentRunsPanel(_props: IDockviewPanelProps) {
                 className={`block w-full text-left px-3 py-2 border-b border-[#15171b] hover:bg-[#1a1d22] cursor-pointer ${selId === r.id ? 'bg-[#1a2230]' : ''}`}
               >
                 <div className="flex items-center gap-1.5">
-                  <span className="px-1 rounded text-[10px] border" style={{ color: meta?.color ?? 'var(--dim)', borderColor: meta?.color ?? 'var(--border)' }}>
+                  <span className="px-1 rounded text-[10px] border shrink-0 whitespace-nowrap" style={{ color: meta?.color ?? 'var(--dim)', borderColor: meta?.color ?? 'var(--border)' }}>
                     {meta?.label ?? r.kind}
                   </span>
-                  <span className="text-(--dim)">{r.taskLabel}</span>
-                  <span className="text-(--dim) ml-auto tabular-nums">{formatSimTime(r.simTime)}</span>
+                  <span className="text-(--dim) truncate min-w-0 flex-1" title={r.taskLabel}>{r.taskLabel}</span>
+                  <span className="text-(--dim) shrink-0 tabular-nums">{formatSimTime(r.simTime)}</span>
                 </div>
                 <div className="mt-0.5 truncate">{r.summary ?? '（无摘要）'}</div>
               </button>

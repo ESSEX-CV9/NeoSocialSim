@@ -71,10 +71,11 @@ export class PackagePublisher implements System {
     const planId = this.store.createPublishPlan(item.id, item.topic, nodes, simNow, simNow, item.language);
     if (planId === null) return;
     // 审计带上各楼正文（观测面板要能看到这串到底要发什么，不止 meta；items 形与补货审计一致供面板卡片渲染）。
+    // kind='publish' 与补货 'batch' 分开（生成与发布是两类事，面板分开筛）。
     this.trace.emitAgentLog({
       at: Date.now(),
       simTime: simNow,
-      kind: 'batch',
+      kind: 'publish',
       taskLabel: `Publish:${item.topic}`,
       summary: `打包发布计划 #${planId}：${nodes.length} 楼`,
       detail: JSON.stringify({
