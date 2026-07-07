@@ -69,6 +69,22 @@ interface DetailLogStep {
   tokens?: { input?: number; output?: number };
 }
 
+/** batch 补货 detail.items 的条目形（打包树节点递归）。 */
+interface BatchPkgNode {
+  text?: string;
+  stance?: string;
+  genre?: string;
+  replies?: BatchPkgNode[];
+}
+interface BatchItemRow {
+  kind?: string;
+  shape?: string;
+  stance?: string;
+  genre?: string;
+  text?: string;
+  pkg?: BatchPkgNode;
+}
+
 export function AgentRunsPanel(_props: IDockviewPanelProps) {
   const [rows, setRows] = useState<AgentLogRow[]>([]);
   const [older, setOlder] = useState<AgentLogRow[]>([]);
@@ -227,9 +243,10 @@ function RunDetail({ row }: { row: AgentLogRow }) {
     detail = null;
   }
   const log = Array.isArray(detail?.log) ? (detail.log as DetailLogStep[]) : [];
+  const batchItems = Array.isArray(detail?.items) ? (detail.items as BatchItemRow[]) : [];
   const rest: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(detail ?? {})) {
-    if (k === 'log' || TEXT_FIELDS.some(([f]) => f === k)) continue;
+    if (k === 'log' || k === 'items' || TEXT_FIELDS.some(([f]) => f === k)) continue;
     rest[k] = v;
   }
   return (
@@ -255,6 +272,16 @@ function RunDetail({ row }: { row: AgentLogRow }) {
           <div className="space-y-1">
             {log.map((s, i) => (
               <LogStep key={i} step={s} index={i} />
+            ))}
+          </div>
+        </section>
+      )}
+      {batchItems.length > 0 && (
+        <section>
+          <div className="font-semibold mb-1">入库条目（{batchItems.length} 条）</div>
+          <div className="space-y-1">
+            {batchItems.map((it, i) => (
+              <BatchItemCard key={i} item={it} />
             ))}
           </div>
         </section>
@@ -336,6 +363,47 @@ function Collapsible({ title, text, defaultOpen }: { title: string; text: string
         </pre>
       )}
     </section>
+  );
+}
+
+/** 一条补货入库条目：标记 chips + 正文；打包件递归摊开整棵回复树。 */
+function BatchItemCard({ item }: { item: BatchItemRow }) {
+  return (
+    <div className="border border-(--border) rounded p-2 bg-(--panel)">
+      <div className="flex items-center gap-1.5 flex-wrap mb-1">
+        {item.kind === 'package' && <Chip text="打包串" color="#22b8cf" />}
+        {item.shape && <Chip text={item.shape} />}
+        {item.stance && <Chip text={item.stance} />}
+        {item.genre && <Chip text={item.genre} />}
+      </div>
+      <p className="whitespace-pre-wrap wrap-break-word leading-relaxed">{item.text}</p>
+      {item.pkg?.replies?.length ? <PkgReplies nodes={item.pkg.replies} depth={1} /> : null}
+    </div>
+  );
+}
+
+function PkgReplies({ nodes, depth }: { nodes: BatchPkgNode[]; depth: number }) {
+  return (
+    <div className="mt-1 space-y-1" style={{ marginLeft: Math.min(depth, 4) * 12 }}>
+      {nodes.map((n, i) => (
+        <div key={i} className="border-l-2 border-(--border) pl-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {n.stance && <Chip text={n.stance} />}
+            {n.genre && <Chip text={n.genre} />}
+          </div>
+          <p className="whitespace-pre-wrap wrap-break-word leading-relaxed">{n.text}</p>
+          {n.replies?.length ? <PkgReplies nodes={n.replies} depth={depth + 1} /> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Chip({ text, color }: { text: string; color?: string }) {
+  return (
+    <span className="px-1 rounded text-[10px] border" style={{ color: color ?? 'var(--dim)', borderColor: color ?? 'var(--border)' }}>
+      {text}
+    </span>
   );
 }
 

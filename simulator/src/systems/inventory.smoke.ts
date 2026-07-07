@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import Database from 'better-sqlite3';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
 import { NpcStateStore } from '../state/npc-state-store.js';
@@ -188,9 +189,18 @@ async function run(): Promise<void> {
   ok(lowOut === 'Task expired', 'F1 low 超过 tuning 软过期即作废');
   ok((await normalP) === 'normal-done', 'F2 normal 在默认期限内照常执行');
 
+  console.log('G. 补货审计带内容全文（观测面板可见具体补了什么）');
+  trace.close();
+  const tdb = new Database(path.join(worldDir, 'sim-trace.db'), { readonly: true });
+  const brows = tdb.prepare("SELECT detail FROM gm_agent_log WHERE kind = 'batch'").all() as { detail: string }[];
+  tdb.close();
+  const bdetails = brows.map((r) => JSON.parse(r.detail) as { userMessage?: string; items?: { text?: string; pkg?: { replies?: unknown[] } }[] });
+  ok(bdetails.length >= 3 && bdetails.every((d) => typeof d.userMessage === 'string' && d.userMessage!.length > 0), 'G1 每条补货审计带生成请求全文');
+  ok(bdetails.every((d) => (d.items?.length ?? 0) > 0 && d.items!.every((i) => typeof i.text === 'string' && i.text.length > 0)), 'G2 每条补货审计带入库条目全文');
+  ok(bdetails.some((d) => d.items!.some((i) => (i.pkg?.replies?.length ?? 0) > 0)), 'G3 打包件审计带整棵回复树');
+
   console.log(`\n${passed} passed, ${failed} failed`);
   store.close();
-  trace.close();
   rmSync(worldDir, { recursive: true, force: true });
   if (failed > 0) process.exit(1);
 }

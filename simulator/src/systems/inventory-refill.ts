@@ -8,7 +8,7 @@ import type { NpcStateStore, NewInventoryItem } from '../state/npc-state-store.j
 import type { ApiClient } from '../api-client.js';
 import type { TraceSink } from '../trace/trace-sink.js';
 import type { Entity, System, TickContext } from '../ecs/types.js';
-import { runBatchGeneration, type BatchRequest } from '../agents/batch.js';
+import { buildBatchUserMessage, runBatchGeneration, type BatchRequest } from '../agents/batch.js';
 import { loadIdentity } from '../ambient/identity/word-banks.js';
 import { req } from './sm/util.js';
 import { logger } from '../logger.js';
@@ -178,13 +178,28 @@ export class InventoryRefill implements System {
           });
         }
         const n = this.store.insertInventoryItems(items, simNow);
+        // 审计带上生成请求全文与入库条目全文（观测面板要能看到具体补了什么，不止 meta 统计）。
         this.trace.emitAgentLog({
           at: Date.now(),
           simTime: simNow,
           kind: 'batch',
           taskLabel: `Batch:${request.topic}(${request.mode})`,
           summary: `补水入库 ${n} 条（${lifespan}）`,
-          detail: JSON.stringify({ request, inserted: n, looseCount: result.loose.length, hasPackage: !!result.pkg }),
+          detail: JSON.stringify({
+            request,
+            userMessage: buildBatchUserMessage(request, this.tuning),
+            inserted: n,
+            looseCount: result.loose.length,
+            hasPackage: !!result.pkg,
+            items: items.map((it) => ({
+              kind: it.kind,
+              shape: it.shape,
+              stance: it.stance,
+              ...(it.genre ? { genre: it.genre } : {}),
+              text: it.text,
+              ...(it.pkg ? { pkg: it.pkg } : {}),
+            })),
+          }),
         });
         logger.info(`📦 库存补水 ${request.topic}(${request.mode})：入库 ${n} 条`);
       } catch (err) {
