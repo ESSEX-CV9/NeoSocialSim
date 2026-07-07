@@ -9,6 +9,7 @@ import type { NpcStateStore } from '../state/npc-state-store.js';
 import type { ToolDefinition } from '../llm/types.js';
 import type { ToolExecutor } from '../llm/tools.js';
 import { AgentRuntime } from '../llm/agent-runtime.js';
+import { blk, renderStream, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
 import { MediaSession, createMediaToolExecutor, mediaToolDefs } from '../llm/media-tools.js';
 import { MediaVision } from '../llm/vision.js';
 import { assembleLiveContext } from '../prompt/live-context.js';
@@ -243,7 +244,7 @@ export class RpRoundRunner {
       const outcome: RoundOutcome = { likes: 0, intentsAdded: 0, mediaCount: 0 };
       let replyRootId: string | undefined; // submit_reply 校验时顺手取父帖串根，供 commit 落 meta
       const executor: ToolExecutor = {
-        definitions: [...roundToolDefs(), ...mediaToolDefs()],
+        definitions: applyToolOverrides([...roundToolDefs(), ...mediaToolDefs()], undefined),
         execute: async (name, input, toolCtx) => {
           try {
             switch (name) {
@@ -304,10 +305,13 @@ export class RpRoundRunner {
           }
         },
       };
+      const roundBlocks: PromptBlock[] = [];
+      if (material.trim()) roundBlocks.push(blk('data.material', '备料', 'dynamic', `【备料】\n${material.trim()}`));
+      roundBlocks.push(blk('rp.mechanics', '回合玩法', 'static', ROUND_MECHANICS));
       const runtime = new AgentRuntime(rp.provider, executor);
       const res = await runtime.run({
         systemPrompt: prompt.system,
-        userMessage: `${material.trim() ? `【备料】\n${material.trim()}\n\n` : ''}${ROUND_MECHANICS}`,
+        userMessage: renderStream(applyPromptOverrides('user', roundBlocks, undefined)),
         toolContext: { token: entity.auth.token, adminToken: this.adminToken, userId: uid, handle },
         model: rp.model,
         maxSteps: req<number>(this.tuning, 'life.rpRound.maxSteps'),

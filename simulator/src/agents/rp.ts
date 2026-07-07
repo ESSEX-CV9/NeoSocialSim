@@ -1,7 +1,9 @@
+import type { AgentPromptOverride } from '@socialsim/shared';
 import type { ContentBlock, LLMProvider } from '../llm/types.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
 import type { ToolExecutor, ToolContext } from '../llm/tools.js';
 import type { MediaSession } from '../llm/media-tools.js';
+import { blk, renderStream, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
 import { AgentRuntime } from '../llm/agent-runtime.js';
 
 /**
@@ -43,9 +45,13 @@ export async function runRpGeneration(
   material: string,
   maxTokens = 512,
   media?: RpMediaTools,
+  ov?: AgentPromptOverride,
 ): Promise<RpGenerated | null> {
-  const instruction = '现在按你的人设与当前状态写出来。只输出内容本身，不要解释、不要引号、不要前后缀。';
-  const userMessage = material.trim() ? `【备料】\n${material.trim()}\n\n${instruction}` : instruction;
+  const blocks: PromptBlock[] = [];
+  if (material.trim()) blocks.push(blk('data.material', '备料', 'dynamic', `【备料】\n${material.trim()}`));
+  blocks.push(blk('sys.tools', '工具引导', 'static', '')); // 默认空，作者可填媒体工具用法引导
+  blocks.push(blk('rp.instruction', '收尾指令', 'static', '现在按你的人设与当前状态写出来。只输出内容本身，不要解释、不要引号、不要前后缀。'));
+  const userMessage = renderStream(applyPromptOverrides('user', blocks, ov));
 
   if (!media) {
     const res = await scheduler.enqueue('normal', 'RP', () =>
@@ -55,7 +61,8 @@ export async function runRpGeneration(
     return text ? { text, mediaIds: [] } : null;
   }
 
-  const runtime = new AgentRuntime(provider, media.executor);
+  const executor = ov ? { ...media.executor, definitions: applyToolOverrides(media.executor.definitions, ov) } : media.executor;
+  const runtime = new AgentRuntime(provider, executor);
   const res = await scheduler.enqueue('normal', 'RP', () =>
     runtime.run({
       systemPrompt,

@@ -1,12 +1,13 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { pickBand, ALIGNMENT_NAMES, TRAIT_NAMES, REL_NAMES, type BandExample, type BandExampleGenre, type PersonaBand, type PersonaDim, type PersonaDimGroup, type PersonaOverride, type PersonaOverrides, type PersonaPromptConfig, type PromptSection } from '@socialsim/shared';
+import { pickBand, ALIGNMENT_NAMES, TRAIT_NAMES, REL_NAMES, type AgentPromptOverride, type BandExample, type BandExampleGenre, type PersonaBand, type PersonaDim, type PersonaDimGroup, type PersonaOverride, type PersonaOverrides, type PersonaPromptConfig, type PromptSection } from '@socialsim/shared';
 import type { Entity } from '../ecs/types.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import { TRAIT_MAX } from '../ecs/derive-npc.js';
 import type { ParamRegistry } from '../state/param-registry.js';
 import { req } from '../systems/sm/util.js';
+import { blk, renderStream, applyPromptOverrides, type PromptBlock } from './blocks.js';
 import { fmtSimTime, gateLifeLines, renderLifeLines, renderRecentEvents, renderSelfTimeline, renderThread, type PromptLiveContext } from './live-context.js';
 import { logger } from '../logger.js';
 
@@ -191,6 +192,7 @@ export function buildPersonaPrompt(
   tuning: TuningService,
   target?: PromptTarget,
   extras?: PromptExtras,
+  promptOverride?: AgentPromptOverride,
 ): RpPrompt {
   const handle = entity.profile.handle;
   const params = tuning.params();
@@ -200,12 +202,15 @@ export function buildPersonaPrompt(
   const live = extras?.live;
   const { npcDir, macros, global, ov } = loadPersonaConfig(dataDir, worldId, handle);
 
-  const sections: PromptSection[] = [];
+  const blocks: PromptBlock[] = [];
+
+  // 0) 框架前言（作者可覆盖/前插；默认空不渲染）
+  blocks.push(blk('sys.preamble', '框架前言', 'static', ''));
 
   // 1) 基础人设（character.yaml，宏展开）
   const charRaw = readTextFile(path.join(npcDir, 'character.yaml'));
   if (charRaw) {
-    sections.push({ title: '基础人设', source: `npcs/${handle}/character.yaml`, text: expandMacros(charRaw.trim(), macros) });
+    blocks.push(blk('rp.persona', '基础人设', 'dynamic', expandMacros(charRaw.trim(), macros), `npcs/${handle}/character.yaml`));
   }
 
   // 2) 各参数当前命中档的完整模块（下行桥）。标题用中文显示名（会进 LLM 提示词），source 保留键供预览溯源。
@@ -218,11 +223,13 @@ export function buildPersonaPrompt(
       const band = pickBand(value, merged[dim]);
       if (!band) continue;
       const zh = dimDisplayName(group, dim, params);
-      sections.push({
-        title: band.name?.trim() ? `${zh}·${band.name.trim()}` : zh,
-        source: `persona 分档 ${group}.${dim}（值 ${value.toFixed(1)}）`,
-        text: renderBand(band),
-      });
+      blocks.push(blk(
+        `rp.band.${group}.${dim}`,
+        band.name?.trim() ? `${zh}·${band.name.trim()}` : zh,
+        'dynamic',
+        renderBand(band),
+        `persona 分档 ${group}.${dim}（值 ${value.toFixed(1)}）`,
+      ));
       for (const ex of band.examples ?? []) bandExamples.push(ex);
     }
   }
@@ -252,11 +259,13 @@ export function buildPersonaPrompt(
       if (!band) continue;
       const who = target.displayName?.trim() ? `${target.displayName}（@${target.handle}）` : `@${target.handle}`;
       const zh = REL_NAMES.find((r) => r.key === dim)?.zh ?? dim;
-      sections.push({
-        title: band.name?.trim() ? `对${who}·${band.name.trim()}` : `对${who}的态度`,
-        source: `rel 分档 ${zh}（对 @${target.handle} 值 ${value.toFixed(1)}，层=${layer}）`,
-        text: renderBand(band),
-      });
+      blocks.push(blk(
+        `rp.rel.${target.handle}.${dim}`,
+        band.name?.trim() ? `对${who}·${band.name.trim()}` : `对${who}的态度`,
+        'dynamic',
+        renderBand(band),
+        `rel 分档 ${zh}（对 @${target.handle} 值 ${value.toFixed(1)}，层=${layer}）`,
+      ));
       for (const ex of band.examples ?? []) bandExamples.push(ex);
     }
   }
@@ -269,37 +278,24 @@ export function buildPersonaPrompt(
       const gated = gateLifeLines(live.lifeLines, task);
       const privateCount = gated.filter((l) => l.visibility === 'private').length;
       if (gated.length) {
-        sections.push({
-          title: '你最近的日子',
-          source: `生活线（进行中 ${gated.length} 条${privateCount ? `，含门控放行 ${privateCount} 条` : ''}）`,
-          text: renderLifeLines(gated),
-        });
+        blocks.push(blk('rp.live.lifelines', '你最近的日子', 'dynamic', renderLifeLines(gated),
+          `生活线（进行中 ${gated.length} 条${privateCount ? `，含门控放行 ${privateCount} 条` : ''}）`));
       }
     }
     if (live.selfPosts.length) {
-      sections.push({
-        title: '你最近发过的',
-        source: `自我时间线（近 ${live.selfPosts.length} 条）`,
-        text: renderSelfTimeline(live.selfPosts),
-      });
+      blocks.push(blk('rp.live.selfPosts', '你最近发过的', 'dynamic', renderSelfTimeline(live.selfPosts),
+        `自我时间线（近 ${live.selfPosts.length} 条）`));
     }
     const eventsText = renderRecentEvents(entity.recentEvents, live.nowSim, windowMs);
     if (eventsText) {
-      sections.push({ title: '最近发生在你身上的', source: '近身事件流水', text: eventsText });
+      blocks.push(blk('rp.live.events', '最近发生在你身上的', 'dynamic', eventsText, '近身事件流水'));
     }
     if (live.threadPath?.length) {
-      sections.push({
-        title: '这串对话的来龙去脉',
-        source: '串上文（根帖→被回复帖）',
-        text: renderThread(live.threadPath, live.selfInThread),
-      });
+      blocks.push(blk('rp.live.thread', '这串对话的来龙去脉', 'dynamic', renderThread(live.threadPath, live.selfInThread),
+        '串上文（根帖→被回复帖）'));
     }
     const stateZh = ACTIVITY_ZH[entity.activity.state] ?? entity.activity.state;
-    sections.push({
-      title: '当下',
-      source: '模拟时钟 + 活动状态',
-      text: `现在是 ${fmtSimTime(live.nowSim)}，你${stateZh}。`,
-    });
+    blocks.push(blk('rp.live.now', '当下', 'dynamic', `现在是 ${fmtSimTime(live.nowSim)}，你${stateZh}。`, '模拟时钟 + 活动状态'));
   }
 
   // 3) 示例帖（设计 §11 选取规则）：按本次体裁过滤（宁缺毋滥）→ 命中档例帖优先全收 → 基础库随机补足到上限。
@@ -331,39 +327,50 @@ export function buildPersonaPrompt(
   picked.push(...sampleWithoutReplacement(fileHit, fewShotCap - picked.length, rng));
   const examples = [...new Set(picked.map((ex) => renderExample(ex, macros)))];
   if (examples.length) {
-    sections.push({ title: '示例帖', source: `few-shot（体裁=${genre}：命中档 ${bandHit.length} 条优先 + 基础库随机补足）`, text: examples.join('\n') });
+    blocks.push(blk('rp.examples', '示例帖', 'dynamic', examples.join('\n'), `few-shot（体裁=${genre}：命中档 ${bandHit.length} 条优先 + 基础库随机补足）`));
   }
 
   // 4) 全局/覆盖的额外说明
   const extra = (ov.extra ?? global.extra ?? '').trim();
-  if (extra) sections.push({ title: '补充说明', source: 'persona extra', text: extra });
+  if (extra) blocks.push(blk('rp.extra', '补充说明', 'dynamic', extra, 'persona extra'));
 
   // 4b) 内容语言（可选）：档案设了 language 才加，明确约束发帖语言；缺省不加（由人设文件的语言隐式决定）。
   const lang = entity.profile.language?.trim();
   if (lang) {
-    sections.push({ title: '语言', source: '账号语言', text: `你只用${LANGUAGE_LABELS[lang] ?? lang}发帖。` });
+    blocks.push(blk('rp.language', '语言', 'dynamic', `你只用${LANGUAGE_LABELS[lang] ?? lang}发帖。`, '账号语言'));
   }
 
   // 5) 本次任务
-  sections.push({ title: '任务', source: '本次动作', text: task });
+  blocks.push(blk('rp.task', '任务', 'dynamic', task, '本次动作'));
+
+  // 作者覆盖（system 流：override 静态块 / 前后插入 / 重排），再渲染逐块。
+  const finalBlocks = applyPromptOverrides('system', blocks, promptOverride);
 
   // 上下文总闸（context.rp.contextCharCap，宽松只防失控）：超闸先砍列表块最老的一半，再超才硬截尾。
   const cap = req<number>(tuning, 'context.rp.contextCharCap');
-  const render = (): string => sections.map((s) => `【${s.title}】\n${s.text}`).join('\n\n');
-  let system = render();
+  let system = renderStream(finalBlocks, { headed: true });
   if (system.length > cap) {
-    for (const s of sections) {
-      if (s.title === '你最近发过的' || s.title === '最近发生在你身上的') {
-        const lines = s.text.split('\n');
-        s.text = lines.slice(Math.floor(lines.length / 2)).join('\n');
+    for (const b of finalBlocks) {
+      if (b.key === 'rp.live.selfPosts' || b.key === 'rp.live.events') {
+        const lines = b.text.split('\n');
+        b.text = lines.slice(Math.floor(lines.length / 2)).join('\n');
       }
     }
-    system = render();
+    system = renderStream(finalBlocks, { headed: true });
     if (system.length > cap) {
       logger.warn(`RP 提示词超上下文总闸（${system.length} > ${cap} 字符），已硬截尾 @${handle}`);
       system = system.slice(0, cap);
     }
   }
+  // 逐块明细（预览面板用；空块与被覆盖后仍空的块不列）
+  const sections: PromptSection[] = finalBlocks
+    .filter((b) => b.text.length > 0 || b.before || b.after)
+    .map((b) => {
+      let text = b.text;
+      if (b.before) text = `${b.before}\n\n${text}`;
+      if (b.after) text = `${text}\n\n${b.after}`;
+      return { title: b.label, source: b.source ?? '', text };
+    });
   return { system, sections };
 }
 

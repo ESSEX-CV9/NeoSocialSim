@@ -1,9 +1,10 @@
 import type { LLMProvider } from '../llm/types.js';
 import type { ApiClient } from '../api-client.js';
 import type { Entity } from '../ecs/types.js';
-import type { LifeLineEntry } from '@socialsim/shared';
+import type { AgentPromptOverride, LifeLineEntry } from '@socialsim/shared';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { NpcStateStore } from '../state/npc-state-store.js';
+import { blk, renderStream, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
 import { AgentRuntime } from '../llm/agent-runtime.js';
 import { createReadToolExecutor, fmtSimDateTime, type ToolExecutor, type ToolExecutorOptions } from '../llm/tools.js';
 import { searchArchivedLifelines } from '../llm/tool-defs.js';
@@ -24,15 +25,25 @@ import { logger } from '../logger.js';
  * search_archived_lifelines 翻自己完结归档的线（store 背书，只搜本人）、read_lore/list_lore 等世界公开资料。
  */
 
-const CA_SYSTEM = `你是内容生产前的"档案员"。写手马上要以某个角色的身份发内容，ta 的人设、近况、本次任务都会给你。
-写手已经知道近期窗口内的一切——你的职责是翻**窗口之外**的东西：更早的旧帖、跟相关人的旧往来、ta 过去做完的事、世界设定里与本次相关的背景。
-用工具按需查：search_posts 按关键词搜旧帖（可限定作者 author 和时间段 sinceDate/untilDate，翻几个月前的事就圈时段）、
+/** CA 系统提示词块（设计 §2）。 */
+function caSystemBlocks(): PromptBlock[] {
+  return [
+    blk('sys.role', '角色', 'static', `你是内容生产前的"档案员"。写手马上要以某个角色的身份发内容，ta 的人设、近况、本次任务都会给你。
+写手已经知道近期窗口内的一切——你的职责是翻**窗口之外**的东西：更早的旧帖、跟相关人的旧往来、ta 过去做完的事、世界设定里与本次相关的背景。`),
+    blk('sys.tools', '工具说明', 'static', `用工具按需查：search_posts 按关键词搜旧帖（可限定作者 author 和时间段 sinceDate/untilDate，翻几个月前的事就圈时段）、
 search_user_interactions 查 ta 和某人过去的互相回复与引用（回复某人前先看看旧往来）、
 search_archived_lifelines 翻 ta 自己已经做完归档的事的全记录（简报里的归档索引提示有什么可翻）、
-get_user_posts 看某人的帖、browse_timeline 看大家最近在聊什么、read_lore/list_lore 查世界设定（设定索引在简报里）、read_npc_profile 看某人是谁。
-不要自己写帖子、不要做任何发帖/点赞动作。最后把找到的**增量信息**整理成一份材料交给写手；
-写手已有的信息不要复述；确实没有值得补的就明说"没有需要补充的"。
-ta 标注"未公开"的私事只供你判断检索方向，**不得**写进给写手的材料。`;
+get_user_posts 看某人的帖、browse_timeline 看大家最近在聊什么、read_lore/list_lore 查世界设定（设定索引在简报里）、read_npc_profile 看某人是谁。`),
+    blk('sys.output', '产出要求', 'static', `不要自己写帖子、不要做任何发帖/点赞动作。最后把找到的**增量信息**整理成一份材料交给写手；
+写手已有的信息不要复述；确实没有值得补的就明说"没有需要补充的"。`),
+    blk('sys.privacy', '隐私边界', 'static', `ta 标注"未公开"的私事只供你判断检索方向，**不得**写进给写手的材料。`),
+  ];
+}
+
+/** 拼 CA 系统提示词（静态块按行连接，与旧单串逐字节一致）。 */
+export function buildCaSystem(ov?: AgentPromptOverride): string {
+  return renderStream(applyPromptOverrides('system', caSystemBlocks(), ov), { sep: '\n' });
+}
 
 export interface CaResult {
   material: string;
@@ -63,40 +74,40 @@ export function renderArchivedLine(l: LifeLineEntry): string {
 }
 
 /** 组装 CA 的用户消息（导出供冒烟断言）。超出 context.ca.contextCharCap 截尾并告警。 */
-export function buildCaUserMessage(tuning: TuningService, briefing: CaBriefing): string {
+export function buildCaUserMessage(tuning: TuningService, briefing: CaBriefing, ov?: AgentPromptOverride): string {
   const { entity, personaText, live, taskDetail } = briefing;
   const windowHours = req<number>(tuning, 'context.recentWindow.simHours');
   const windowMs = windowHours * 3_600_000;
-  const parts: string[] = [];
-  parts.push(`【你在为谁备料】@${entity.profile.handle}(${entity.profile.displayName})`);
-  parts.push(`【ta 是谁】\n${personaText ?? '（无人设文件）'}`);
+  const blocks: PromptBlock[] = [];
+  blocks.push(blk('data.whoFor', '你在为谁备料', 'dynamic', `【你在为谁备料】@${entity.profile.handle}(${entity.profile.displayName})`));
+  blocks.push(blk('data.persona', 'ta 是谁', 'dynamic', `【ta 是谁】\n${personaText ?? '（无人设文件）'}`));
   const activeLines = (live.lifeLines ?? []).filter((l) => !l.archived);
   if (activeLines.length) {
     const rendered = activeLines
       .map((l) => `${l.visibility === 'private' ? '（未公开）' : ''}${renderLifeLines([l])}`)
       .join('\n');
-    parts.push(`【ta 最近的日子（进行中）】\n${rendered}`);
+    blocks.push(blk('data.lifelines', 'ta 最近的日子', 'dynamic', `【ta 最近的日子（进行中）】\n${rendered}`));
   }
   const selfText = renderSelfTimeline(live.selfPosts);
-  if (selfText) parts.push(`【ta 最近发过的】\n${selfText}`);
+  if (selfText) blocks.push(blk('data.selfPosts', 'ta 最近发过的', 'dynamic', `【ta 最近发过的】\n${selfText}`));
   const eventsText = renderRecentEvents(entity.recentEvents, live.nowSim, windowMs);
-  if (eventsText) parts.push(`【最近发生在 ta 身上的】\n${eventsText}`);
+  if (eventsText) blocks.push(blk('data.recentEvents', '最近发生在 ta 身上的', 'dynamic', `【最近发生在 ta 身上的】\n${eventsText}`));
   if (briefing.loreIndex?.length) {
     const lines = briefing.loreIndex.map((f) => `- ${f.filename}${f.summary ? ` — ${f.summary}` : ''}`).join('\n');
-    parts.push(`【世界设定索引（read_lore 按文件名读全文）】\n${lines}`);
+    blocks.push(blk('data.loreIndex', '世界设定索引', 'dynamic', `【世界设定索引（read_lore 按文件名读全文）】\n${lines}`));
   }
   if (briefing.archivedLines?.length) {
     const lines = briefing.archivedLines
       .map((l) => `- ${l.archiveSummary ?? l.title}（${fmtSimDateTime(l.startedAt)} 起）`)
       .join('\n');
-    parts.push(`【ta 过去做完的事（归档索引，search_archived_lifelines 可翻全记录）】\n${lines}`);
+    blocks.push(blk('data.archivedIndex', '归档索引', 'dynamic', `【ta 过去做完的事（归档索引，search_archived_lifelines 可翻全记录）】\n${lines}`));
   }
-  parts.push(`【本次任务】${taskDetail}`);
-  parts.push(
+  blocks.push(blk('data.task', '本次任务', 'dynamic', `【本次任务】${taskDetail}`));
+  blocks.push(blk('instr.division', '分工说明', 'static',
     `【分工】以上就是写手已经知道的全部（近期窗口=最近 ${windowHours} 模拟小时）。` +
       `你去翻窗口之外的：更早的旧帖、旧往来、ta 过去做完的事、世界设定里与本次相关的背景。整理成增量材料，已在上面的不要重复。`,
-  );
-  let msg = parts.join('\n\n');
+  ));
+  let msg = renderStream(applyPromptOverrides('user', blocks, ov));
   const cap = req<number>(tuning, 'context.ca.contextCharCap');
   if (msg.length > cap) {
     logger.warn(`CA 简报超上下文总闸（${msg.length} > ${cap} 字符），已截尾 @${entity.profile.handle}`);
@@ -149,6 +160,7 @@ export async function runContextAssembly(
   store: NpcStateStore,
   briefing: CaBriefing,
   audit?: CaAudit,
+  ov?: AgentPromptOverride,
 ): Promise<CaResult> {
   const entity = briefing.entity;
   const token = entity.auth?.token ?? '';
@@ -168,21 +180,19 @@ export async function runContextAssembly(
       .listLifeLines(entity.profile.userId, { includeArchived: true })
       .filter((l) => l.archived);
   }
-  const runtime = new AgentRuntime(
-    provider,
-    createCaToolExecutor(api, store, entity.profile.userId, {
-      timelineLimit,
-      mediaLimit: req<number>(tuning, 'media.searchLimit'),
-      mediaRating: req<string>(tuning, 'media.searchRating'),
-      mediaTagLimit: req<number>(tuning, 'media.tagsPerCandidate'),
-    }),
-  );
-  const userMessage = buildCaUserMessage(tuning, briefing);
+  const executor = createCaToolExecutor(api, store, entity.profile.userId, {
+    timelineLimit,
+    mediaLimit: req<number>(tuning, 'media.searchLimit'),
+    mediaRating: req<string>(tuning, 'media.searchRating'),
+    mediaTagLimit: req<number>(tuning, 'media.tagsPerCandidate'),
+  });
+  const runtime = new AgentRuntime(provider, { ...executor, definitions: applyToolOverrides(executor.definitions, ov) });
+  const userMessage = buildCaUserMessage(tuning, briefing, ov);
   let res;
   try {
     res = await scheduler.enqueue('normal', `CA:${entity.profile.handle}`, () =>
       runtime.run({
-        systemPrompt: CA_SYSTEM,
+        systemPrompt: buildCaSystem(ov),
         userMessage,
         toolContext: { token, adminToken, userId: entity.profile.userId, handle: entity.profile.handle },
         model,

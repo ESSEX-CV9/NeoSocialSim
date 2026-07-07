@@ -1,10 +1,11 @@
-import type { LifeIntent, LifeLineEntry, LifeMediaRef, NarrativeEvent } from '@socialsim/shared';
+import type { AgentPromptOverride, LifeIntent, LifeLineEntry, LifeMediaRef, NarrativeEvent } from '@socialsim/shared';
 import type { LLMProvider, ToolDefinition } from '../llm/types.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { ApiClient } from '../api-client.js';
 import type { Entity } from '../ecs/types.js';
 import type { NpcStateStore } from '../state/npc-state-store.js';
+import { blk, renderStream, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
 import { AgentRuntime, type AgentLogEntry } from '../llm/agent-runtime.js';
 import type { ToolContext, ToolExecutor, ToolResult } from '../llm/tools.js';
 import { searchMedia } from '../llm/tool-defs.js';
@@ -33,13 +34,23 @@ const REASON_TASK: Record<LifeRunReason, string> = {
   manual: '作者手动触发了一次推演：把她的日子按流逝的时间往前过，并重排发帖意向。',
 };
 
-const LIFE_SYSTEM = `你在维护一个社交平台角色的"线下生活"——她现实里正在忙什么。按人设、剧情引导、正在发生的事和她最近的经历，把她的日子往前推：
-- update_line 推进进行中的事：改写现状叙述（进展到哪、她的感受、接下来预期），写满写具体，不许一句话糊弄；
+/** 生活推演系统提示词块（设计 §2）。 */
+function lifeSystemBlocks(): PromptBlock[] {
+  return [
+    blk('sys.role', '角色', 'static', `你在维护一个社交平台角色的"线下生活"——她现实里正在忙什么。按人设、剧情引导、正在发生的事和她最近的经历，把她的日子往前推：`),
+    blk('sys.tools', '工具说明', 'static', `- update_line 推进进行中的事：改写现状叙述（进展到哪、她的感受、接下来预期），写满写具体，不许一句话糊弄；
 - 自然完结的事用 close_line 归档（附一行总结）；有新的事自然开始就 open_line（别超过给定的同时进行上限）；
 - set_intents 排她接下来这段时间的发帖计划（几条、大约几小时后、想聊什么、绑哪条线）。会整体替换她现有的待发计划；忙碌期可以少排甚至不排；
-- 生活需要时 adjust_schedule 临时改作息（如赶工通宵）；用 search_media 搜素材、link_media 关联到条目（如"成品照"）。
-标注 private 的事照常维护，但那是她不公开的部分。"世界正在发生的事"只能以她可能听说/亲历的方式影响她的日子——用她的视角转述进条目，别照抄原文。
-一切推进要与流逝的时间相称：过了多久，日子就过了多久。最后用两三句话总结这次推进。`;
+- 生活需要时 adjust_schedule 临时改作息（如赶工通宵）；用 search_media 搜素材、link_media 关联到条目（如"成品照"）。`),
+    blk('sys.narrative', '叙事纪律', 'static', `标注 private 的事照常维护，但那是她不公开的部分。"世界正在发生的事"只能以她可能听说/亲历的方式影响她的日子——用她的视角转述进条目，别照抄原文。
+一切推进要与流逝的时间相称：过了多久，日子就过了多久。最后用两三句话总结这次推进。`),
+  ];
+}
+
+/** 拼生活推演系统提示词（静态块按行连接，与旧单串逐字节一致）。 */
+export function buildLifeSystem(ov?: AgentPromptOverride): string {
+  return renderStream(applyPromptOverrides('system', lifeSystemBlocks(), ov), { sep: '\n' });
+}
 
 /** 推演的一次运行结果（审计与控制口回显用）。 */
 export interface LifeRunResult {
@@ -68,30 +79,30 @@ export interface LifeBriefing {
 }
 
 /** 组装推演的用户消息（导出供冒烟断言）。 */
-export function buildLifeUserMessage(entity: Entity, tuning: TuningService, briefing: LifeBriefing, nowSim: number): string {
-  const parts: string[] = [];
+export function buildLifeUserMessage(entity: Entity, tuning: TuningService, briefing: LifeBriefing, nowSim: number, ov?: AgentPromptOverride): string {
+  const blocks: PromptBlock[] = [];
   const last = entity.flags.lastLifeRunAt;
   const elapsedH = last > 0 ? ((nowSim - last) / 3_600_000).toFixed(1) : null;
-  parts.push(`【角色】@${entity.profile.handle}(${entity.profile.displayName})`);
-  parts.push(`【ta 是谁】\n${briefing.personaText ?? '（无人设文件）'}`);
-  if (briefing.guidance) parts.push(`【作者的剧情引导（走向须符合）】\n${briefing.guidance}`);
+  blocks.push(blk('data.who', '角色', 'dynamic', `【角色】@${entity.profile.handle}(${entity.profile.displayName})`));
+  blocks.push(blk('data.character', 'ta 是谁', 'dynamic', `【ta 是谁】\n${briefing.personaText ?? '（无人设文件）'}`));
+  if (briefing.guidance) blocks.push(blk('data.guidance', '剧情引导', 'dynamic', `【作者的剧情引导（走向须符合）】\n${briefing.guidance}`));
   const active = (briefing.live.lifeLines ?? []).filter((l) => !l.archived);
-  parts.push(`【当前生活线（进行中${active.length ? '' : '：暂无'}）】${active.length ? `\n${renderLifeLinesWithMeta(active)}` : ''}`);
-  if (briefing.archivedSummaries.length) parts.push(`【已完结的过去】\n${briefing.archivedSummaries.map((s) => `- ${s}`).join('\n')}`);
+  blocks.push(blk('data.activeLines', '当前生活线', 'dynamic', `【当前生活线（进行中${active.length ? '' : '：暂无'}）】${active.length ? `\n${renderLifeLinesWithMeta(active)}` : ''}`));
+  if (briefing.archivedSummaries.length) blocks.push(blk('data.archived', '已完结的过去', 'dynamic', `【已完结的过去】\n${briefing.archivedSummaries.map((s) => `- ${s}`).join('\n')}`));
   if (briefing.narrative.length) {
-    parts.push(`【世界正在发生的事（她可能听说的）】\n${briefing.narrative.map((n) => `- ${n.title}：${n.text}`).join('\n')}`);
+    blocks.push(blk('data.narrative', '世界正在发生的事', 'dynamic', `【世界正在发生的事（她可能听说的）】\n${briefing.narrative.map((n) => `- ${n.title}：${n.text}`).join('\n')}`));
   }
   const selfText = renderSelfTimeline(briefing.live.selfPosts);
-  if (selfText) parts.push(`【ta 最近发过的】\n${selfText}`);
+  if (selfText) blocks.push(blk('data.selfPosts', 'ta 最近发过的', 'dynamic', `【ta 最近发过的】\n${selfText}`));
   const windowMs = req<number>(tuning, 'context.recentWindow.simHours') * 3_600_000;
   const eventsText = renderRecentEvents(entity.recentEvents, nowSim, windowMs);
-  if (eventsText) parts.push(`【最近发生在 ta 身上的】\n${eventsText}`);
+  if (eventsText) blocks.push(blk('data.recentEvents', '最近发生在 ta 身上的', 'dynamic', `【最近发生在 ta 身上的】\n${eventsText}`));
   if (briefing.pendingIntents.length) {
-    parts.push(`【ta 现有的待发计划（set_intents 会整体替换它）】\n${briefing.pendingIntents.map((i) => `- ${fmtSimTime(i.dueAt)}：${i.note}`).join('\n')}`);
+    blocks.push(blk('data.pendingIntents', '现有待发计划', 'dynamic', `【ta 现有的待发计划（set_intents 会整体替换它）】\n${briefing.pendingIntents.map((i) => `- ${fmtSimTime(i.dueAt)}：${i.note}`).join('\n')}`));
   }
-  parts.push(`【现在】${fmtSimTime(nowSim)}${elapsedH !== null ? `；距上次推演已过 ${elapsedH} 模拟小时` : '（首次推演）'}`);
-  parts.push(`【本次任务】${REASON_TASK[briefing.reason]}同时进行的事上限 ${req<number>(tuning, 'life.maxActiveLines')} 条。`);
-  let msg = parts.join('\n\n');
+  blocks.push(blk('data.now', '现在', 'dynamic', `【现在】${fmtSimTime(nowSim)}${elapsedH !== null ? `；距上次推演已过 ${elapsedH} 模拟小时` : '（首次推演）'}`));
+  blocks.push(blk('instr.task', '本次任务', 'static', `【本次任务】${REASON_TASK[briefing.reason]}同时进行的事上限 ${req<number>(tuning, 'life.maxActiveLines')} 条。`));
+  let msg = renderStream(applyPromptOverrides('user', blocks, ov));
   const cap = req<number>(tuning, 'life.contextCharCap');
   if (msg.length > cap) {
     logger.warn(`生活线推演输入超上下文总闸（${msg.length} > ${cap} 字符），已截尾 @${entity.profile.handle}`);
@@ -357,13 +368,15 @@ export async function runLifeSimulation(
   briefing: LifeBriefing,
   nowSim: number,
   media?: Pick<MediaToolOptions, 'vision' | 'directVision'>,
+  ov?: AgentPromptOverride,
 ): Promise<LifeRunResult> {
   const applied: string[] = [];
-  const runtime = new AgentRuntime(provider, createLifeExecutor(store, api, tuning, entity, nowSim, applied, media));
-  const userMessage = buildLifeUserMessage(entity, tuning, briefing, nowSim);
+  const executor = createLifeExecutor(store, api, tuning, entity, nowSim, applied, media);
+  const runtime = new AgentRuntime(provider, { ...executor, definitions: applyToolOverrides(executor.definitions, ov) });
+  const userMessage = buildLifeUserMessage(entity, tuning, briefing, nowSim, ov);
   const res = await scheduler.enqueue('normal', `Life:${entity.profile.handle}`, () =>
     runtime.run({
-      systemPrompt: LIFE_SYSTEM,
+      systemPrompt: buildLifeSystem(ov),
       userMessage,
       toolContext: { token: entity.auth?.token ?? '', adminToken: '', userId: entity.profile.userId, handle: entity.profile.handle },
       model,

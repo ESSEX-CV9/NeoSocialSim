@@ -1,8 +1,9 @@
-import type { InventoryPackageNode, InventoryStance } from '@socialsim/shared';
+import type { AgentPromptOverride, InventoryPackageNode, InventoryStance } from '@socialsim/shared';
 import { INVENTORY_STANCES } from '@socialsim/shared';
 import type { ContentBlock, LLMProvider, ToolDefinition } from '../llm/types.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
 import type { TuningService } from '../tuning/tuning-service.js';
+import { blk, renderStream, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
 import { req } from '../systems/sm/util.js';
 
 /**
@@ -15,11 +16,21 @@ import { req } from '../systems/sm/util.js';
  * 预写内容不知道未来的具体父帖，只按话题与立场写——服务路人回复，核心 NPC 恒实时生成。
  */
 
-const BATCH_SYSTEM = `你为一个模拟社交平台批量预写"路人内容"。这些内容之后会由各种普通账号在合适的时机发出，
-所以：彼此之间必须明显不同（立场/语气/长度/切入点都要岔开）、像真人随手发的帖子而不是文案、
+/** batch 系统提示词块（设计 §2；键稳定，作者可覆盖/前后插入）。 */
+function batchSystemBlocks(): PromptBlock[] {
+  return [
+    blk('sys.role', '角色', 'static', `你为一个模拟社交平台批量预写"路人内容"。这些内容之后会由各种普通账号在合适的时机发出，`),
+    blk('sys.rules', '规则', 'static', `所以：彼此之间必须明显不同（立场/语气/长度/切入点都要岔开）、像真人随手发的帖子而不是文案、
 不要提及具体的人名或只有某个人才知道的事（发它的人是谁还未定）、不要编号不要解释。
-回复类内容是"看到该话题下某条帖后的路人反应"，写成能挂在多数同话题帖子下都成立的样子。
-按给定的立场配比大致分布（不必精确），每条用工具提交时带上它的立场标记。`;
+回复类内容是"看到该话题下某条帖后的路人反应"，写成能挂在多数同话题帖子下都成立的样子。`),
+    blk('sys.mix', '立场配比', 'static', `按给定的立场配比大致分布（不必精确），每条用工具提交时带上它的立场标记。`),
+  ];
+}
+
+/** 拼 batch 系统提示词（静态块按行连接，与旧单串逐字节一致）。 */
+export function buildBatchSystem(ov?: AgentPromptOverride): string {
+  return renderStream(applyPromptOverrides('system', batchSystemBlocks(), ov), { sep: '\n' });
+}
 
 export interface BatchTopicInput {
   /** 话题名（进标记）。 */
@@ -164,29 +175,24 @@ export function parsePackage(content: ContentBlock[]): InventoryPackageNode | nu
 }
 
 /** 组装批量任务的用户消息（导出供冒烟断言）。 */
-export function buildBatchUserMessage(request: BatchRequest, tuning: TuningService): string {
+export function buildBatchUserMessage(request: BatchRequest, tuning: TuningService, ov?: AgentPromptOverride): string {
   const mix = req<Record<string, number>>(tuning, 'inventory.stanceMix');
   const mixDesc = Object.entries(mix)
     .map(([s, w]) => `${s} 约 ${(w * 100).toFixed(0)}%`)
     .join('、');
-  const parts: string[] = [];
-  parts.push(`【话题】${request.topic}\n${request.desc}`);
-  if (request.keywords?.length) parts.push(`【常见说法 / 关键词参考】${request.keywords.join('、')}`);
-  parts.push(`【语言】全部用${languageName(request.language)}书写。`);
-  parts.push(`【立场配比（大致）】${mixDesc}`);
-  if (request.mode === 'loose') {
-    parts.push(
-      `【任务】围绕这个话题写 ${request.posts} 条顶层帖（shape=standalone）和 ${request.replies} 条路人回复（shape=reply），` +
-        '长短混着来（多数短、少数长），用 submit_inventory 一次提交。',
-    );
-  } else {
-    const [lo, hi] = request.replies;
-    parts.push(
-      `【任务】围绕这个话题写一条会引起讨论的热帖，和它下面的 ${lo}–${hi} 条回复（可含少量楼中楼，用 parent 指回第几条回复），` +
-        '回复的立场按配比岔开，用 submit_package 提交。',
-    );
-  }
-  return parts.join('\n\n');
+  const blocks: PromptBlock[] = [];
+  blocks.push(blk('data.topic', '话题', 'dynamic', `【话题】${request.topic}\n${request.desc}`));
+  if (request.keywords?.length) blocks.push(blk('data.keywords', '常见说法/关键词', 'dynamic', `【常见说法 / 关键词参考】${request.keywords.join('、')}`));
+  blocks.push(blk('data.language', '语言', 'dynamic', `【语言】全部用${languageName(request.language)}书写。`));
+  blocks.push(blk('data.stanceMix', '立场配比', 'dynamic', `【立场配比（大致）】${mixDesc}`));
+  const taskText =
+    request.mode === 'loose'
+      ? `【任务】围绕这个话题写 ${request.posts} 条顶层帖（shape=standalone）和 ${request.replies} 条路人回复（shape=reply），` +
+        '长短混着来（多数短、少数长），用 submit_inventory 一次提交。'
+      : `【任务】围绕这个话题写一条会引起讨论的热帖，和它下面的 ${request.replies[0]}–${request.replies[1]} 条回复（可含少量楼中楼，用 parent 指回第几条回复），` +
+        '回复的立场按配比岔开，用 submit_package 提交。';
+  blocks.push(blk('instr.task', '任务', 'static', taskText));
+  return renderStream(applyPromptOverrides('user', blocks, ov));
 }
 
 /** 跑一次批量生成（low 档排队；产出已按闭集过滤）。 */
@@ -196,14 +202,16 @@ export async function runBatchGeneration(
   scheduler: LLMScheduler,
   tuning: TuningService,
   request: BatchRequest,
+  ov?: AgentPromptOverride,
 ): Promise<BatchResult> {
-  const userMessage = buildBatchUserMessage(request, tuning);
+  const userMessage = buildBatchUserMessage(request, tuning, ov);
+  const tools = applyToolOverrides([request.mode === 'loose' ? SUBMIT_LOOSE : SUBMIT_PACKAGE], ov);
   const maxTokens = req<number>(tuning, 'context.batch.maxOutputTokens');
   const res = await scheduler.enqueue('low', `Batch:${request.topic}(${request.mode})`, () =>
     provider.chat({
-      system: BATCH_SYSTEM,
+      system: buildBatchSystem(ov),
       messages: [{ role: 'user', content: userMessage }],
-      tools: [request.mode === 'loose' ? SUBMIT_LOOSE : SUBMIT_PACKAGE],
+      tools,
       model,
       maxTokens,
     }),

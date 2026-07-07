@@ -1,0 +1,49 @@
+/**
+ * Agent 提示词作者覆盖配置（设计 docs/llm-layer/m5-agent-prompt-authoring.md）。
+ *
+ * 作者能改每一类 agent 的提示词而不碰代码：覆盖静态块、在任意块前后插入、重排块顺序、覆盖工具说明文字、
+ * 配置预填充。三层就近覆盖：代码内置默认 < 全局 data/global-config/agent-prompts.json < 世界级
+ * data/worlds/<id>/agent-prompts.json，合并粒度到每块每字段 / 每工具。
+ *
+ * agent 上下文 id（RP 两条代码路径各算一个；系统提示词侧 rp 与 rp_round 共用 'rp' 键）：
+ *   'ca' | 'rp' | 'rp_round' | 'status' | 'life' | 'batch'
+ */
+
+/** 一块的覆盖：override 仅静态块生效（动态块只能前后插入）。 */
+export interface AgentBlockOverride {
+  /** 整块替换正文（仅静态块）。 */
+  override?: string;
+  /** 该块正文前插入。 */
+  before?: string;
+  /** 该块正文后插入。 */
+  after?: string;
+}
+
+/** 一个工具的覆盖：只改说明文字，参数 schema 是执行契约不可改。 */
+export interface AgentToolOverride {
+  description?: string;
+}
+
+/** 某 agent 上下文的全部覆盖。 */
+export interface AgentPromptOverride {
+  /** 重排块顺序（system / user 各一条；只允许重排已有键，未列出的按内置顺序接在末尾）。 */
+  order?: { system?: string[]; user?: string[] };
+  /** 逐块覆盖（键 = 块的稳定键）。 */
+  blocks?: Record<string, AgentBlockOverride>;
+  /** 逐工具覆盖（键 = 工具名）。 */
+  tools?: Record<string, AgentToolOverride>;
+  /** 预填充：预先写好回答开头，模型顺着往下写（渠道不支持续写时优雅降级为软指令）。 */
+  prefill?: string;
+  /** FIM 留位（本轮不启用，见设计末节）。 */
+  fim?: { prefix?: string; suffix?: string };
+}
+
+/** 覆盖配置文件（全局与世界级同构）。 */
+export interface AgentPromptsFile {
+  version: number;
+  agents: Record<string, AgentPromptOverride>;
+}
+
+/** agent 上下文 id 闭集。 */
+export const AGENT_PROMPT_IDS = ['ca', 'rp', 'rp_round', 'status', 'life', 'batch'] as const;
+export type AgentPromptId = (typeof AGENT_PROMPT_IDS)[number];
