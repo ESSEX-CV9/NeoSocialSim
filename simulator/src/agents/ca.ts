@@ -8,6 +8,7 @@ import { AgentRuntime } from '../llm/agent-runtime.js';
 import { createReadToolExecutor, fmtSimDateTime, type ToolExecutor, type ToolExecutorOptions } from '../llm/tools.js';
 import { searchArchivedLifelines } from '../llm/tool-defs.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
+import type { TraceSink } from '../trace/trace-sink.js';
 import { renderLifeLines, renderRecentEvents, renderSelfTimeline, type PromptLiveContext } from '../prompt/live-context.js';
 import { req } from '../systems/sm/util.js';
 import { logger } from '../logger.js';
@@ -128,6 +129,12 @@ export function createCaToolExecutor(
   };
 }
 
+/** CA 审计落库依赖（gm_agent_log kind='ca'）：调用方给了才落，冒烟/预览可不给。 */
+export interface CaAudit {
+  trace: TraceSink;
+  simNow: number;
+}
+
 /**
  * 为一次发帖/回复备料：全量简报（含两张索引卡）+ 只读工具 agentic 循环。
  * 上限（步数/产出）取自 tuning context.ca。索引卡装配失败容错为空（不因索引挂掉整个不备料）。
@@ -141,6 +148,7 @@ export async function runContextAssembly(
   tuning: TuningService,
   store: NpcStateStore,
   briefing: CaBriefing,
+  audit?: CaAudit,
 ): Promise<CaResult> {
   const entity = briefing.entity;
   const token = entity.auth?.token ?? '';
@@ -169,16 +177,42 @@ export async function runContextAssembly(
       mediaTagLimit: req<number>(tuning, 'media.tagsPerCandidate'),
     }),
   );
-  const res = await scheduler.enqueue('normal', `CA:${entity.profile.handle}`, () =>
-    runtime.run({
-      systemPrompt: CA_SYSTEM,
-      userMessage: buildCaUserMessage(tuning, briefing),
-      toolContext: { token, adminToken, userId: entity.profile.userId, handle: entity.profile.handle },
-      model,
-      maxSteps: req<number>(tuning, 'context.ca.maxSteps'),
-      maxTokens: req<number>(tuning, 'context.ca.maxOutputTokens'),
-    }),
-  );
+  const userMessage = buildCaUserMessage(tuning, briefing);
+  let res;
+  try {
+    res = await scheduler.enqueue('normal', `CA:${entity.profile.handle}`, () =>
+      runtime.run({
+        systemPrompt: CA_SYSTEM,
+        userMessage,
+        toolContext: { token, adminToken, userId: entity.profile.userId, handle: entity.profile.handle },
+        model,
+        maxSteps: req<number>(tuning, 'context.ca.maxSteps'),
+        maxTokens: req<number>(tuning, 'context.ca.maxOutputTokens'),
+      }),
+    );
+  } catch (err) {
+    if (audit) {
+      audit.trace.emitAgentLog({
+        at: Date.now(),
+        simTime: audit.simNow,
+        kind: 'ca',
+        taskLabel: `CA:@${entity.profile.handle}`,
+        summary: `备料失败：${String(err).slice(0, 120)}`,
+        detail: JSON.stringify({ task: briefing.taskDetail, error: String(err) }),
+      });
+    }
+    throw err;
+  }
   const toolCalls = res.log.filter((e) => e.role === 'tool').length;
+  if (audit) {
+    audit.trace.emitAgentLog({
+      at: Date.now(),
+      simTime: audit.simNow,
+      kind: 'ca',
+      taskLabel: `CA:@${entity.profile.handle}`,
+      summary: `检索 ${toolCalls} 次，材料 ${res.finalText.length} 字`,
+      detail: JSON.stringify({ task: briefing.taskDetail, material: res.finalText, log: res.log, tokens: res.totalTokens }),
+    });
+  }
   return { material: res.finalText, toolCalls, tokens: res.totalTokens };
 }

@@ -216,7 +216,7 @@ export class RpRoundRunner {
             personaText: readCharacterProfile(this.dataDir, worldId, handle),
             live,
             taskDetail: task,
-          });
+          }, { trace: this.trace, simNow: ctx.simNow });
           material = r.material;
         } catch (err) {
           ctx.log(`CA 备料失败 @${handle}（回合继续无料跑）：${String(err)}`);

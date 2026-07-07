@@ -5,8 +5,9 @@ import { formatSimTime } from './trace-meta.js';
 /**
  * Agent 记录面板（重建"看 agent 怎么跑"，设计 docs/llm-layer/m5-context-assembly.md §9 /
  * m5-editor-design §6）：把每个 LLM agent 的完整过程摊开供回放审计——提示词、工具调用链、
- * 产出/落库操作。数据源 = 编辑器后端 GET /api/agent-logs（gm_agent_log 表：生活线推演 life /
- * RP 回合 rp_round / Status 回写 status_writeback）。左列表（按 kind 过滤）｜右详情回放。
+ * 产出/落库操作。数据源 = 编辑器后端 GET /api/agent-logs（gm_agent_log 表：CA 备料 ca /
+ * RP 回合 rp_round / 生活线推演 life / 状态回写 status_writeback / 批量生成与发布 batch）。
+ * 左列表（按 kind 过滤 + beforeId 向早翻页）｜右详情回放。
  */
 
 interface AgentLogRow {
@@ -20,16 +21,18 @@ interface AgentLogRow {
 }
 
 const KIND_META: Record<string, { label: string; color: string }> = {
-  life: { label: '生活线推演', color: 'var(--amber)' },
+  ca: { label: 'CA 备料', color: 'var(--green)' },
   rp_round: { label: 'RP 回合', color: 'var(--blue)' },
+  life: { label: '生活线推演', color: 'var(--amber)' },
   status_writeback: { label: '状态回写', color: '#7e6bd6' },
+  batch: { label: '批量生成', color: '#22b8cf' },
 };
-const KIND_FILTERS = ['all', 'life', 'rp_round', 'status_writeback'] as const;
+const KIND_FILTERS = ['all', 'ca', 'rp_round', 'life', 'status_writeback', 'batch'] as const;
 
 const POLL_MS = 4000;
 const LIST_LIMIT = 100;
 
-/** detail JSON 里已知的文本字段 → 展示标题（按此顺序渲染，未知字段最后 JSON 兜底）。 */
+/** detail JSON 里已知的长文本字段 → 展示标题（按此顺序渲染成可折叠块）。 */
 const TEXT_FIELDS: Array<[string, string]> = [
   ['reason', '触发理由'],
   ['trigger', '触发'],
@@ -39,7 +42,23 @@ const TEXT_FIELDS: Array<[string, string]> = [
   ['userMessage', '用户消息'],
   ['system', '系统提示词'],
   ['summary', '产出总结'],
+  ['error', '错误'],
 ];
+
+/** detail JSON 里已知的结构化字段 → 中文标题（未登记的字段按原名展示）。 */
+const FIELD_LABELS: Record<string, string> = {
+  applied: '落库的参数操作',
+  rejected: '被拒的参数操作',
+  outcome: '回合产出',
+  request: '生成请求',
+  inserted: '入库条目',
+  looseCount: '松散条数',
+  hasPackage: '含打包串',
+  itemId: '库存条目',
+  topic: '话题',
+  floors: '楼层数',
+  tokens: 'token 用量',
+};
 
 interface DetailLogStep {
   step?: number;
@@ -47,14 +66,23 @@ interface DetailLogStep {
   toolName?: string;
   toolInput?: unknown;
   content?: string;
+  tokens?: { input?: number; output?: number };
 }
 
 export function AgentRunsPanel(_props: IDockviewPanelProps) {
   const [rows, setRows] = useState<AgentLogRow[]>([]);
+  const [older, setOlder] = useState<AgentLogRow[]>([]);
+  const [noMore, setNoMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [kind, setKind] = useState<(typeof KIND_FILTERS)[number]>('all');
   const [selId, setSelId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const backend = window.editor.backendUrl;
+
+  useEffect(() => {
+    setOlder([]);
+    setNoMore(false);
+  }, [kind]);
 
   useEffect(() => {
     let alive = true;
@@ -82,7 +110,35 @@ export function AgentRunsPanel(_props: IDockviewPanelProps) {
     };
   }, [backend, kind]);
 
-  const sel = useMemo(() => rows.find((r) => r.id === selId) ?? null, [rows, selId]);
+  /** 轮询头部（最新一页）+ 手动翻出的更早页合并去重。 */
+  const merged = useMemo(() => {
+    const seen = new Set(rows.map((r) => r.id));
+    return [...rows, ...older.filter((o) => !seen.has(o.id))];
+  }, [rows, older]);
+
+  async function loadOlder(): Promise<void> {
+    const last = merged[merged.length - 1];
+    if (!last || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const u = new URL(`${backend}/api/agent-logs`);
+      u.searchParams.set('limit', String(LIST_LIMIT));
+      u.searchParams.set('beforeId', String(last.id));
+      if (kind !== 'all') u.searchParams.set('kind', kind);
+      const r = await fetch(u);
+      if (!r.ok) throw new Error(`backend ${r.status}`);
+      const j = (await r.json()) as { logs?: AgentLogRow[] };
+      const got = j.logs ?? [];
+      if (got.length === 0) setNoMore(true);
+      else setOlder((prev) => [...prev, ...got]);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  const sel = useMemo(() => merged.find((r) => r.id === selId) ?? null, [merged, selId]);
 
   return (
     <div className="flex h-full min-h-0 text-xs text-(--text)">
@@ -91,25 +147,25 @@ export function AgentRunsPanel(_props: IDockviewPanelProps) {
         <div className="flex items-center gap-1 px-3 py-2 border-b border-(--border)">
           <i className="ri-robot-2-line text-(--blue)" />
           <span className="font-semibold">Agent 记录</span>
-          <span className="text-(--dim)">{rows.length}</span>
-          <div className="ml-auto flex gap-1">
-            {KIND_FILTERS.map((k) => (
-              <button
-                key={k}
-                onClick={() => setKind(k)}
-                className={`px-1.5 py-0.5 rounded border cursor-pointer ${kind === k ? 'border-(--blue) text-(--blue)' : 'border-(--border) text-(--dim) hover:text-(--text)'}`}
-              >
-                {k === 'all' ? '全部' : KIND_META[k]?.label ?? k}
-              </button>
-            ))}
-          </div>
+          <span className="text-(--dim)">{merged.length}</span>
+        </div>
+        <div className="flex flex-wrap gap-1 px-3 py-1.5 border-b border-(--border)">
+          {KIND_FILTERS.map((k) => (
+            <button
+              key={k}
+              onClick={() => setKind(k)}
+              className={`px-1.5 py-0.5 rounded border cursor-pointer ${kind === k ? 'border-(--blue) text-(--blue)' : 'border-(--border) text-(--dim) hover:text-(--text)'}`}
+            >
+              {k === 'all' ? '全部' : KIND_META[k]?.label ?? k}
+            </button>
+          ))}
         </div>
         {error && <p className="px-3 py-2 text-(--pink)">编辑器后端不可达：{error}</p>}
         <div className="flex-1 overflow-y-auto">
-          {rows.length === 0 && !error && (
-            <p className="px-3 py-3 text-(--dim)">还没有记录——生活线推演 / RP 回合 / 状态回写发生后会出现在这里。</p>
+          {merged.length === 0 && !error && (
+            <p className="px-3 py-3 text-(--dim)">还没有记录——agent 运行（备料 / 回合 / 推演 / 回写 / 批量生成）后会出现在这里。</p>
           )}
-          {rows.map((r) => {
+          {merged.map((r) => {
             const meta = KIND_META[r.kind];
             return (
               <button
@@ -128,6 +184,15 @@ export function AgentRunsPanel(_props: IDockviewPanelProps) {
               </button>
             );
           })}
+          {merged.length > 0 && !noMore && (
+            <button
+              onClick={() => void loadOlder()}
+              disabled={loadingOlder}
+              className="block w-full text-center px-3 py-2 text-(--dim) hover:text-(--text) cursor-pointer"
+            >
+              {loadingOlder ? '加载中…' : '加载更早的记录'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -138,6 +203,19 @@ export function AgentRunsPanel(_props: IDockviewPanelProps) {
       </div>
     </div>
   );
+}
+
+/** 工具结果/结构化值：像 JSON 的字符串美化缩进，其余原样。 */
+function prettyMaybeJson(text: string): string {
+  const t = text.trim();
+  if ((t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']'))) {
+    try {
+      return JSON.stringify(JSON.parse(t), null, 2);
+    } catch {
+      /* 非 JSON 原样 */
+    }
+  }
+  return text;
 }
 
 function RunDetail({ row }: { row: AgentLogRow }) {
@@ -173,25 +251,74 @@ function RunDetail({ row }: { row: AgentLogRow }) {
         })}
       {log.length > 0 && (
         <section>
-          <div className="font-semibold mb-1">工具调用链（{log.length} 步）</div>
+          <div className="font-semibold mb-1">运行过程（{log.length} 步）</div>
           <div className="space-y-1">
             {log.map((s, i) => (
-              <div key={i} className="border border-(--border) rounded p-2 bg-(--panel)">
-                <div className="text-(--dim)">
-                  第 {s.step ?? i + 1} 步 · {s.role === 'tool' ? `工具 ${s.toolName ?? ''}` : '模型输出'}
-                </div>
-                {s.toolInput !== undefined && (
-                  <pre className="whitespace-pre-wrap break-all text-[11px] text-(--blue) mt-1">{JSON.stringify(s.toolInput)}</pre>
-                )}
-                {s.content && <pre className="whitespace-pre-wrap break-all text-[11px] mt-1">{s.content}</pre>}
-              </div>
+              <LogStep key={i} step={s} index={i} />
             ))}
           </div>
         </section>
       )}
       {Object.keys(rest).length > 0 && (
-        <Collapsible title="其余字段" text={JSON.stringify(rest, null, 2)} defaultOpen />
+        <section className="space-y-1">
+          {Object.entries(rest).map(([k, v]) => {
+            const label = FIELD_LABELS[k] ?? k;
+            if (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+              return (
+                <div key={k}>
+                  <span className="text-(--dim)">{label}</span>{' '}
+                  <span className="break-all">{v === null ? '—' : typeof v === 'boolean' ? (v ? '是' : '否') : String(v)}</span>
+                </div>
+              );
+            }
+            return <Collapsible key={k} title={label} text={JSON.stringify(v, null, 2)} defaultOpen={false} />;
+          })}
+        </section>
       )}
+    </div>
+  );
+}
+
+/** 单步回放：模型输出（正文 + token 徽章）｜工具调用（工具名 + 入参键值 + 结果可折叠）。 */
+function LogStep({ step: s, index }: { step: DetailLogStep; index: number }) {
+  const isTool = s.role === 'tool';
+  const params =
+    isTool && s.toolInput && typeof s.toolInput === 'object' ? Object.entries(s.toolInput as Record<string, unknown>) : [];
+  return (
+    <div className="border border-(--border) rounded p-2 bg-(--panel)">
+      <div className="flex items-center gap-2 text-(--dim)">
+        <span>第 {s.step ?? index + 1} 步</span>
+        {isTool ? (
+          <span className="text-(--blue)">
+            <i className="ri-tools-line" /> {s.toolName ?? '工具'}
+          </span>
+        ) : (
+          <span className="text-(--text)">
+            <i className="ri-chat-4-line" /> 模型输出
+          </span>
+        )}
+        {s.tokens && (
+          <span className="ml-auto tabular-nums text-[10px]">
+            tokens 入 {s.tokens.input ?? 0} / 出 {s.tokens.output ?? 0}
+          </span>
+        )}
+      </div>
+      {params.length > 0 && (
+        <div className="mt-1 space-y-0.5">
+          {params.map(([k, v]) => (
+            <div key={k} className="flex gap-1.5">
+              <span className="text-(--dim) shrink-0">{k}</span>
+              <span className="break-all text-(--blue) text-[11px]">{typeof v === 'string' ? v : JSON.stringify(v)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {s.content &&
+        (isTool ? (
+          <CollapsibleInline title="结果" text={prettyMaybeJson(s.content)} />
+        ) : (
+          <pre className="whitespace-pre-wrap break-words text-[11px] mt-1 leading-relaxed">{s.content}</pre>
+        ))}
     </div>
   );
 }
@@ -209,5 +336,24 @@ function Collapsible({ title, text, defaultOpen }: { title: string; text: string
         </pre>
       )}
     </section>
+  );
+}
+
+/** 工具结果的行内折叠（默认收起，展开后限高滚动）。 */
+function CollapsibleInline({ title, text }: { title: string; text: string }) {
+  const [open, setOpen] = useState(false);
+  const preview = text.replace(/\s+/g, ' ').slice(0, 120);
+  return (
+    <div className="mt-1">
+      <button onClick={() => setOpen((v) => !v)} className="cursor-pointer text-(--dim) hover:text-(--text) text-left w-full">
+        <i className={open ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} /> {title}
+        {!open && <span className="ml-1 text-[10px]">{preview}{text.length > 120 ? '…' : ''}</span>}
+      </button>
+      {open && (
+        <pre className="whitespace-pre-wrap break-words text-[11px] leading-relaxed border border-(--border) rounded p-2 mt-1 bg-(--panel2) max-h-72 overflow-y-auto">
+          {text}
+        </pre>
+      )}
+    </div>
   );
 }

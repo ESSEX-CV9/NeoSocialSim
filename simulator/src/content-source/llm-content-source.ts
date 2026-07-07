@@ -118,7 +118,7 @@ export class LlmContentSource implements ContentSource {
             personaText: readCharacterProfile(this.dataDir, worldId, entity.profile.handle),
             live,
             taskDetail: task,
-          });
+          }, { trace: ctx.trace, simNow: ctx.simNow });
           material = r.material;
         } catch (err) {
           ctx.log(`CA 备料失败 @${entity.profile.handle}（继续无料生成）：${String(err)}`);

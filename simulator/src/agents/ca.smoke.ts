@@ -10,6 +10,7 @@ import type { LLMProvider, LLMResponse } from '../llm/types.js';
 import { parseSimDate, toolResultText } from '../llm/tools.js';
 import { NpcStateStore } from '../state/npc-state-store.js';
 import { buildCaUserMessage, createCaToolExecutor, runContextAssembly, type CaBriefing } from './ca.js';
+import type { TraceSink } from '../trace/trace-sink.js';
 
 /**
  * CA 检索面冒烟（L3，纯本地，mock api + FakeProvider）：
@@ -174,6 +175,25 @@ async function run(): Promise<void> {
   ok(res.material.includes('三个月前') && res.toolCalls === 2, `agentic 循环跑通（工具 ${res.toolCalls} 次），材料交付`);
   ok((calls.get as string[]).includes('/api/admin/lore'), 'lore 索引卡由 runContextAssembly 自取');
   ok((auto.archivedLines ?? []).length === 1 && auto.archivedLines![0]!.id === 'naginata', '归档索引由 store 自装配');
+
+  // ---- CA 审计落库（gm_agent_log kind='ca'；调用方给 audit 才落）----
+  const emitted: { kind: string; taskLabel?: string; summary?: string; detail?: string; simTime: number }[] = [];
+  const fakeTrace = { emitAgentLog: (ev: (typeof emitted)[number]) => emitted.push(ev) } as unknown as TraceSink;
+  const audited: CaBriefing = {
+    entity: e, personaText: '人设X',
+    live: { nowSim: NOW, selfPosts: [], lifeLines: store.listLifeLines(UID) },
+    taskDetail: '@fan 回你："上次那把薙刀后来做完了吗"',
+    loreIndex: [], archivedLines: [],
+  };
+  await runContextAssembly(new FakeCaProvider(), 'fake', scheduler, fakeApi, 'adm', tuning, store, audited, { trace: fakeTrace, simNow: NOW });
+  ok(emitted.length === 1 && emitted[0]!.kind === 'ca' && emitted[0]!.taskLabel === `CA:@${HANDLE}` && emitted[0]!.simTime === NOW, 'CA 审计落 gm_agent_log kind=ca');
+  const caDetail = JSON.parse(emitted[0]!.detail ?? '{}') as { material?: string; log?: unknown[]; task?: string };
+  ok(
+    typeof caDetail.material === 'string' && caDetail.material.includes('三个月前') &&
+      Array.isArray(caDetail.log) && caDetail.log.length > 0 && typeof caDetail.task === 'string',
+    'ca detail 含任务/材料/过程 log',
+  );
+  ok(emitted[0]!.summary?.includes('检索') === true, 'ca summary 含检索次数');
 
   store.close();
 }
