@@ -1,3 +1,4 @@
+import type { LoadedPools } from '@socialsim/shared';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { NpcStateStore, InflatablePost } from '../state/npc-state-store.js';
 import type { ApiClient } from '../api-client.js';
@@ -5,7 +6,8 @@ import type { Entity, System, TickContext } from '../ecs/types.js';
 import type { TopicRegistry } from './sm/topic-registry.js';
 import type { AmbientRoster } from '../ambient/ambient-roster.js';
 import type { WorldRuntime } from './sm/world-runtime.js';
-import { leaseInventoryReplyText, pickAmbientStance } from './sm/inventory-lease.js';
+import { pickAmbientStance } from './sm/cast.js';
+import { assembleFrom, bindPoolToTopic, modeForIntent, selectPool } from './sm/content.js';
 import { SIM_MS_PER_HOUR, req } from './sm/util.js';
 import { inflatedTarget, type CountsFormulaTuning } from './counts-formula.js';
 import { judgeDeadPost } from './dead-post.js';
@@ -41,6 +43,8 @@ export class CountsWriteback implements System {
     private ambient: AmbientRoster | null = null,
     private runtime: WorldRuntime | null = null,
     private worldLanguage = 'zh',
+    /** 内容池提供者（折叠回复的模板拼装源；v2 回复库存退役后折叠货源=零成本模板）。 */
+    private getPools: (() => LoadedPools) | null = null,
   ) {}
 
   async update(entities: Entity[], tick: TickContext): Promise<void> {
@@ -139,27 +143,29 @@ export class CountsWriteback implements System {
   }
 
   /**
-   * 折叠回复实体化（方案乙）：把刚注入的回复数变成"滚到底真能看到"的折叠帖——
-   * 氛围号领同话题库存回复，经 admin 代理以 folded 标记发出（不加父帖回复数、不进常规回复列表、
-   * 不发通知、不进级联）。库存无货/帖无话题标记就少发（宁缺毋滥）：数字仍是显示数，
-   * 折叠区放出多少看有多少货；每轮每帖实体化条数受 counts.replyInject.maxFoldedPerRound 封顶。
+   * 折叠回复实体化（方案乙，v2 换模板源）：把刚注入的回复数变成"点开折叠区真能看到"的凑数帖——
+   * 氛围号出面、正文由模板池零成本拼装（折叠区是"显得还有很多回复"的填充位，AI 写的真回复
+   * 用完了才轮到它，正对模板的定位），经 admin 代理以 folded 标记发出（不加父帖回复数、
+   * 不进常规回复列表、不发通知、不进级联）。世界没有 reply 模板池/帖无话题标记就少发（宁缺毋滥）：
+   * 数字仍是显示数；每轮每帖实体化条数受 counts.replyInject.maxFoldedPerRound 封顶。
    */
   private async materializeFolded(p: InflatablePost, dReplies: number, tick: TickContext): Promise<void> {
-    if (!this.topics || !this.ambient || !this.runtime || !p.topic) return;
+    if (!this.topics || !this.ambient || !this.runtime || !this.getPools || !p.topic) return;
     const topicInfo = this.topics.get(p.topic);
     if (!topicInfo) return;
     const maxPerRound = req<number>(this.tuning, 'counts.replyInject.maxFoldedPerRound');
     const n = Math.min(dReplies, maxPerRound);
     if (n <= 0) return;
+    const pools = this.getPools();
     const rng = this.runtime.rngFor(`folded:${p.postId}`, tick.tickNumber);
     const used = new Set<string>();
     let made = 0;
     for (let i = 0; i < n; i++) {
       const stance = pickAmbientStance(this.tuning, rng);
+      const text = this.assembleFoldedText(p.topic, stance, pools, rng);
+      if (!text) break; // 无可用 reply 模板池：宁缺毋滥（数字仍是显示数）
       const poster = await this.ambient.lease(topicInfo, stance, used, tick.simTime, rng, this.worldLanguage);
       if (!poster) break;
-      const text = leaseInventoryReplyText(this.store, this.tuning, p.topic, stance, this.worldLanguage, tick.simTime, rng);
-      if (!text) break; // 库存无货：宁缺毋滥（氛围号不吃模板兜底）
       try {
         await this.api.adminCreatePost(this.adminToken, {
           authorId: poster.profile.userId,
@@ -180,4 +186,25 @@ export class CountsWriteback implements System {
       logger.info(`🫥 折叠回复实体化 ${p.postId}：+${made} 条（注入 ${dReplies}）`);
     }
   }
+
+  /** 模板拼一条折叠回复正文（氛围号无实体——用中性模板替身走选池/组装；选不出返回 null）。 */
+  private assembleFoldedText(topicName: string, stance: ReturnType<typeof pickAmbientStance>, pools: LoadedPools, rng: () => number): string | null {
+    const mode = stance === 'neutral' ? undefined : modeForIntent(stance, this.tuning);
+    const pool = selectPool(foldedStubEntity(), 'reply', mode, rng, pools, this.tuning);
+    if (!pool) return null;
+    const content = assembleFrom(foldedStubEntity(), bindPoolToTopic(pool, { scene: topicName, bindings: { 话题: topicName } }), rng, pools, this.tuning);
+    return content?.text ?? null;
+  }
+}
+
+/** 折叠回复的模板替身：中性性格的 pure_sim 形参（选池按 allowedModes=pure_sim 的池走，与底噪同货架）。 */
+function foldedStubEntity(): Entity {
+  return {
+    profile: {
+      userId: '0', handle: 'folded', displayName: 'folded', drivingMode: 'pure_sim', degradePolicy: 'degrade',
+      alignment: { lawfulness: 0, morality: 0 },
+      persona: { slangDensity: 0.3 },
+      archetype: 'regular', interests: [], factions: [], stances: {},
+    },
+  } as unknown as Entity;
 }

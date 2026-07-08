@@ -10,6 +10,7 @@ import type { FactionRivals } from './faction-rivals.js';
 import type { ContentSource } from '../../content-source/types.js';
 import type { StatusWritebackQueue } from '../status-writeback-queue.js';
 import type { RpRoundRunner } from '../rp-round.js';
+import type { ReplyBatchRunner } from '../reply-batch-runner.js';
 import type { TopicRegistry } from './topic-registry.js';
 
 /**
@@ -39,6 +40,8 @@ export interface EngineCtx {
   statusQueue: StatusWritebackQueue | null;
   /** 纯 LLM 的 RP 回合（意向闹钟/事件唤起）。无 LLM 时为 null。 */
   rpRounds: RpRoundRunner | null;
+  /** 回复现写批收集器（v2 §5.4）：pure_sim 的零散便宜回复攒进当 tick 一次调用。无 LLM/冒烟未传时为空。 */
+  replyBatch?: ReplyBatchRunner | null;
   simNow: number;
   tickNumber: number;
   log: (m: string) => void;

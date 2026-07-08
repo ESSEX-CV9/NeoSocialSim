@@ -3,6 +3,7 @@ import { caSystemBlocks, caToolDefs } from '../agents/ca.js';
 import { statusSystemBlocks, statusToolDefs } from '../agents/status.js';
 import { lifeSystemBlocks, lifeToolDefs } from '../agents/life.js';
 import { batchSystemBlocks, batchToolDefs } from '../agents/batch.js';
+import { replyBatchSystemBlocks, replyBatchToolDefs } from '../agents/reply-batch.js';
 import { RP_INSTRUCTION } from '../agents/rp.js';
 import { ROUND_MECHANICS, roundToolDefs } from '../systems/rp-round.js';
 import { mediaToolDefs } from '../llm/media-tools.js';
@@ -86,6 +87,7 @@ export function describeAgentPrompts(): AgentPromptSchema {
       },
       { id: 'life', label: '生活推演', tools: toolMetas(lifeToolDefs()), blocks: metasFrom(lifeSystemBlocks(), 'system') },
       { id: 'batch', label: '批量生成', tools: toolMetas(batchToolDefs()), blocks: metasFrom(batchSystemBlocks(), 'system') },
+      { id: 'reply_batch', label: '回复现写批', tools: toolMetas(replyBatchToolDefs()), blocks: metasFrom(replyBatchSystemBlocks(), 'system') },
     ],
   };
 }

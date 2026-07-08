@@ -27,6 +27,7 @@ import { ContentRouter } from '../content-source/router.js';
 import { maybeFlushStatusEvents, type StatusWritebackQueue } from './status-writeback-queue.js';
 import type { LifeRunner } from './life-runner.js';
 import type { RpRoundRunner } from './rp-round.js';
+import type { ReplyBatchRunner } from './reply-batch-runner.js';
 import { scanInboundMail } from './inbound-mail.js';
 
 /**
@@ -62,6 +63,8 @@ export class StateMachineSystem implements System {
     private topics: TopicRegistry | null = null,
     /** 世界默认内容语言（身份语法 defaultLanguage）；无 language 标记的账号/库存回落到它。冒烟不传时不限语言。 */
     private worldLanguage: string = '',
+    /** 回复现写批收集器（v2 §5.4）：watchThread 窄环的 pure_sim 回复攒进当 tick 批（tick 末由级联调度器冲批）。冒烟不传走确定性老路。 */
+    private replyBatch: ReplyBatchRunner | null = null,
   ) {
     this.view = new WorldView(api, store);
     this.contentSource = contentSource ?? new ContentRouter({ pool: new PoolContentSource() });
@@ -95,6 +98,7 @@ export class StateMachineSystem implements System {
       ...(this.worldLanguage ? { worldLanguage: this.worldLanguage } : {}),
       statusQueue: this.statusQueue,
       rpRounds: this.rpRounds,
+      replyBatch: this.replyBatch,
       simNow,
       tickNumber: tick.tickNumber,
       log: (m: string) => logger.info(m),

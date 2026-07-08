@@ -121,7 +121,23 @@ export async function renderAndCommitReply(
     rng,
   );
   if (!rc) return null;
+  return commitReplyAndSettle(entity, post, intent, rc, ctx, rng);
+}
 
+/**
+ * 提交一条已有措辞的回复并结算后果（精力/记忆/关系/被回复者 receiveReply）。
+ * renderAndCommitReply（措辞来自内容来源）与现写批（措辞来自批量调用）共用——后果单点。
+ */
+export async function commitReplyAndSettle(
+  entity: Entity,
+  post: WorldPost,
+  intent: ReplyIntent,
+  rc: { text: string; source?: 'pool' | 'llm' | 'inventory'; scene?: string; mode?: string; topic?: { scene: string; bindings: Record<string, string> } | null; poolId?: string; grammar?: string; mediaIds?: string[] },
+  ctx: EngineCtx,
+  rng: () => number,
+): Promise<{ id: string; rootId: string; intent: ReplyIntent } | null> {
+  const tuning = ctx.tuning;
+  const sentiment = sentimentOfIntent(intent);
   const r = await commitPost(
     entity,
     {
@@ -136,7 +152,7 @@ export async function renderAndCommitReply(
       intent,
       ...(rc.poolId !== undefined ? { poolId: rc.poolId } : {}),
       ...(rc.grammar !== undefined ? { grammar: rc.grammar } : {}),
-      source: rc.source,
+      ...(rc.source !== undefined ? { source: rc.source } : {}),
       ...(rc.mediaIds?.length ? { mediaIds: rc.mediaIds } : {}),
     },
     ctx,
@@ -155,7 +171,7 @@ export async function renderAndCommitReply(
     description: `你回复了 @${author?.profile.handle ?? post.authorId} 的帖「${post.text}」：「${rc.text}」`,
     postId: r.id,
   }, ctx.statusQueue, tuning);
-  if (author) receiveReply(author, { id: r.id, rootId: r.rootId, replyToId: post.id, sentiment, text: rc.text, source: rc.source }, entity, ctx, rng);
+  if (author) receiveReply(author, { id: r.id, rootId: r.rootId, replyToId: post.id, sentiment, text: rc.text, ...(rc.source !== undefined ? { source: rc.source } : {}) }, entity, ctx, rng);
   return { id: r.id, rootId: r.rootId, intent };
 }
 
@@ -301,8 +317,12 @@ export async function watchThread(entity: Entity, ctx: EngineCtx, rng: () => num
             ctx.log(`半 LLM 追串回复失败 @${entity.profile.handle}：${String(err)}`),
           );
         }
+      } else if (ctx.replyBatch?.hasLlm()) {
+        // v2 §5.4：撕逼/定向接话等 pure_sim 的零散便宜回复并入当 tick 现写批（看着父帖写）。
+        const intent = decideReplyIntent(entity, post, rng, ctx.tuning, ctx.rivals);
+        ctx.replyBatch.collectSim(entity, post, intent, ctx);
       } else {
-        await doReply(entity, post, ctx, rng);
+        await doReply(entity, post, ctx, rng); // 无批量模型：确定性老路（模板兜底）
       }
       break;
     }

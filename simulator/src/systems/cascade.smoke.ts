@@ -15,6 +15,10 @@ import { classifyTier, tierRank } from './sm/attention.js';
 import { resolveTopPostTier, scheduleCascadeForPost } from './sm/cascade.js';
 import { CascadeScheduler } from './cascade-scheduler.js';
 import { CountsWriteback } from './counts-writeback.js';
+import { ReplyBatchRunner } from './reply-batch-runner.js';
+import { LLMScheduler } from '../llm/scheduler.js';
+import type { LlmResolver } from '../llm/registry.js';
+import type { ContentBlock, LLMProvider, LLMResponse } from '../llm/types.js';
 import { scanInboundMail } from './inbound-mail.js';
 import type { EngineCtx } from './sm/engine-ctx.js';
 import type { ContentSource, RenderedContent } from '../content-source/types.js';
@@ -238,7 +242,7 @@ async function run(): Promise<void> {
   await sched2.update([], tick(NOW, 4));
   // v2 回复退出预生成（§5.4）：驱动号的级联回复不再领库存——过渡期落模板，现写批见切片 D。
   ok(api.posts.length > postsBeforeHi && invUsed() === before, 'D2 非 poolOnly：驱动号回复不领库存（回复退出预生成，过渡落模板）');
-  // 氛围号补位：无驱动相容号 + 非 poolOnly + 有库存 → 现造氛围号发。
+  // v2：无 batch 模型时氛围位冷着（不领罐头不硬凑）——现写批路径见 H 组。
   api.reg({ id: 'rootAmb', authorId: '9701', content: '需补位', createdAt: NOW });
   store.putPostMeta({ postId: 'rootAmb', authorId: '9701', rootId: 'rootAmb', topic: { scene: '出cos日常', bindings: {} }, attentionTier: 'mid', createdAtSim: NOW });
   const emptyEmap = new Map<string, Entity>(); // 无任何驱动号
@@ -246,7 +250,8 @@ async function run(): Promise<void> {
   store.enqueueCascadeReactions([{ rootPostId: 'rootAmb', parentPostId: 'rootAmb', topic: '出cos日常', tier: 'mid', depth: 0, poolOnly: false, nextAtSim: NOW }]);
   const mintedBefore = api.minted.length;
   await schedNoDriven.update([], tick(NOW, 5));
-  ok(api.minted.length > mintedBefore && api.posts.some((p) => p.replyToId === 'rootAmb' && p.token.startsWith('amb:')), 'D3 无驱动号 → 氛围号补位发出');
+  ok(api.minted.length === mintedBefore && !api.posts.some((p) => p.replyToId === 'rootAmb'), 'D3 无 batch 模型时氛围位冷着（回复退出预生成，不领罐头）');
+  ok(store.listDueCascadeReactions(NOW + 999 * MIN, 500).every((r) => r.rootPostId !== 'rootAmb'), 'D3b 冷着的反应作废不重排');
 
   console.log('E. 深度追串');
   // 临时把 branchProb 改 1（必追串），reload tuning；maxDepth=2、deepPoolOnlyDepth=1。
@@ -332,6 +337,57 @@ async function run(): Promise<void> {
   await wb.update([kol], tick(NOW + 3 * MIN, 22));
   const midCall = api.updateCalls.filter((c) => c.postId === 'midThread').pop();
   ok(midCall !== undefined && midCall.deltas.replyCount === undefined, 'G5 中档串永不注回复数（即便真实回复很多）');
+
+  console.log('H. 现写批（v2 §5.4 点火现写）');
+  // 有 batch 模型：级联点火配好说话人攒批，tick 末一次调用集体写出——写手看得见父帖原文。
+  const batchCalls: Array<{ system?: string; user: string }> = [];
+  const scriptedBatch: LLMProvider = {
+    chat(reqq: { system?: string; messages: Array<{ content: unknown }> }): Promise<LLMResponse> {
+      batchCalls.push({ ...(reqq.system !== undefined ? { system: reqq.system } : {}), user: String(reqq.messages[0]?.content ?? '') });
+      return Promise.resolve({
+        content: [{ type: 'tool_use', id: 'rb1', name: 'submit_replies', input: { replies: [
+          { job: 1, text: '看着父帖写的第一条' },
+          { job: 2, text: '氛围号的现写回应' },
+        ] } } as ContentBlock],
+        stopReason: 'tool_use',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      });
+    },
+  };
+  const batchResolver = { resolve: (role: string) => (role === 'batch' ? { provider: scriptedBatch, model: 'fake' } : null), media: () => ({ captionEnabled: false, directVision: false }) } as unknown as LlmResolver;
+  const rbRunner = new ReplyBatchRunner(batchResolver, new LLMScheduler(), roster);
+  const schedBatch = new CascadeScheduler(api as unknown as ApiClient, tuning, trace, store, () => ({}) as never, router2, runtime, emap, rivals, topics, roster, 'zh', null, null, '', rbRunner);
+  await sched2.update([], tick(NOW + 9 * MIN, 29)); // 排空 F 组残留（无 batch 模型走老路/作废），保 H 组任务序号干净
+  // 任务一：有相容驱动号（fan）→ sim 说话人；任务二：串里 fan 们都已发过言 → 氛围号补位。
+  api.reg({ id: 'rbRoot1', authorId: '9701', content: '这套约拍尾款到底谁付', createdAt: NOW });
+  store.putPostMeta({ postId: 'rbRoot1', authorId: '9701', rootId: 'rbRoot1', topic: { scene: '出cos日常', bindings: {} }, attentionTier: 'high', createdAtSim: NOW });
+  api.reg({ id: 'rbRoot2', authorId: '9701', content: '第二串根帖', createdAt: NOW });
+  store.putPostMeta({ postId: 'rbRoot2', authorId: '9701', rootId: 'rbRoot2', topic: { scene: '出cos日常', bindings: {} }, attentionTier: 'mid', createdAtSim: NOW });
+  api.setReplies('rbRoot2', fans.map((f, i) => ({ id: `pre${i}`, authorId: f.profile.userId, content: '已发过言', createdAt: NOW })));
+  store.enqueueCascadeReactions([
+    { rootPostId: 'rbRoot1', parentPostId: 'rbRoot1', topic: '出cos日常', tier: 'high', depth: 0, poolOnly: false, nextAtSim: NOW },
+    { rootPostId: 'rbRoot2', parentPostId: 'rbRoot2', topic: '出cos日常', tier: 'mid', depth: 0, poolOnly: false, nextAtSim: NOW },
+  ]);
+  const postsBeforeH = api.posts.length;
+  await schedBatch.update([], tick(NOW + 10 * MIN, 30));
+  await new Promise((r) => setTimeout(r, 200)); // 冲批脱钩执行，等落地
+  ok(batchCalls.length === 1, `H1 每 tick 至多一次批量调用（${batchCalls.length}）`);
+  ok(batchCalls[0]!.user.includes('这套约拍尾款到底谁付'), 'H2 写手看得见父帖原文（罐头失配从机制上消失）');
+  const newPosts = api.posts.slice(postsBeforeH);
+  ok(newPosts.some((p) => p.replyToId === 'rbRoot1' && p.token.startsWith('tok:') && p.text === '看着父帖写的第一条'), 'H3 sim 说话人的现写回复落地（走完整后果段）');
+  ok(newPosts.some((p) => p.replyToId === 'rbRoot2' && p.token.startsWith('amb:') && p.text === '氛围号的现写回应'), 'H4 驱动号占满的串由氛围号补位现写');
+  // 批失败作废：换一个必炸的 provider，反应标 done（进批即认领）、无帖落地、不重排。
+  const failingResolver = { resolve: (role: string) => (role === 'batch' ? { provider: { chat: () => Promise.reject(new Error('boom')) } as LLMProvider, model: 'fake' } : null), media: () => ({ captionEnabled: false, directVision: false }) } as unknown as LlmResolver;
+  const rbFail = new ReplyBatchRunner(failingResolver, new LLMScheduler(), roster);
+  const schedFail = new CascadeScheduler(api as unknown as ApiClient, tuning, trace, store, () => ({}) as never, router2, runtime, emap, rivals, topics, roster, 'zh', null, null, '', rbFail);
+  api.reg({ id: 'rbRoot3', authorId: '9701', content: '第三串', createdAt: NOW });
+  store.putPostMeta({ postId: 'rbRoot3', authorId: '9701', rootId: 'rbRoot3', topic: { scene: '出cos日常', bindings: {} }, attentionTier: 'mid', createdAtSim: NOW });
+  store.enqueueCascadeReactions([{ rootPostId: 'rbRoot3', parentPostId: 'rbRoot3', topic: '出cos日常', tier: 'mid', depth: 0, poolOnly: false, nextAtSim: NOW }]);
+  const postsBeforeFail = api.posts.length;
+  await schedFail.update([], tick(NOW + 20 * MIN, 31));
+  await new Promise((r) => setTimeout(r, 150));
+  ok(api.posts.length === postsBeforeFail && store.listDueCascadeReactions(NOW + 999 * MIN, 500).every((r) => r.rootPostId !== 'rbRoot3'),
+    'H5 批调用失败这批反应作废（宁缺毋滥、不重排，下批照常）');
 
   console.log(`\n${passed} passed, ${failed} failed`);
   store.close();

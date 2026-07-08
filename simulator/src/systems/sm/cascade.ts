@@ -82,6 +82,41 @@ export function scheduleCascadeForPost(opts: {
   return n;
 }
 
+/**
+ * 一条反应发出后，按概率、逐层衰减地再往下追一条楼中楼（深度受限、够深起只用模板）。
+ * 点火路径与现写批提交路径共用（单点）。
+ */
+export function maybeBranchReaction(
+  store: NpcStateStore,
+  tuning: TuningService,
+  rng: () => number,
+  r: { rootPostId: string; topic?: string; tier: AttentionTier; depth: number; poolOnly: boolean; language?: string },
+  newReplyId: string,
+  simNow: number,
+): void {
+  const maxDepth = req<number>(tuning, 'cascade.maxDepth');
+  if (r.depth >= maxDepth) return;
+  const branchProb = req<number>(tuning, 'cascade.branchProb');
+  const branchDecay = req<number>(tuning, 'cascade.branchDecay');
+  if (rng() >= branchProb * Math.pow(branchDecay, r.depth)) return;
+  const childDepth = r.depth + 1;
+  const deepPoolOnly = childDepth >= req<number>(tuning, 'cascade.deepPoolOnlyDepth');
+  const gap = req<{ min: number; max: number }>(tuning, 'cascade.delaySimMin');
+  const at = simNow + (gap.min + rng() * Math.max(0, gap.max - gap.min)) * 60_000;
+  store.enqueueCascadeReactions([
+    {
+      rootPostId: r.rootPostId,
+      parentPostId: newReplyId,
+      ...(r.topic ? { topic: r.topic } : {}),
+      tier: r.tier,
+      depth: childDepth,
+      poolOnly: r.poolOnly || deepPoolOnly,
+      nextAtSim: Math.round(at),
+      ...(r.language ? { language: r.language } : {}),
+    },
+  ]);
+}
+
 /** 从 [min,max] 采一个整数（含两端）。 */
 function sampleInt(range: [number, number], rng: () => number): number {
   const [min, max] = range;

@@ -31,6 +31,19 @@ export interface CastMember {
   needsSketch: boolean;
 }
 
+/** 氛围号是白纸路人，立场按库存 stanceMix 权重抽（防翻脸由名册 pro/anti 兜）。 */
+export function pickAmbientStance(tuning: TuningService, rng: () => number): InventoryStance {
+  const mix = req<Record<string, number>>(tuning, 'inventory.stanceMix');
+  const entries = Object.entries(mix) as Array<[InventoryStance, number]>;
+  const total = entries.reduce((s, [, w]) => s + w, 0);
+  let x = rng() * total;
+  for (const [s, w] of entries) {
+    x -= w;
+    if (x <= 0) return s;
+  }
+  return 'neutral';
+}
+
 /** 活跃档在当下模拟时刻是否合理（窗口小时进 tuning `ambient.activityWindows`；to 可 >24 表跨夜）。 */
 export function isActiveAt(activity: AmbientActivity | undefined, simNow: number, tuning: TuningService): boolean {
   if (!activity || activity === 'always') return true;

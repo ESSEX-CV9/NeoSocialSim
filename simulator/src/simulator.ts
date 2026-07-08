@@ -31,6 +31,7 @@ import { TopicRegistry } from './systems/sm/topic-registry.js';
 import { AmbientRoster } from './ambient/ambient-roster.js';
 import { LifeRunner } from './systems/life-runner.js';
 import { RpRoundRunner } from './systems/rp-round.js';
+import { ReplyBatchRunner } from './systems/reply-batch-runner.js';
 import { buildPersonaPrompt, describePersonaDims, readCharacterProfile } from './prompt/persona-prompt.js';
 import { assembleLiveContext, renderLifeLines, type PromptLiveContext } from './prompt/live-context.js';
 import { runRpGeneration } from './agents/rp.js';
@@ -392,6 +393,8 @@ export class Simulator {
     const rpRounds = this.llm
       ? new RpRoundRunner(this.llmFacade, this.llmScheduler, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir, this.config.adminToken)
       : null;
+    // 回复现写批（v2 §5.4）：级联点火与 watchThread 窄环的 pure_sim/氛围号回复攒进当 tick 一次调用集体写。
+    const replyBatch = new ReplyBatchRunner(this.llmFacade, this.llmScheduler, ambientRoster);
 
     // 调度器软过期按世界 tuning 配置（批量补水等低优任务耐延迟；urgent 缺省不过期）。
     this.llmScheduler.setSoftExpire(this.tuning.get<Partial<Record<'urgent' | 'normal' | 'low', number>>>('scheduler.softExpireMs') ?? {});
@@ -399,18 +402,18 @@ export class Simulator {
     const systems: System[] = [
       // 状态机系统：每 tick 维护内态 + 跑 Activity FSM 驱动真站（取代旧三系统）。
       // 传内容池提供者（取最新）而非固定快照，支持热重载后立即生效。
-      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue, lifeRunner, rpRounds, this.config.dataDir, topicRegistry, ambientRoster.getDefaultLanguage()),
+      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue, lifeRunner, rpRounds, this.config.dataDir, topicRegistry, ambientRoster.getDefaultLanguage(), replyBatch),
       // 打包发布器（v2 主人执行）：库存里的"热帖+配套回复树"按楼层错峰发布，各楼说话人生成时已绑定，
       // 发布只执行不挑人；当事人现造专属号、楼主可再发言、主人不可用现造顶上。
       new PackagePublisher(this.api, this.tuning, this.npcState, this.traceSink, runtime, entityMap, topicRegistry, ambientRoster),
       // 氛围主人发布器（v2 主人执行）：册内氛围号名下的库存顶层帖到点让主人自己发出——错峰、
       // 主人不可用换条目不换嘴、条目一次性。sim 号名下的由其 FSM 到点自领（inventory-content-source）。
       new AmbientOwnerPublisher(this.api, this.tuning, this.npcState, this.traceSink, runtime, entityMap, topicRegistry, ambientRoster),
-      // 推送级联调度器（L5-4 §5.4）：把顶层帖按档位排的延迟反应到点点火——挑相容账号领回复陆续发出。
-      new CascadeScheduler(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, router, runtime, entityMap, rivals, topicRegistry, ambientRoster, ambientRoster.getDefaultLanguage(), statusQueue, rpRounds, this.config.dataDir),
+      // 推送级联调度器（v2 §5.4 点火现写）：到点的延迟反应配好说话人与立场攒进现写批，tick 末一次调用集体写出。
+      new CascadeScheduler(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, router, runtime, entityMap, rivals, topicRegistry, ambientRoster, ambientRoster.getDefaultLanguage(), statusQueue, rpRounds, this.config.dataDir, replyBatch),
       // 计数注水写回（L5-4）：周期性把顶层帖的浏览/赞/转注水量与合成粉丝盘子推进真站；
-      // 注入的回复数由氛围号领库存实体化为折叠回复（方案乙：滚到底真能看到）。
-      new CountsWriteback(this.tuning, this.npcState, this.api, this.config.adminToken, topicRegistry, ambientRoster, runtime, ambientRoster.getDefaultLanguage()),
+      // 注入的回复数由氛围号出面、模板拼装实体化为折叠回复（凑数填充位，点开折叠区真能看到）。
+      new CountsWriteback(this.tuning, this.npcState, this.api, this.config.adminToken, topicRegistry, ambientRoster, runtime, ambientRoster.getDefaultLanguage(), () => this.loadedPools!),
     ];
     // 库存水位补水（v2 有主生成）：有 LLM 才补（batch 环节内部再判可用）；无则库存空着、消费端自然落模板。
     // 补货前组说话人名单（pure_sim 实体 + 人口册），产出带归属入库，新素描当场实体化入册。

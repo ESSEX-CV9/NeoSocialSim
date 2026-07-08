@@ -3,6 +3,7 @@ import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import type { NpcProfile } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
+import { loadPools } from '../content-pool/pool-loader.js';
 import { NpcStateStore } from '../state/npc-state-store.js';
 import { EntityRegistry } from '../ecs/entity-registry.js';
 import type { Entity, TickContext } from '../ecs/types.js';
@@ -160,14 +161,11 @@ async function run(): Promise<void> {
   await wb.update([kolE], tick);
   ok(api.counts.length === 0, 'D4 幂等：同 simTime 二次不重复灌（且注水赞被当真实会自放大——已减去，未发生）');
 
-  console.log('F. 折叠回复实体化（方案乙）');
-  // 高档串根 + 带话题标记 + 真实回复够垫底 → 注入回复数并把注入量实体化为折叠帖（氛围号领同话题库存）。
+  console.log('F. 折叠回复实体化（方案乙，v2 模板源）');
+  // 高档串根 + 带话题标记 + 真实回复够垫底 → 注入回复数并把注入量实体化为折叠帖
+  //（氛围号出面、正文由模板池零成本拼装——折叠区是凑数填充位，正对模板定位）。
   store.putPostMeta({ postId: 'pf', authorId: '7001', rootId: 'pf', birthSceneHeat: 1, source: 'llm', createdAtSim: NOW - 5 * SIM_MS_PER_HOUR, topic: { scene: '测试话题', bindings: {} } });
   store.upTierPost('pf', 'high');
-  store.insertInventoryItems([
-    { kind: 'loose', lifespan: 'evergreen', topic: '测试话题', shape: 'reply', stance: 'neutral', text: '围观一下' },
-    { kind: 'loose', lifespan: 'evergreen', topic: '测试话题', shape: 'reply', stance: 'neutral', text: '蹲后续' },
-  ], NOW - SIM_MS_PER_HOUR);
   const fakeTopics = { get: (name: string) => (name === '测试话题' ? { name: '测试话题', audience: [] } : undefined) };
   let leaseCalls = 0;
   const fakeAmbient = {
@@ -181,19 +179,38 @@ async function run(): Promise<void> {
   const fakeRuntime = { rngFor: () => () => 0.42 };
   const api2 = new FakeApi();
   api2.userPosts.set('kol_c', [{ id: 'pf', likeCount: 0, replyCount: 10 }]);
+  // reply 模板池 fixture（复用全局 grammars/components；折叠正文从这里拼）。
+  mkdirSync(path.join(worldDir, 'scene-pools'), { recursive: true });
+  writeFileSync(path.join(worldDir, 'scene-pools', 'folded-fixture.json'), JSON.stringify({
+    '通用回复-正常讨论': {
+      dimensions: { 形态: 'reply', 模式: '正常讨论' }, allowedModes: ['pure_sim'],
+      grammars: [{ ref: '正常讨论-短', weight: 1 }], fragments: { 作品主体: ['这个', '它'] },
+    },
+  }), 'utf-8');
+  const pools = loadPools(dataDir, WORLD);
   const wb2 = new CountsWriteback(
     tuning, store, api2 as unknown as ApiClient, 'admintok',
-    fakeTopics as never, fakeAmbient as never, fakeRuntime as never, 'zh',
+    fakeTopics as never, fakeAmbient as never, fakeRuntime as never, 'zh', () => pools,
   );
   await wb2.update([kolE], tick);
   const pfInject = api2.counts.find((x) => x.postId === 'pf');
   ok(!!pfInject && (pfInject.deltas.replyCount ?? 0) === 4, `F1 高档串注入回复数（slice=min(10×0.4,30)=${pfInject?.deltas.replyCount}）`);
   const foldedCreated = api2.created.filter((x) => x.replyToId === 'pf');
-  ok(foldedCreated.length === 2 && foldedCreated.every((x) => x.folded === true), `F2 注入量实体化为折叠帖（库存 2 条→发 2 条，宁缺毋滥）`);
+  ok(foldedCreated.length === 4 && foldedCreated.every((x) => x.folded === true), `F2 注入量实体化为折叠帖（模板拼装，发 ${foldedCreated.length} 条）`);
   ok(new Set(foldedCreated.map((x) => x.authorId)).size === foldedCreated.length, 'F3 折叠帖作者为氛围号且一串不重号');
-  ok(foldedCreated.every((x) => x.content === '围观一下' || x.content === '蹲后续'), 'F4 折叠帖正文来自同话题库存回复');
+  ok(foldedCreated.every((x) => typeof x.content === 'string' && (x.content as string).length > 0), 'F4 折叠帖正文由模板池拼出（零成本凑数）');
   // 无话题标记的帖：注数字但不实体化（p1 无 topic，本轮它的 created 应为 0）。
   ok(!api2.created.some((x) => x.replyToId === 'p1'), 'F5 无话题标记的帖不实体化折叠帖');
+  // 无 reply 模板池的世界：宁缺毋滥（数字仍是显示数、不发折叠帖）。
+  store.putPostMeta({ postId: 'pf2', authorId: '7001', rootId: 'pf2', birthSceneHeat: 1, source: 'llm', createdAtSim: NOW - 5 * SIM_MS_PER_HOUR, topic: { scene: '测试话题', bindings: {} } });
+  store.upTierPost('pf2', 'high');
+  api2.userPosts.set('kol_c', [{ id: 'pf', likeCount: 0, replyCount: 10 }, { id: 'pf2', likeCount: 0, replyCount: 10 }]);
+  const wb3 = new CountsWriteback(
+    tuning, store, api2 as unknown as ApiClient, 'admintok',
+    fakeTopics as never, fakeAmbient as never, fakeRuntime as never, 'zh', () => ({ components: {}, grammars: {}, pools: [] }),
+  );
+  await wb3.update([kolE], tick);
+  ok(!api2.created.some((x) => x.replyToId === 'pf2'), 'F6 无 reply 模板池宁缺毋滥（只注数字不实体化）');
 
   console.log('E. 死帖判定');
   const deadE = mk(7003, 'dead_c', 'regular');
