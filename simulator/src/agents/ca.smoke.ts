@@ -62,6 +62,15 @@ const fakeApi = {
     if (p === '/api/admin/lore') return Promise.resolve({ files: [{ filename: 'world/coser圈.md', summary: '本世界 cos 圈生态一页速览' }] });
     return Promise.resolve({});
   },
+  // 公开资料端点：故意混入引擎字段，断言白名单剥除（盲评原则）
+  getUserByHandle: (handle: string) =>
+    Promise.resolve({
+      user: {
+        id: 5, handle, displayName: '某人', bio: '日常号', verified: 'none',
+        followerCount: 12, followingCount: 3, postCount: 40, location: null, website: null,
+        drivingMode: 'pure_sim', isBot: true, followedByViewer: false,
+      },
+    }),
 } as unknown as ApiClient;
 
 /** 脚本化 CA：先翻归档、再定向搜旧帖，然后交材料。 */
@@ -128,7 +137,12 @@ async function run(): Promise<void> {
   const names = executor.definitions.map((d) => d.name);
   ok(names.includes('search_archived_lifelines') && names.includes('search_user_interactions') && names.includes('search_posts'), '执行器定义含三个定向检索工具');
   ok(!names.includes('create_post') && !names.includes('like_post'), '写动作不进 CA 工具面');
+  // 盲评原则（m5-real-usage-contract）：工具面不出现 npc/bot 词汇；公开资料查询走白名单、引擎字段剥除
+  ok(names.every((n) => !/npc|bot/i.test(n)), '工具名不含 npc/bot（不向模型泄露「有 NPC」概念）');
   const toolCtx = { token: 'tok', adminToken: 'adm', userId: UID, handle: HANDLE };
+  const profOut = toolResultText(await executor.execute('read_user_profile', { handle: 'someone' }, toolCtx));
+  ok(profOut.includes('followerCount') && profOut.includes('someone'), 'read_user_profile 返回公开面字段');
+  ok(!profOut.includes('drivingMode') && !profOut.includes('isBot') && !profOut.includes('pure_sim'), 'read_user_profile 白名单剥除引擎字段（drivingMode/isBot）');
   const archOut = toolResultText(await executor.execute('search_archived_lifelines', { query: '薙刀' }, toolCtx));
   ok(archOut.includes('通宵三天做完') && archOut.includes('4 月为漫展赶工薙刀'), '归档工具命中返回条目全文（含索引与叙述）');
   const archMiss = toolResultText(await executor.execute('search_archived_lifelines', { query: 'xyz' }, toolCtx));

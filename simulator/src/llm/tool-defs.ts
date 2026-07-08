@@ -18,10 +18,16 @@ export const browseTimeline: ToolDefinition = {
   input_schema: { type: 'object', properties: { limit: { type: 'number', description: 'how many (default 12)' } } },
 };
 
-export const readNpcProfile: ToolDefinition = {
-  name: 'read_npc_profile',
-  description: 'Look up who a user is by userId: display name, circles, leanings.',
-  input_schema: { type: 'object', properties: { userId: { type: 'number' } }, required: ['userId'] },
+/**
+ * 公开资料查询（盲评原则，m5-real-usage-contract）：走公开 API、只回站上任何人可见的公开面。
+ * 前身 read_npc_profile 直读管理端 npc-profiles 全档（drivingMode 等引擎字段 + 真人查无档案的反向判定），
+ * 泄露「谁是 NPC」，2026-07-08 撤换。
+ */
+export const readUserProfile: ToolDefinition = {
+  name: 'read_user_profile',
+  description:
+    "Look up a user's public profile by handle (the name after @): display name, bio, verification, follower and post counts — exactly what anyone on the site can see.",
+  input_schema: { type: 'object', properties: { handle: { type: 'string' } }, required: ['handle'] },
 };
 
 export const likePost: ToolDefinition = {
@@ -208,7 +214,7 @@ export const SANDBOX_TOOL_DEFS: ToolDefinition[] = [
   readSelf,
   browseTimeline,
   getThread,
-  readNpcProfile,
+  readUserProfile,
   createPostScene,
   replyToPost,
   likePost,
@@ -219,7 +225,7 @@ export const SANDBOX_TOOL_DEFS: ToolDefinition[] = [
 export const LIVE_TOOL_DEFS: ToolDefinition[] = [
   browseTimeline,
   getTrendingTopics,
-  readNpcProfile,
+  readUserProfile,
   readLore,
   listLore,
   searchPosts,

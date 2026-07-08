@@ -185,8 +185,9 @@ export class ApiClient {
     return await this.get(`/api/users/${userId}`, token);
   }
 
+  /** 公开账号资料（GET /api/users/:handle → { user }）：任何人在网站上看得到的公开面。 */
   async getUserByHandle(handle: string, token?: string): Promise<any> {
-    return await this.get(`/api/users/by-handle/${encodeURIComponent(handle)}`, token);
+    return await this.get(`/api/users/${encodeURIComponent(handle)}`, token);
   }
 
   // --- Topics & Content Pools (admin) ---

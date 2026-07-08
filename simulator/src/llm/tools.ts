@@ -81,12 +81,21 @@ export function createToolExecutor(api: ApiClient, options?: ToolExecutorOptions
           return JSON.stringify(posts);
         }
         case 'get_trending_topics': {
+          // stage 是引擎生命周期词汇，不喂模型（盲评原则）；heat 是平台可见概念，保留。
           const data = await api.getActiveTopics(ctx.adminToken);
-          return JSON.stringify(data.topics.map((t: any) => ({ id: t.id, title: t.title, heat: t.heat, stage: t.stage, tags: t.tags })));
+          return JSON.stringify(data.topics.map((t: any) => ({ id: t.id, title: t.title, heat: t.heat, tags: t.tags })));
         }
-        case 'read_npc_profile': {
-          const data = await api.get(`/api/admin/npc-profiles/${input.userId}`, ctx.adminToken);
-          return JSON.stringify(data);
+        case 'read_user_profile': {
+          // 盲评原则（m5-real-usage-contract）：走公开 API + 白名单字段——真人与 NPC 查出来形态一致，
+          // 绝不带引擎档案（drivingMode 等），也不存在「查无档案=真人」的反向判定。
+          const data = (await api.getUserByHandle(String(input.handle ?? ''), ctx.token)) as { user?: Record<string, unknown> };
+          const u = data.user ?? (data as Record<string, unknown>);
+          return JSON.stringify({
+            handle: u.handle, displayName: u.displayName, bio: u.bio ?? null,
+            verified: u.verified ?? 'none', followerCount: u.followerCount,
+            followingCount: u.followingCount, postCount: u.postCount,
+            location: u.location ?? null, website: u.website ?? null,
+          });
         }
         case 'read_lore': {
           const data = await api.get(`/api/admin/lore/${encodeURIComponent(input.filename as string)}`, ctx.adminToken);
@@ -172,7 +181,7 @@ export function createToolExecutor(api: ApiClient, options?: ToolExecutorOptions
 
 /** CA 备料只读工具集名单（绝不含发帖/点赞/转发/关注等写动作）。 */
 const READ_ONLY_TOOLS = new Set([
-  'browse_timeline', 'get_trending_topics', 'read_npc_profile', 'read_lore', 'list_lore',
+  'browse_timeline', 'get_trending_topics', 'read_user_profile', 'read_lore', 'list_lore',
   'search_posts', 'get_user_posts', 'search_user_interactions', 'search_media',
 ]);
 
