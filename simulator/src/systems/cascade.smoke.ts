@@ -196,7 +196,7 @@ async function run(): Promise<void> {
   const emap = new Map<string, Entity>([[author.id, author], ...fans.map((f) => [f.id, f] as [string, Entity])]);
   const roster = new AmbientRoster(dataDir, WORLD, api as unknown as ApiClient, 'ak', tuning, rivals);
   await roster.loadAndLogin();
-  const router = new ContentRouter({ pool: poolStub(), inventory: new InventoryContentSource(store, topics) });
+  const router = new ContentRouter({ pool: poolStub(), inventory: new InventoryContentSource(store) });
   const sched = new CascadeScheduler(api as unknown as ApiClient, tuning, trace, store, () => ({}) as never, router, runtime, emap, rivals, topics, roster, 'zh', null, null, '');
   // 排 2 条：一条现在到期、一条 5 分钟后。
   scheduleCascadeForPost({ store, tuning, rng: () => 0, simNow: NOW, tier: 'mid', rootPostId: 'root1', topic: '出cos日常' }); // firstDelay 0 → 立即到期
@@ -210,7 +210,7 @@ async function run(): Promise<void> {
   store.close();
   store = new NpcStateStore(dataDir, tuning);
   store.setWorld(WORLD);
-  const router2 = new ContentRouter({ pool: poolStub(), inventory: new InventoryContentSource(store, topics) });
+  const router2 = new ContentRouter({ pool: poolStub(), inventory: new InventoryContentSource(store) });
   const sched2 = new CascadeScheduler(api as unknown as ApiClient, tuning, trace, store, () => ({}) as never, router2, runtime, emap, rivals, topics, roster, 'zh', null, null, '');
   await sched2.update([], tick(NOW + 6 * MIN, 2));
   ok(api.posts.filter((p) => p.replyToId === 'root1').length === 2, 'C3 重启后续跑剩余 1 条（重启安全）');
@@ -234,8 +234,10 @@ async function run(): Promise<void> {
   api.reg({ id: 'rootHi', authorId: '9701', content: '热帖', createdAt: NOW });
   store.putPostMeta({ postId: 'rootHi', authorId: '9701', rootId: 'rootHi', topic: { scene: '出cos日常', bindings: {} }, attentionTier: 'high', createdAtSim: NOW });
   store.enqueueCascadeReactions([{ rootPostId: 'rootHi', parentPostId: 'rootHi', topic: '出cos日常', tier: 'high', depth: 0, poolOnly: false, nextAtSim: NOW }]);
+  const postsBeforeHi = api.posts.length;
   await sched2.update([], tick(NOW, 4));
-  ok(invUsed() > before, 'D2 非 poolOnly：驱动号领得到库存（used_count 增长）');
+  // v2 回复退出预生成（§5.4）：驱动号的级联回复不再领库存——过渡期落模板，现写批见切片 D。
+  ok(api.posts.length > postsBeforeHi && invUsed() === before, 'D2 非 poolOnly：驱动号回复不领库存（回复退出预生成，过渡落模板）');
   // 氛围号补位：无驱动相容号 + 非 poolOnly + 有库存 → 现造氛围号发。
   api.reg({ id: 'rootAmb', authorId: '9701', content: '需补位', createdAt: NOW });
   store.putPostMeta({ postId: 'rootAmb', authorId: '9701', rootId: 'rootAmb', topic: { scene: '出cos日常', bindings: {} }, attentionTier: 'mid', createdAtSim: NOW });

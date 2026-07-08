@@ -162,7 +162,7 @@ const SUBMIT_PACKAGE: ToolDefinition = {
             text: { type: 'string' },
             stance: { type: 'string', enum: STANCE_ENUM },
             parent: { type: 'number', description: 'nesting: 0-based index of the earlier reply this answers; omit to reply to the post' },
-            speaker: { type: 'string', description: 'the @handle of the cast member speaking, or "new" to invent a persona' },
+            speaker: { type: 'string', description: 'the @handle of the cast member speaking, "op" for the hot post author replying again (responding to doubts, adding evidence), or "new" to invent a persona' },
             newSketch: { type: 'string', description: 'required when speaker="new"' },
           },
           required: ['text', 'stance', 'speaker'],
@@ -244,13 +244,16 @@ export function parsePackage(content: ContentBlock[], cast: CastMember[]): Inven
     if (Array.isArray(input.replies)) {
       for (const r of input.replies as Array<Record<string, unknown>>) {
         if (!r || typeof r.text !== 'string' || !r.text.trim() || !isStance(r.stance)) continue;
-        const who = resolveSpeaker(cast, r.speaker, r.newSketch, r.stance);
-        if (!who) continue;
+        // "op" = 楼主再发言（戏把楼主拉回来是常态）；不过立场门（楼主立场随其人设走）。
+        const isOp = typeof r.speaker === 'string' && r.speaker.trim().toLowerCase() === 'op';
+        const who = isOp ? null : resolveSpeaker(cast, r.speaker, r.newSketch, r.stance);
+        if (!isOp && !who) continue;
         const node: InventoryPackageNode = {
           text: r.text.trim(),
           stance: r.stance,
-          ...(who.speaker ? { speaker: who.speaker } : {}),
-          ...(who.newSketch ? { newPersona: { sketch: who.newSketch } } : {}),
+          ...(isOp ? { op: true } : {}),
+          ...(who?.speaker ? { speaker: who.speaker } : {}),
+          ...(who?.newSketch ? { newPersona: { sketch: who.newSketch } } : {}),
         };
         const parent =
           typeof r.parent === 'number' && Number.isInteger(r.parent) && r.parent >= 0 && r.parent < flat.length
@@ -314,8 +317,8 @@ export function buildBatchUserMessage(request: BatchRequest, tuning: TuningServi
       : `Around this topic, write one post likely to draw discussion, plus {{repliesMin}}–{{repliesMax}} replies under it ` +
         '(a few may nest, using parent = the 0-based index of an earlier reply). The hot post is usually by the person at ' +
         'the center of the affair — invent them (postSpeaker "new" + postNewSketch) unless a cast member genuinely is that ' +
-        'person. Each reply names its speaker; the same person may reply again when the thread pulls them back in. ' +
-        'Spread reply stances per the mix. Submit with submit_package.';
+        'person. Each reply names its speaker; the hot post author coming back to respond is speaker "op", and the same ' +
+        'cast member may reply again when the thread pulls them back in. Spread reply stances per the mix. Submit with submit_package.';
   blocks.push(blk('task', '任务', 'static', taskText, 'task'));
   const params =
     request.mode === 'loose'

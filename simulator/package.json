@@ -27,7 +27,7 @@
     "smoke:roster": "tsx src/ambient/roster.smoke.ts",
     "smoke:counts": "tsx src/systems/counts.smoke.ts",
     "smoke:cascade": "tsx src/systems/cascade.smoke.ts",
-    "smoke:chatter": "tsx src/systems/active-topic-chatter.smoke.ts",
+    "smoke:ownerpub": "tsx src/systems/ambient-owner-publisher.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

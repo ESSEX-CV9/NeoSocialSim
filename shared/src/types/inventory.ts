@@ -32,6 +32,8 @@ export interface InventoryPackageNode {
   speaker?: string;
   /** 现造说话人（戏剧当事人）：一句话人设素描，发布时实体化为专属号（docs/m5-ambient-population.md 现造②）。 */
   newPersona?: { sketch: string };
+  /** 楼主再发言：本楼由根帖作者发出（发布时解析为根楼实际账号；戏把楼主拉回来是常态）。 */
+  op?: boolean;
   replies?: InventoryPackageNode[];
 }
 

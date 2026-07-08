@@ -8,7 +8,7 @@ import { req } from './util.js';
  * 只按 话题×立场×语言 领一条库存回复文本并记复用闸。库存无货返回 null（氛围号宁缺毋滥，不吃模板兜底）。
  */
 
-/** 领一条氛围号用的库存回复（同 inventory-content-source.renderReply 的领取，但无 Entity）。 */
+/** 领一条氛围号用的库存回复（旧回复库存的消耗尾巴：v2 回复不再生产，存量领完即枯——现写批见切片 D）。 */
 export function leaseInventoryReplyText(
   store: NpcStateStore,
   tuning: TuningService,
@@ -18,14 +18,12 @@ export function leaseInventoryReplyText(
   simNow: number,
   rng: () => number,
 ): string | null {
-  const reuseMs = req<number>(tuning, 'inventory.reuseIntervalSimMin') * 60_000;
-  const maxUses = req<number>(tuning, 'inventory.maxUses');
   const stances: InventoryStance[] = stance === 'earnest' ? ['earnest', 'neutral'] : [stance];
-  const leasable = store.listLeasableInventory(topicName, 'reply', stances, simNow, reuseMs, lang);
+  const leasable = store.listLeasableInventory(topicName, 'reply', stances, lang);
   const exact = leasable.filter((i) => i.stance === stance);
   const item = pick(exact, rng) ?? pick(leasable, rng);
   if (!item) return null;
-  store.markInventoryUse(item.id, simNow, maxUses);
+  store.consumeInventory(item.id, simNow);
   return item.text;
 }
 

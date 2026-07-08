@@ -221,7 +221,7 @@ async function run(): Promise<void> {
     { kind: 'loose', lifespan: 'topical', topic: 'D退潮', shape: 'standalone', stance: 'neutral', text: '时事帖', sourceTopicId: 99, ownerUserId: '55', ownerHandle: 'zhaoqi07' },
   ], 1000);
   ok(store.retireInventoryByTopicId(99) === 1 && store.listInventory({ topic: 'D退潮' }).items.length === 0, 'D3 话题退潮整批作废');
-  const zhOnly = store.listLeasableInventory('D归属', 'standalone', ['support', 'neutral'], 2000, 0, 'zh');
+  const zhOnly = store.listLeasableInventory('D归属', 'standalone', ['support', 'neutral'], 'zh');
   ok(zhOnly.length === 2, 'D4 语言门照旧（zh 两条都领得到）');
 
   console.log('E. 水位补水端到端（名单→产出带归属→新素描实体化）');

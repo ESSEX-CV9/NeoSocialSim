@@ -23,7 +23,7 @@ import { ContentRouter } from './content-source/router.js';
 import { StatusWritebackQueue } from './systems/status-writeback-queue.js';
 import { InventoryRefill } from './systems/inventory-refill.js';
 import { PackagePublisher } from './systems/package-publisher.js';
-import { ActiveTopicChatter } from './systems/active-topic-chatter.js';
+import { AmbientOwnerPublisher } from './systems/ambient-owner-publisher.js';
 import { CascadeScheduler } from './systems/cascade-scheduler.js';
 import { CountsWriteback } from './systems/counts-writeback.js';
 import { seedSyntheticFollowers } from './systems/followers.js';
@@ -371,7 +371,7 @@ export class Simulator {
     // 内容来源：措辞实现按驱动模式路由。模板实现常驻；库存实现常驻（消费不依赖 LLM——货是先前补进去的）；
     // 大模型实现（CA→RP）在 provider 就绪时挂上，纯大模型账号即经路由走大模型实时生成。
     const pool = new PoolContentSource();
-    const inventory = new InventoryContentSource(this.npcState, topicRegistry);
+    const inventory = new InventoryContentSource(this.npcState);
     const router = this.llm
       ? new ContentRouter({
           pool,
@@ -400,12 +400,12 @@ export class Simulator {
       // 状态机系统：每 tick 维护内态 + 跑 Activity FSM 驱动真站（取代旧三系统）。
       // 传内容池提供者（取最新）而非固定快照，支持热重载后立即生效。
       new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue, lifeRunner, rpRounds, this.config.dataDir, topicRegistry, ambientRoster.getDefaultLanguage()),
-      // 打包发布器（L5-3）：库存里的"热帖+配套回复树"按楼层错峰发布（消费不依赖 LLM）。
-      // 挑人先状态机号、不够用氛围号补位（L5-3b）。
-      new PackagePublisher(this.api, this.tuning, this.npcState, this.traceSink, runtime, entityMap, rivals, topicRegistry, ambientRoster),
-      // 活跃话题散装顶层帖发布器（L5-5 修：活跃话题散装顶层帖从拉取改推送——错峰派活、状态机号优先→氛围号补位、
-      // 凑不出合适账号宁缺毋滥，杜绝单一账号把一个话题的顶层帖发个够。长青话题仍走拉取式由正常账号慢慢发）。
-      new ActiveTopicChatter(this.api, this.tuning, this.npcState, this.traceSink, runtime, entityMap, rivals, topicRegistry, ambientRoster, ambientRoster.getDefaultLanguage()),
+      // 打包发布器（v2 主人执行）：库存里的"热帖+配套回复树"按楼层错峰发布，各楼说话人生成时已绑定，
+      // 发布只执行不挑人；当事人现造专属号、楼主可再发言、主人不可用现造顶上。
+      new PackagePublisher(this.api, this.tuning, this.npcState, this.traceSink, runtime, entityMap, topicRegistry, ambientRoster),
+      // 氛围主人发布器（v2 主人执行）：册内氛围号名下的库存顶层帖到点让主人自己发出——错峰、
+      // 主人不可用换条目不换嘴、条目一次性。sim 号名下的由其 FSM 到点自领（inventory-content-source）。
+      new AmbientOwnerPublisher(this.api, this.tuning, this.npcState, this.traceSink, runtime, entityMap, topicRegistry, ambientRoster),
       // 推送级联调度器（L5-4 §5.4）：把顶层帖按档位排的延迟反应到点点火——挑相容账号领回复陆续发出。
       new CascadeScheduler(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, router, runtime, entityMap, rivals, topicRegistry, ambientRoster, ambientRoster.getDefaultLanguage(), statusQueue, rpRounds, this.config.dataDir),
       // 计数注水写回（L5-4）：周期性把顶层帖的浏览/赞/转注水量与合成粉丝盘子推进真站；

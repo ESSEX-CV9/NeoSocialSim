@@ -214,12 +214,18 @@ function rowToInventoryView(r: InventoryRow): InventoryItemView {
   };
 }
 
-/** 打包树拍平后的一楼（发布顺序即数组序；parentIdx=-1 为根帖）。 */
+/** 打包树拍平后的一楼（发布顺序即数组序；parentIdx=-1 为根帖）。说话人生成时已绑定（v2 有主）。 */
 export interface PublishPlanNode {
   text: string;
   stance: InventoryStance;
   genre?: string;
   parentIdx: number;
+  /** 名单成员 handle（sim 实体或册内号）。 */
+  speaker?: string;
+  /** 现造当事人素描（发布到本楼时实体化为专属号）。 */
+  newPersona?: { sketch: string };
+  /** 楼主再发言（解析为根楼实际账号）。 */
+  op?: boolean;
 }
 
 /** 已发布一楼的落点（null = 该楼被跳过，如无立场相容账号，连带子树跳过）。 */
@@ -899,15 +905,15 @@ export class NpcStateStore {
     }
   }
 
-  /** 记一次取用（复用闸）：次数 +1、刷新时刻；到次数上限即退役。 */
-  markInventoryUse(id: number, simNow: number, maxUses: number): void {
+  /** 消费一条（v2 条目一次性：同人同话发两遍必穿帮）——记取用时刻并即刻退役。 */
+  consumeInventory(id: number, simNow: number): void {
     if (!this.db) return;
     try {
       this.db
-        .prepare('UPDATE inventory_item SET used_count = used_count + 1, last_used_at_sim = ?, retired = CASE WHEN used_count + 1 >= ? THEN 1 ELSE retired END WHERE id = ?')
-        .run(simNow, maxUses, id);
+        .prepare('UPDATE inventory_item SET used_count = used_count + 1, last_used_at_sim = ?, retired = 1 WHERE id = ?')
+        .run(simNow, id);
     } catch (err) {
-      logger.error(`inventory mark use failed for #${id}:`, err);
+      logger.error(`inventory consume failed for #${id}:`, err);
     }
   }
 
@@ -940,11 +946,10 @@ export class NpcStateStore {
   }
 
   /**
-   * 可领取的松散条目（消费端，设计 m5-content-production.md §3.4 复用闸）：
-   * 未退役 + 立场在给定集合内 + 距上次取用已过最低重复间隔。挑哪条由调用方持 rng 决定，
-   * 选定后调 markInventoryUse 记账（单线程同步库，两步无竞态）。
+   * 可领取的松散条目（v2 条目一次性：未退役即未用过，used_count 恒 0）。
+   * 挑哪条由调用方持 rng 决定，选定后调 consumeInventory 结账（单线程同步库，两步无竞态）。
    */
-  listLeasableInventory(topic: string, shape: InventoryShape, stances: readonly InventoryStance[], simNow: number, reuseIntervalMs: number, language?: string): InventoryItemView[] {
+  listLeasableInventory(topic: string, shape: InventoryShape, stances: readonly InventoryStance[], language?: string): InventoryItemView[] {
     if (!this.db || !stances.length) return [];
     try {
       const marks = stances.map(() => '?').join(', ');
@@ -956,13 +961,40 @@ export class NpcStateStore {
           SELECT * FROM inventory_item
           WHERE kind = 'loose' AND topic = ? AND shape = ? AND retired = 0
             AND stance IN (${marks})
-            AND (used_count = 0 OR last_used_at_sim + ? <= ?)
             ${langClause}
         `)
-        .all(topic, shape, ...stances, reuseIntervalMs, simNow, ...langArgs) as InventoryRow[];
+        .all(topic, shape, ...stances, ...langArgs) as InventoryRow[];
       return rows.map(rowToInventoryView);
     } catch (err) {
       logger.error('inventory leasable query failed:', err);
+      return [];
+    }
+  }
+
+  /** 某账号名下待发的顶层帖条目（主人执行拉取路径：pure_sim 状态机到点领自己的）。 */
+  listOwnedStandalone(ownerUserId: string, limit = 50): InventoryItemView[] {
+    if (!this.db) return [];
+    try {
+      const rows = this.db
+        .prepare("SELECT * FROM inventory_item WHERE kind = 'loose' AND shape = 'standalone' AND retired = 0 AND owner_user_id = ? ORDER BY id ASC LIMIT ?")
+        .all(ownerUserId, limit) as InventoryRow[];
+      return rows.map(rowToInventoryView);
+    } catch (err) {
+      logger.error('inventory owned query failed:', err);
+      return [];
+    }
+  }
+
+  /** 全部有主待发的顶层帖条目（氛围主人发布器每 tick 扫；调用方按 owner 区分 sim/册内）。 */
+  listUnpublishedOwnedStandalone(limit = 500): InventoryItemView[] {
+    if (!this.db) return [];
+    try {
+      const rows = this.db
+        .prepare("SELECT * FROM inventory_item WHERE kind = 'loose' AND shape = 'standalone' AND retired = 0 AND owner_user_id IS NOT NULL ORDER BY id ASC LIMIT ?")
+        .all(limit) as InventoryRow[];
+      return rows.map(rowToInventoryView);
+    } catch (err) {
+      logger.error('inventory unpublished query failed:', err);
       return [];
     }
   }

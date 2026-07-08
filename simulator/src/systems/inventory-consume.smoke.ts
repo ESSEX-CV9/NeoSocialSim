@@ -15,7 +15,7 @@ import { TopicRegistry, allowedStancesFor, pickPostTopic, topicRelationOf } from
 import { relevance } from './sm/intent.js';
 import type { WorldPost } from './sm/world-view.js';
 import type { EngineCtx } from './sm/engine-ctx.js';
-import type { ContentRequest, ContentSource, RenderedContent } from '../content-source/types.js';
+import type { ContentSource, RenderedContent } from '../content-source/types.js';
 import { ContentRouter } from '../content-source/router.js';
 import { InventoryContentSource } from '../content-source/inventory-content-source.js';
 import { PackagePublisher, flattenPackage } from './package-publisher.js';
@@ -23,15 +23,13 @@ import { AmbientRoster } from '../ambient/ambient-roster.js';
 import fs from 'node:fs';
 
 /**
- * L5-3 库存消费与发布冒烟（纯本地，自带 fixture 现写现清）：
- *  A 话题注册表（词汇桥）——长青 audience / 活跃 tags 两源、fan/rival/passerby/none 关系、立场门、
- *    relevance 经受众词对上兴趣（否则库存帖没人刷得到）；
- *  B 领取与复用闸——立场过滤、最低重复间隔（间隔内不复用、过了可再领）；
- *  C 库存内容来源——顶层帖资格+立场门（自家不骂/对家只踩/无受众没人领）、发出帖带 topic{scene=话题名}、
- *    回复按父帖话题精确匹配 + intent 严格对位（仅 earnest 退 neutral）；
+ * 库存消费与发布冒烟（v2 主人执行，设计 m5-content-production.md §4/§6；自带 fixture 现写现清）：
+ *  A 话题注册表（词汇桥）——两源、fan/rival/passerby/none 关系、立场门、relevance、pickPostTopic；
+ *  B 一次性与货架——leasable 只回未用条目、consumeInventory 即刻退役、立场过滤；
+ *  C 库存内容来源（主人执行拉取）——只领自己名下条目、一次性、回复不走库存、旧无主条目永不被领；
  *  D router——half_llm 机制级不碰库存（常规/降级/回罐头帖都不领；silent 产不出即跳过）；
- *  E 打包发布器——楼层拍平、按序发布挂对父楼、相邻楼不同号、无相容账号跳过连带子树、
- *    进度持久化跨 store 重开续发、建计划即退役、并发上限。
+ *  E 打包发布器（绑定执行）——各楼按生成时角色表发出、op=楼主再发言、同人多楼合法、当事人现造专属号、
+ *    主人失踪现造顶上、v2 前无主旧打包作废、僵尸话题清队列、审计带说话人。
  * 跑：npm run smoke:consume -w @socialsim/simulator
  */
 
@@ -90,9 +88,6 @@ writeFileSync(path.join(worldDir, 'evergreen-topics.json'), JSON.stringify({
 writeFileSync(path.join(worldDir, 'tuning.json'), JSON.stringify({
   inventory: {
     checkIntervalRealMs: 0,
-    reuseIntervalSimMin: 10, // 复用闸间隔 10 模拟分钟，便于断言两侧
-    maxUses: 5,
-    halfLlmDailyRatio: 0.5,
     packageFloorGapSimMin: { min: 1, max: 2 },
     packageMaxConcurrent: 1,
   },
@@ -158,43 +153,39 @@ async function run(): Promise<void> {
   ok(pickPostTopic(topics, passerby.profile.factions, passerby.profile.interests, rivals, '随手发一条') === undefined, 'A12 路人无信号无 fan 话题→不硬标');
   ok(pickPostTopic(topics, outsider.profile.factions, outsider.profile.interests, rivals, '钓鱼真好玩') === undefined, 'A13 无资格话题→不标');
 
-  console.log('B. 领取与复用闸');
+  console.log('B. 一次性与货架');
   store.insertInventoryItems([
-    { kind: 'loose', lifespan: 'evergreen', topic: '出cos日常', shape: 'standalone', stance: 'support', text: '今天赶工假发有进展' },
-    { kind: 'loose', lifespan: 'evergreen', topic: '出cos日常', shape: 'standalone', stance: 'attack', text: '这圈子全是骗子' },
     { kind: 'loose', lifespan: 'evergreen', topic: '出cos日常', shape: 'reply', stance: 'support', text: '太强了蹲返图' },
     { kind: 'loose', lifespan: 'evergreen', topic: '出cos日常', shape: 'reply', stance: 'neutral', text: '路过看看' },
-    { kind: 'loose', lifespan: 'evergreen', topic: '产品对线', shape: 'standalone', stance: 'attack', text: '对面那游戏又炸服了' },
-    { kind: 'loose', lifespan: 'evergreen', topic: '无主话题', shape: 'standalone', stance: 'neutral', text: '没人发得出去的话' },
   ], NOW);
-  const leasableSupport = store.listLeasableInventory('出cos日常', 'standalone', ['support', 'earnest', 'neutral'], NOW, 10 * MIN);
+  const leasableSupport = store.listLeasableInventory('出cos日常', 'reply', ['support', 'earnest']);
   ok(leasableSupport.length === 1 && leasableSupport[0]!.stance === 'support', 'B1 立场过滤：只回给定立场集合内的货');
-  const itemId = leasableSupport[0]!.id;
-  store.markInventoryUse(itemId, NOW, 5);
-  ok(store.listLeasableInventory('出cos日常', 'standalone', ['support'], NOW + 5 * MIN, 10 * MIN).length === 0, 'B2 复用闸：间隔内不可再领');
-  ok(store.listLeasableInventory('出cos日常', 'standalone', ['support'], NOW + 11 * MIN, 10 * MIN).length === 1, 'B3 复用闸：间隔过了可再领');
+  const bId = leasableSupport[0]!.id;
+  store.consumeInventory(bId, NOW);
+  ok(store.listLeasableInventory('出cos日常', 'reply', ['support', 'earnest']).length === 0, 'B2 条目一次性：消费即退役、永不复领');
+  const consumedRow = store.listInventory({ topic: '出cos日常', shape: 'reply', includeRetired: true }).items.find((i) => i.id === bId);
+  ok(consumedRow?.retired === true && consumedRow.usedCount === 1 && consumedRow.lastUsedAtSim === NOW, 'B3 消费记账（时刻+退役）');
 
-  console.log('C. 库存内容来源');
-  const inv = new InventoryContentSource(store, topics);
-  const ctx = { tuning, store, rivals, topics, simNow: NOW + 11 * MIN, log: () => {} } as unknown as EngineCtx;
+  console.log('C. 库存内容来源（主人执行拉取：领自己名下条目）');
+  store.insertInventoryItems([
+    { kind: 'loose', lifespan: 'evergreen', topic: '出cos日常', shape: 'standalone', stance: 'support', text: '今天赶工假发有进展', ownerUserId: '9601', ownerHandle: 'fan_s' },
+    { kind: 'loose', lifespan: 'evergreen', topic: '产品对线', shape: 'standalone', stance: 'earnest', text: '我自己名下的第二条', ownerUserId: '9601', ownerHandle: 'fan_s' },
+    { kind: 'loose', lifespan: 'evergreen', topic: '出cos日常', shape: 'standalone', stance: 'neutral', text: '别人（册内号）名下的', ownerUserId: '55', ownerHandle: 'zhaoqi07' },
+    { kind: 'loose', lifespan: 'evergreen', topic: '出cos日常', shape: 'standalone', stance: 'neutral', text: '旧无主条目' },
+  ], NOW);
+  const inv = new InventoryContentSource(store);
+  const ctx = { tuning, store, simNow: NOW + 11 * MIN, log: () => {} } as unknown as EngineCtx;
   const c1 = await inv.render({ entity: fan, shape: 'standalone' }, ctx, mulberry32(1));
-  ok(c1?.source === 'inventory' && c1.topic?.scene === '出cos日常' && c1.scene === '出cos日常', 'C1 fan 领到顶层帖，帖带 topic{scene=话题名}（回复闭环的戳）');
-  ok(c1?.text === '今天赶工假发有进展' && c1.mode !== undefined, 'C2 fan 只领得到 support（attack 被立场门挡住）+ 立场翻成模式词');
-  const usedAfter = store.listInventory({ topic: '出cos日常', shape: 'standalone' }).items.find((i) => i.id === itemId);
-  ok(usedAfter?.usedCount === 2, 'C3 领取即记账（复用闸数据源）');
-  const cOutsider = await inv.render({ entity: outsider, shape: 'standalone' }, ctx, mulberry32(2));
-  ok(cOutsider === null, 'C4 无关账号领不到任何话题（无主话题也没人领得到）');
-  const cRival = await inv.render({ entity: rivalFan, shape: 'standalone' }, ctx, mulberry32(3));
-  ok(cRival?.text === '对面那游戏又炸服了', 'C5 对家账号只领得到踩的货（attack/mock）');
-  const parentTopic = { scene: '出cos日常', bindings: {} };
-  const c6 = await inv.render({ entity: passerby, shape: 'reply', intent: 'support', topic: parentTopic }, ctx, mulberry32(4));
-  ok(c6?.text === '太强了蹲返图' && c6.topic?.scene === '出cos日常', 'C6 回复按父帖话题精确匹配 + intent 对位');
-  const c7 = await inv.render({ entity: passerby, shape: 'reply', intent: 'earnest', topic: parentTopic }, ctx, mulberry32(5));
-  ok(c7?.text === '路过看看', 'C7 earnest 无货退 neutral（中性发言可顶认真聊）');
-  const c8 = await inv.render({ entity: passerby, shape: 'reply', intent: 'mock', topic: parentTopic }, ctx, mulberry32(6));
-  ok(c8 === null, 'C8 mock 无货不跨立场硬凑');
-  const c9 = await inv.render({ entity: passerby, shape: 'reply', intent: 'support', topic: { scene: '原神', bindings: {} } }, ctx, mulberry32(7));
-  ok(c9 === null, 'C9 父帖话题不是库存话题（作品维度）→ 没这货架，落模板兜底');
+  ok(c1?.source === 'inventory' && c1.topic?.scene !== undefined && c1.scene === c1.topic.scene, 'C1 领到自己名下条目，帖带 topic{scene=话题名}（回复闭环的戳）');
+  ok(['今天赶工假发有进展', '我自己名下的第二条'].includes(c1?.text ?? ''), 'C2 只领 owner=本人 的条目');
+  const c2 = await inv.render({ entity: fan, shape: 'standalone' }, ctx, mulberry32(2));
+  ok(c2 !== null && c2.text !== c1!.text, 'C3 一次性：再领是名下另一条（上一条已退役）');
+  const c3 = await inv.render({ entity: fan, shape: 'standalone' }, ctx, mulberry32(3));
+  ok(c3 === null, 'C4 名下领完即 null（别人名下/旧无主的条目永不被领）→ 落模板兜底');
+  ok(await inv.render({ entity: outsider, shape: 'standalone' }, ctx, mulberry32(4)) === null, 'C5 名下无货的账号领不到');
+  const cReply = await inv.render({ entity: passerby, shape: 'reply', intent: 'support', topic: { scene: '出cos日常', bindings: {} } }, ctx, mulberry32(5));
+  ok(cReply === null, 'C6 回复不走库存（v2 点火现写；模板兜底归 router）');
+  ok(store.listInventory({ topic: '出cos日常', shape: 'standalone' }).items.some((i) => i.ownerUserId === '55'), 'C7 别人名下条目原封不动');
 
   console.log('D. router：half_llm 机制级不碰库存');
   const calls: string[] = [];
@@ -220,29 +211,22 @@ async function run(): Promise<void> {
   const d4 = await new ContentRouter({ pool: poolHit, llm: llmHit, inventory: invHit }).render({ entity: half, shape: 'reply', parentPost: post({ source: 'inventory' }) }, dctx, rng0);
   ok(d4?.source === 'llm' && !calls.includes('inv'), 'D4 回罐头帖也不领罐头（半 LLM 每个字实时写）');
 
-  console.log('E. 打包发布器（挑人：状态机号优先 + 氛围号补位）');
+  console.log('E. 打包发布器（绑定执行：角色表随树、发布不挑人）');
   const runtime = new WorldRuntime();
   const tickAt = (t: number, n: number): TickContext => ({ simTime: t, tickNumber: n, deltaMs: 1000 });
   const rosterFile = path.join(worldDir, 'ambient-roster.json');
-  fs.rmSync(rosterFile, { force: true });
 
-  const pkg = {
-    text: '爆料：本地展定了', stance: 'earnest' as const,
-    replies: [
-      { text: '啊啊啊真的假的', stance: 'support' as const, replies: [{ text: '楼上淡定', stance: 'neutral' as const }] },
-      { text: '有一说一场地不行', stance: 'earnest' as const },
-    ],
-  };
-  const flat = flattenPackage(pkg);
-  ok(flat.length === 4 && flat[0]!.parentIdx === -1 && flat[1]!.parentIdx === 0 && flat[2]!.parentIdx === 1 && flat[3]!.parentIdx === 0,
-    'E1 打包树拍平：父楼索引恒小于子楼');
+  // 种子名册：三个册内号（seed0/seed1/seed2），角色表将点名它们。
+  fs.writeFileSync(rosterFile, JSON.stringify({ entries: [0, 1, 2].map((i) => (
+    { userId: String(700 + i), handle: `seed${i}`, displayName: `种子${i}`, language: 'zh', style: '中文梗名', usedCount: 0, lastUsedAtSim: 0, pro: [], anti: [], history: [] }
+  )) }), 'utf-8');
 
   // 跑一个打包到完成：新建名册（读 roster 文件 + 重登）+ 发布器，逐 tick 推进跨过楼间隔。返回落点。
   async function runPackage(pk: InventoryPackageNode, topicName: string, emap: Map<string, Entity>, startSim: number): Promise<{ api: FakeApi; endSim: number }> {
     const api = new FakeApi();
     const roster = new AmbientRoster(dataDir, WORLD, api as unknown as ApiClient, 'ak', tuning, rivals);
     await roster.loadAndLogin();
-    const pub = new PackagePublisher(api as unknown as ApiClient, tuning, store, trace, runtime, emap, rivals, topics, roster);
+    const pub = new PackagePublisher(api as unknown as ApiClient, tuning, store, trace, runtime, emap, topics, roster);
     store.insertInventoryItems([{ kind: 'package', lifespan: 'evergreen', topic: topicName, shape: 'standalone', stance: pk.stance, text: pk.text, pkg: pk }], startSim);
     let sim = startSim;
     for (let i = 0; i < 40 && (store.pickUnpublishedPackage() || store.listActivePublishPlans().length); i++) {
@@ -252,65 +236,77 @@ async function run(): Promise<void> {
     return { api, endSim: sim };
   }
 
-  // E2–E6：无状态机号 → 全部氛围号补位（现造），整串发满、各楼不同号、挂接正确。
+  // E1 拍平带说话人。
+  const pkg1: InventoryPackageNode = {
+    text: '爆料：本地展定了', stance: 'earnest', speaker: 'seed0',
+    replies: [
+      { text: '啊啊啊真的假的', stance: 'support', speaker: 'seed1', replies: [{ text: '是真的，场地都租了', stance: 'earnest', op: true }] },
+      { text: '再补一句：票别买贵了', stance: 'support', speaker: 'seed1' },
+    ],
+  };
+  const flat = flattenPackage(pkg1);
+  ok(flat.length === 4 && flat[0]!.speaker === 'seed0' && flat[2]!.op === true && flat[3]!.speaker === 'seed1',
+    'E1 打包树拍平：父楼索引恒小于子楼、说话人随节点带走');
+
+  // E2–E5：绑定执行——各楼按角色表发出、op=楼主、同人多楼合法。
   let sim = NOW + 60 * MIN;
-  const r1 = await runPackage(pkg, '出cos日常', new Map(), sim);
+  const r1 = await runPackage(pkg1, '出cos日常', new Map(), sim);
   const a1 = r1.api;
-  ok(a1.posts.length === 4, `E2 无状态机号时氛围号补满整串（${a1.posts.length}/4 楼，不再跳过）`);
-  ok(new Set(a1.posts.map((p) => p.token)).size === 4, 'E3 四楼四个不同发布者（无自言自语、无一人多楼）');
-  ok(a1.posts.every((p) => p.token.startsWith('amb:')), 'E4 全由氛围号发（无状态机号可用）');
-  ok(a1.posts[0]!.replyToId === undefined && a1.posts[1]!.replyToId === 'p1' && a1.posts[2]!.replyToId === 'p2' && a1.posts[3]!.replyToId === 'p1',
-    'E5 楼层挂接正确（根帖顶层、各楼挂对父楼）');
-  ok(a1.minted.length === 4 && fs.existsSync(rosterFile), 'E6 现造 4 个氛围号并落名册');
+  ok(a1.posts.length === 4, `E2 整串按角色表发满（${a1.posts.length}/4 楼）`);
+  ok(a1.posts[0]!.token === 'amb:700' && a1.posts[1]!.token === 'amb:701', 'E3 各楼由绑定的主人发出（不挑人不换嘴）');
+  ok(a1.posts[2]!.token === a1.posts[0]!.token, 'E4 op=楼主再发言（第 3 楼与根帖同账号）');
+  ok(a1.posts[3]!.token === a1.posts[1]!.token, 'E5 同人多楼合法（seed1 两楼，戏把他拉回来）');
+  ok(a1.posts[1]!.replyToId === 'p1' && a1.posts[2]!.replyToId === 'p2' && a1.posts[3]!.replyToId === 'p1', 'E6 楼层挂接正确');
+  ok(a1.minted.length === 0, 'E7 角色表齐备时零现造');
 
-  // E7：有够条件的状态机号 → 优先用它（fan 是 coser 圈，可发根帖 earnest），其余楼氛围号补位。
+  // E8：当事人现造（根 newPersona 发布时实体化专属号）+ 主人失踪现造顶上（素描跟楼走）。
+  const pkg2: InventoryPackageNode = {
+    text: '接单十年第一次公开挂人', stance: 'attack', newPersona: { sketch: '被欠尾款的约拍摄影师' },
+    replies: [
+      { text: '支持维权', stance: 'support', speaker: 'ghost_gone' }, // 册上没有这个号 → 现造顶上
+      { text: '补个时间线', stance: 'earnest', op: true },
+    ],
+  };
   sim = r1.endSim + 10 * MIN;
-  const r2 = await runPackage(pkg, '出cos日常', new Map([[fan.id, fan]]), sim);
-  const fanPosts = r2.api.posts.filter((p) => p.token === `tok:${fan.profile.userId}`);
-  ok(fanPosts.length === 1, `E7 状态机号优先、且本串至多一次（fan 出现 ${fanPosts.length} 次）`);
-  ok(r2.api.posts.filter((p) => p.token.startsWith('amb:')).length === 3, 'E7b 其余三楼氛围号补位');
+  const r2 = await runPackage(pkg2, '出cos日常', new Map(), sim);
+  ok(r2.api.posts.length === 3 && r2.api.minted.length === 2, `E8 当事人专属号 + 失踪主人替身各现造一个（minted=${r2.api.minted.length}）`);
+  ok(r2.api.posts[2]!.token === r2.api.posts[0]!.token, 'E8b 当事人 op 回自己帖（专属号贯穿整场戏）');
+  const rosterAfter = JSON.parse(fs.readFileSync(rosterFile, 'utf-8')) as { entries: Array<{ sketch?: string }> };
+  ok(rosterAfter.entries.some((e) => e.sketch === '被欠尾款的约拍摄影师'), 'E8c 当事人素描随实体化入册（后续内容都归它）');
 
-  // E8：冷却——预置 4 个"刚发过"的号（lastUsedAtSim=T0），冷却内另起串不复用、现造新号。
-  const T0 = NOW + 10_000 * MIN;
-  fs.writeFileSync(rosterFile, JSON.stringify({ entries: [0, 1, 2, 3].map((i) => (
-    { userId: String(700 + i), handle: `seed${i}`, displayName: `种子${i}`, style: '中文本名', usedCount: 1, lastUsedAtSim: T0, pro: [], anti: [] }
-  )) }), 'utf-8');
-  const r3 = await runPackage(pkg, '出cos日常', new Map(), T0 + 10 * MIN); // 距 T0 仅 10min < 冷却(180) → 种子都在冷却
-  ok(r3.api.minted.length === 4, `E8 冷却内老号不复用、现造 4 个新号（minted=${r3.api.minted.length}）`);
-  ok((JSON.parse(fs.readFileSync(rosterFile, 'utf-8')).entries.length as number) === 8, 'E8b 名册累积到 8（4 种子 + 4 新造）');
+  // E9：sim 实体也能按角色表出场。
+  const pkg3: InventoryPackageNode = {
+    text: '圈内人说两句', stance: 'earnest', speaker: 'fan_s',
+    replies: [{ text: '同意楼主', stance: 'support', speaker: 'seed2' }],
+  };
+  const r3 = await runPackage(pkg3, '出cos日常', new Map([[fan.id, fan]]), r2.endSim + 10 * MIN);
+  ok(r3.api.posts[0]!.token === `tok:${fan.profile.userId}` && r3.api.posts[1]!.token === 'amb:702', 'E9 sim 实体按角色表发根帖、册内号发回复楼');
 
-  // E9：冷却过后老号复用（不再现造）。
-  const r4 = await runPackage(pkg, '出cos日常', new Map(), T0 + 100000 * MIN); // 远超冷却 → 8 个老号全可用
-  ok(r4.api.minted.length === 0 && r4.api.posts.length === 4, `E9 冷却过后复用老号、不再现造（minted=${r4.api.minted.length}）`);
+  // E10：v2 前的无主旧打包（根无 speaker/newPersona）就地作废，不发布不堵队列。
+  store.insertInventoryItems([{ kind: 'package', lifespan: 'evergreen', topic: '出cos日常', shape: 'standalone', stance: 'earnest', text: '旧无主打包', pkg: { text: '旧无主打包', stance: 'earnest', replies: [{ text: 'x', stance: 'support' }] } }], r3.endSim);
+  const r4 = await runPackage(pkg1, '出cos日常', new Map(), r3.endSim + 10 * MIN);
+  ok(store.listInventory({ topic: '出cos日常', kind: 'package' }).items.length === 0, 'E10 无主旧打包被作废（不回落无主发布）');
+  ok(r4.api.posts.length === 4, 'E10b 作废后队列不堵、有效打包照常发满');
 
-  // E10：防翻脸——预置一个"挺过原神"的号，遇到"挺鸣潮"（原神对家）的楼被记账挡掉、改现造。
-  fs.writeFileSync(rosterFile, JSON.stringify({ entries: [
-    { userId: '800', handle: 'oldfan', displayName: '老原批', style: '中文本名', usedCount: 1, lastUsedAtSim: 0, pro: ['原神'], anti: [] },
-  ] }), 'utf-8');
-  const proMc = { text: '鸣潮这波真的强', stance: 'support' as const, replies: [{ text: '确实', stance: 'support' as const }] };
-  sim = r4.endSim + 100000 * MIN;
-  const r5 = await runPackage(proMc, '产品对线', new Map(), sim); // 产品对线 受众=鸣潮
-  ok(!r5.api.posts.some((p) => p.token === 'amb:800'), 'E10 挺过原神的号不被派去挺鸣潮（记账防翻脸）');
-  ok(r5.api.minted.length >= 1, 'E10b 无相容老号 → 现造新号补位');
-
-  // E11：僵尸打包（话题已退潮/不在注册表）不堵队列——退役清理，后续有效打包照发。
-  store.insertInventoryItems([{ kind: 'package', lifespan: 'topical', topic: '已删话题', shape: 'standalone', stance: 'earnest', text: '没人认得的话题', pkg: { text: 'x', stance: 'earnest', replies: [{ text: 'y', stance: 'support' }] }, sourceTopicId: 555 }], NOW);
-  const rOrphan = await runPackage(pkg, '出cos日常', new Map(), r5.endSim + 100000 * MIN);
+  // E11：僵尸打包（话题已退潮/不在注册表）退役清队列。
+  store.insertInventoryItems([{ kind: 'package', lifespan: 'topical', topic: '已删话题', shape: 'standalone', stance: 'earnest', text: '没人认得的话题', pkg: { text: 'x', stance: 'earnest', speaker: 'seed0', replies: [] }, sourceTopicId: 555 }], r4.endSim);
+  const r5 = await runPackage(pkg1, '出cos日常', new Map(), r4.endSim + 10 * MIN);
   ok(store.listInventory({ topic: '已删话题', kind: 'package' }).items.length === 0, 'E11 僵尸打包（话题不在注册表）被退役、不堵队列');
-  ok(rOrphan.api.posts.length === 4, 'E11b 僵尸清理后有效打包照常发满');
+  ok(r5.api.posts.length === 4, 'E11b 僵尸清理后有效打包照常发满');
 
-  // E12：发布计划审计（kind='publish'，与补货 'batch' 分开）带各楼正文（观测面板可见这串要发什么，不止 meta）。
+  // E12：发布计划审计（kind='publish'）带各楼正文与说话人。
   trace.close();
   const tdb = new Database(path.join(worldDir, 'sim-trace.db'), { readonly: true });
   const prows = tdb.prepare("SELECT detail FROM gm_agent_log WHERE kind = 'publish'").all() as { detail: string }[];
   tdb.close();
-  const pdetails = prows.map((r) => JSON.parse(r.detail) as { items?: { text?: string; shape?: string }[] });
+  const pdetails = prows.map((r) => JSON.parse(r.detail) as { items?: { text?: string; shape?: string; owner?: string }[] });
   ok(
     pdetails.length > 0 &&
-      pdetails.every((d) => (d.items?.length ?? 0) > 0 && d.items!.every((i) => typeof i.text === 'string' && i.text.length > 0)) &&
+      pdetails.every((d) => (d.items?.length ?? 0) > 0 && d.items!.every((i) => typeof i.text === 'string' && i.text.length > 0 && typeof i.owner === 'string')) &&
       pdetails.some((d) => d.items![0]!.shape === 'standalone' && d.items!.some((i) => i.shape?.startsWith('reply'))),
-    'E12 发布计划审计带各楼正文（根帖 standalone + 回复楼标挂靠）',
+    'E12 发布计划审计带各楼正文与说话人（根帖 standalone + 回复楼标挂靠）',
   );
+  ok(pdetails.some((d) => d.items!.some((i) => i.owner === '楼主')) && pdetails.some((d) => d.items!.some((i) => i.owner?.startsWith('现造：'))), 'E13 审计里 op/现造标注可辨');
 
   console.log(`\n${passed} passed, ${failed} failed`);
   store.close();

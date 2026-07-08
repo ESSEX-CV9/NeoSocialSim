@@ -128,12 +128,10 @@
     "stanceMix": { "support": 0.35, "earnest": 0.25, "neutral": 0.2, "mock": 0.15, "attack": 0.05 },
     "packageFloorGapSimMin": { "min": 3, "max": 25 },
     "packageMaxConcurrent": 1,
-    "looseChatter": {
-      "_note": "活跃/热门话题(topical)的散装顶层帖引擎推送式发布：错峰派活、状态机号优先→氛围号补位、找不到合适(够资格且近期没发过此话题)的账号就不发(宁缺毋滥、绝不让一个号狂发)。长青话题不走此路(由正常账号拉取式慢慢发)。",
+    "ownerPublish": {
+      "_note": "氛围主人发布器（v2 主人执行）：册内氛围号名下的库存顶层帖到点让主人自己发出。topicGapSimMin=同话题两条之间的错峰模拟分钟；maxPerTickPerWorld=每 tick 全世界发布量封顶；账号级节流即人口册冷却（ambient.reuseIntervalSimMin，随名册落盘重启不忘）。主人不可用换条目不换嘴，都不可用宁缺毋滥。sim 号名下条目不经此（FSM 到点自领）。",
       "enabled": true,
-      "minHeat": 0.5,
       "topicGapSimMin": { "min": 90, "max": 300 },
-      "accountTopicGapSimMin": 1440,
       "maxPerTickPerWorld": 1
     }
   },
