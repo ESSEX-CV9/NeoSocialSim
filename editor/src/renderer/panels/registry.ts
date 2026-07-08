@@ -12,6 +12,7 @@ import { LlmConfigPanel } from './LlmConfigPanel.js';
 import { AgentRunsPanel } from './AgentRunsPanel.js';
 import { AgentPromptsPanel } from './AgentPromptsPanel.js';
 import { InventoryPanel } from './InventoryPanel.js';
+import { RosterPanel } from './RosterPanel.js';
 import { LorePanel } from './LorePanel.js';
 import { PlaceholderPanel } from './PlaceholderPanel.js';
 
@@ -44,6 +45,7 @@ export const PANELS: PanelDef[] = [
   { id: 'agent-runs', title: 'Agent 记录', component: AgentRunsPanel },
   { id: 'agent-prompts', title: 'Agent 提示词', component: AgentPromptsPanel },
   { id: 'inventory', title: '库存', component: InventoryPanel },
+  { id: 'roster', title: '人口册', component: RosterPanel },
 ];
 
 export const panelById: Record<string, PanelDef> = Object.fromEntries(PANELS.map((p) => [p.id, p]));

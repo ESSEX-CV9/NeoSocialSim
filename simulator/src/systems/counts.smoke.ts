@@ -176,6 +176,7 @@ async function run(): Promise<void> {
       return { profile: { userId: `90${leaseCalls}`, handle: `amb${leaseCalls}`, displayName: `路人${leaseCalls}` }, activity: { state: 'idle' } };
     },
     persist: () => {},
+    recordPublished: () => {},
   };
   const fakeRuntime = { rngFor: () => () => 0.42 };
   const api2 = new FakeApi();

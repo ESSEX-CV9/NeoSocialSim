@@ -136,7 +136,11 @@
     }
   },
   "ambient": {
+    "_note": "氛围人口册（docs/m5-ambient-population.md）。reuseIntervalSimMin=长尾氛围号发过内容后的冷却模拟分钟（冷却内不再被租借/进说话人名单）；anchorReuseIntervalSimMin=锚点氛围号的放宽冷却（新闻号该常出现）；historyCap=每号保留的最近发言摘录条数（下次代写喂回保口吻连贯）；historyExcerptChars=每条摘录截取的字符数；topLevelPostsPerTickPerAccount=氛围号一般顶层水贴留位（未启用）。",
     "reuseIntervalSimMin": 180,
+    "anchorReuseIntervalSimMin": 30,
+    "historyCap": 5,
+    "historyExcerptChars": 80,
     "topLevelPostsPerTickPerAccount": 0
   },
   "scheduler": {

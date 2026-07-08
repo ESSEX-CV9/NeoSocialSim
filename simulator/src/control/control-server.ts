@@ -1,6 +1,9 @@
 import http from 'node:http';
 import {
   type AgentPromptSchema,
+  type AmbientEntryUpdateRequest,
+  type AmbientRosterListResponse,
+  type AmbientSyncAnchorsResponse,
   type InventoryListRequest,
   type InventoryListResponse,
   type LifelineEditRequest,
@@ -54,6 +57,12 @@ export interface ControlDeps {
   setNpcParam?(req: NpcParamSetRequest): NpcParamSetResponse;
   /** 六个 agent 上下文的块结构 + 内置默认正文（作者提示词覆盖面板列「默认」列）。静态、与世界态无关。 */
   agentPromptsSchema?(): AgentPromptSchema;
+  /** 人口册全量（编辑器人口册面板；名册文件模拟器单写，读也走这里拿活数据）。 */
+  listAmbient?(): AmbientRosterListResponse;
+  /** 改一条人口册条目（sketch/activity；单写者原则）。 */
+  updateAmbient?(req: AmbientEntryUpdateRequest): { ok: boolean; error?: string };
+  /** 按 ambient-anchors.json 同步锚点层（编辑器存盘后点「同步」立即实体化）。 */
+  syncAmbientAnchors?(): Promise<AmbientSyncAnchorsResponse>;
 }
 
 export function startControlServer(port: number, deps: ControlDeps): http.Server {
@@ -137,6 +146,24 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, deps:
   }
   if (req.method === 'POST' && url.startsWith('/agent-prompts/schema')) {
     sendJson(res, 200, deps.agentPromptsSchema ? deps.agentPromptsSchema() : { agents: [] });
+    return;
+  }
+  // 人口册：/ambient/sync-anchors 与 /ambient/update 在 /ambient/list 之外各自独立前缀，无吞并。
+  if (req.method === 'POST' && url.startsWith('/ambient/sync-anchors')) {
+    const r: AmbientSyncAnchorsResponse = deps.syncAmbientAnchors
+      ? await deps.syncAmbientAnchors()
+      : { ok: false, created: 0, updated: 0, error: '不支持' };
+    sendJson(res, r.ok ? 200 : 400, r);
+    return;
+  }
+  if (req.method === 'POST' && url.startsWith('/ambient/update')) {
+    const body = (await readJson(req)) as AmbientEntryUpdateRequest;
+    const r = deps.updateAmbient ? deps.updateAmbient(body) : { ok: false, error: '不支持' };
+    sendJson(res, r.ok ? 200 : 400, r);
+    return;
+  }
+  if (req.method === 'POST' && url.startsWith('/ambient/list')) {
+    sendJson(res, 200, deps.listAmbient ? deps.listAmbient() : { entries: [] });
     return;
   }
   sendJson(res, 404, { error: 'not found' });

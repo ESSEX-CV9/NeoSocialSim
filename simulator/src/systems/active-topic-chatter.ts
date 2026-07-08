@@ -112,6 +112,7 @@ export class ActiveTopicChatter implements System {
       const r = await commitPost(publisher, spec, cctx);
       if (!r) continue; // 发布失败（token 等）→ 试下一条
       recent.push({ userId: publisher.profile.userId, sim: simNow });
+      this.ambient.recordPublished(publisher.profile.userId, item.text); // 册内号补记发言摘录（非册内静默忽略）
       // 给这条散装帖排级联回复（mid 档 1~2 条，陆续到达）。
       scheduleCascadeForPost({
         store: this.store, tuning: this.tuning, rng, simNow, tier, rootPostId: r.id, topic: topic.name,

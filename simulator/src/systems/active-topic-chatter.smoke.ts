@@ -53,7 +53,7 @@ class FakeApi {
 
 /** 可控假氛围号名册：lease 返回预设结果（测状态机号优先 / 宁缺毋滥）。 */
 function fakeAmbient(leaseImpl: () => Promise<Poster | null>): AmbientRoster {
-  return { lease: () => leaseImpl(), persist: () => {}, getDefaultLanguage: () => 'zh' } as unknown as AmbientRoster;
+  return { lease: () => leaseImpl(), persist: () => {}, recordPublished: () => {}, getDefaultLanguage: () => 'zh' } as unknown as AmbientRoster;
 }
 
 const cfg = loadConfig();

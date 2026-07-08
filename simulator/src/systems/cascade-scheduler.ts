@@ -201,6 +201,7 @@ export class CascadeScheduler implements System {
     };
     const res = await commitPost(poster, spec, cctx);
     if (!res) return false;
+    this.ambient.recordPublished(poster.profile.userId, text); // 补记发言摘录（保口吻连贯）
     logger.info(`💬 级联氛围补位 @${poster.profile.handle} 回「${r.topic}」：「${text}」`);
     return true;
   }

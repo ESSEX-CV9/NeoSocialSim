@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import fastifySwagger from '@fastify/swagger';
 import fastifySwaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
-import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride, NarrativeEvent } from '@socialsim/shared';
+import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride, NarrativeEvent, AmbientAnchorDef } from '@socialsim/shared';
 import { readLlmPolicy, writeLlmPolicy } from './llm-policy-files.js';
 import { readAgentPrompts, writeAgentPrompts, type AgentPromptLayer } from './agent-prompts-files.js';
 import { aggregateTimeline } from './timeline-aggregator.js';
@@ -11,6 +11,7 @@ import { TraceReader } from './trace-reader.js';
 import { TraceSseHub } from './trace-sse.js';
 import { NpcStateReader } from './npc-state-reader.js';
 import { readNarrative, writeNarrative } from './narrative-files.js';
+import { readAmbientAnchors, readAmbientRoster, writeAmbientAnchors } from './ambient-files.js';
 import {
   readPools,
   saveEntry,
@@ -903,6 +904,54 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     '/api/preview-status',
     { schema: { tags: ['prompt'], summary: 'Status 反向预览（代理模拟器 Status agent）', operationId: 'previewStatus' } },
     (req, reply) => proxySim('/preview-status', req.body, reply),
+  );
+
+  // --- 氛围人口册（docs/m5-ambient-population.md）：名册只读展示 + 锚点声明读写 + 控制口代理 ---
+
+  app.get(
+    '/api/ambient/roster',
+    { schema: { tags: ['ambient'], summary: '读氛围人口册（ambient-roster.json 落盘快照，只读；改条目走控制口）', operationId: 'getAmbientRoster' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readAmbientRoster(DATA_DIR, id);
+    },
+  );
+
+  app.get(
+    '/api/ambient/anchors',
+    { schema: { tags: ['ambient'], summary: '读锚点氛围号声明（ambient-anchors.json，作者配置）', operationId: 'getAmbientAnchors' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readAmbientAnchors(DATA_DIR, id);
+    },
+  );
+
+  app.put<{ Body: { anchors?: AmbientAnchorDef[] } }>(
+    '/api/ambient/anchors',
+    { schema: { tags: ['ambient'], summary: '写锚点氛围号声明（整文件替换；同步实体化经 POST /api/ambient/sync-anchors）', operationId: 'putAmbientAnchors' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      try {
+        return await writeAmbientAnchors(DATA_DIR, id, req.body?.anchors ?? []);
+      } catch (err) {
+        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+  );
+
+  app.post<{ Body: unknown }>(
+    '/api/ambient/update',
+    { schema: { tags: ['ambient'], summary: '改一条人口册条目（sketch/activity；单写者原则，经模拟器控制口落盘）', operationId: 'updateAmbientEntry' } },
+    (req, reply) => proxySim('/ambient/update', req.body, reply),
+  );
+
+  app.post(
+    '/api/ambient/sync-anchors',
+    { schema: { tags: ['ambient'], summary: '按锚点声明同步人口册（新声明建号入册、已有条目回灌；经模拟器控制口）', operationId: 'syncAmbientAnchors' } },
+    (req, reply) => proxySim('/ambient/sync-anchors', req.body, reply),
   );
 
   app.post<{ Body: unknown }>(

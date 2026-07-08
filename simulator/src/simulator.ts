@@ -71,6 +71,8 @@ export class Simulator {
   private npcState: NpcStateStore;
   private loadedPools: LoadedPools | null = null;
   private session: WorldSession | null = null;
+  /** 当前世界的氛围人口册（随会话重建；控制口人口册面板的数据源与单写者）。 */
+  private ambientRoster: AmbientRoster | null = null;
   private clock: WorldClock | null = null;
   private running = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -179,6 +181,10 @@ export class Simulator {
       getNpcParams: (req) => this.npcParamsHandler(req),
       setNpcParam: (req) => this.setNpcParamHandler(req),
       agentPromptsSchema: () => describeAgentPrompts(),
+      listAmbient: () => ({ entries: this.ambientRoster?.list() ?? [] }),
+      updateAmbient: (req) => (this.ambientRoster ? this.ambientRoster.updateEntry(req) : { ok: false, error: '世界会话未就绪' }),
+      syncAmbientAnchors: async () =>
+        this.ambientRoster ? this.ambientRoster.syncAnchors() : { ok: false, created: 0, updated: 0, error: '世界会话未就绪' },
     });
     this.scheduleNext();
   }
@@ -357,10 +363,11 @@ export class Simulator {
     // 话题注册表（L5-3 词汇桥：话题名→受众词，长青文件+活跃话题两源）。首建即刷一次快照。
     const topicRegistry = new TopicRegistry(this.config.dataDir, this.api, this.config.adminToken, this.tuning);
     await topicRegistry.refresh();
-    // 纯氛围号名册（L5-3b）：管一池"只有皮"的工具账号，供打包发布器在状态机号不够时补位。切世界时重登拿 token。
+    // 氛围人口册（docs/m5-ambient-population.md）：锚点 + 长尾两层便宜人格。切世界时按锚点声明同步并重登拿 token。
     const ambientRoster = new AmbientRoster(this.config.dataDir, worldId, this.api, this.config.adminToken, this.tuning, rivals);
     const ambientCount = await ambientRoster.loadAndLogin();
     if (ambientCount) logger.info(`氛围人口：${ambientCount} 号已登录`);
+    this.ambientRoster = ambientRoster;
     // 内容来源：措辞实现按驱动模式路由。模板实现常驻；库存实现常驻（消费不依赖 LLM——货是先前补进去的）；
     // 大模型实现（CA→RP）在 provider 就绪时挂上，纯大模型账号即经路由走大模型实时生成。
     const pool = new PoolContentSource();

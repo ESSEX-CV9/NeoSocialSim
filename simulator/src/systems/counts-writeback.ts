@@ -168,6 +168,7 @@ export class CountsWriteback implements System {
           folded: true,
         });
         used.add(poster.profile.userId);
+        this.ambient.recordPublished(poster.profile.userId, text); // 补记发言摘录（折叠帖也是它说过的话）
         made++;
       } catch (err) {
         logger.warn(`折叠回复发出失败 ${p.postId}: ${String(err)}`);

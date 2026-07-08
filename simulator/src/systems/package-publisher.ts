@@ -155,6 +155,7 @@ export class PackagePublisher implements System {
       return;
     }
     progress.push({ postId: r.id, userId: publisher.profile.userId });
+    this.ambient.recordPublished(publisher.profile.userId, node.text); // 册内号补记发言摘录（非册内静默忽略）
     logger.info(`📤 打包发布「${plan.topic}」第 ${idx + 1}/${plan.nodes.length} 楼 by ${publisher.profile.displayName}：「${node.text}」`);
     // 打包串根（高档热帖）额外排级联回复，散装库存补挂到自带回复树之外（§5.1 高档=打包自带+散装领取）。
     if (node.parentIdx === -1) {
