@@ -8,7 +8,7 @@
  * 经 TuningService 派生（见 ecs/derive-npc.ts）；运行层情绪/关系/记忆属状态机层、暂以占位组件存。
  */
 
-import type { DegradePolicy, DrivingMode, InventoryPolicy, NpcProfile, PersonaTraits, StatusEvent } from '@socialsim/shared';
+import type { DegradePolicy, DrivingMode, NpcProfile, PersonaTraits, StatusEvent } from '@socialsim/shared';
 import type { Mood, Edge, MemoryEntry, SceneSeen, Activity, Attention, RuntimeFlags, PostingArchetype, ScheduleOverride } from '../state/inner-state.js';
 
 export interface ProfileComponent {
@@ -19,8 +19,6 @@ export interface ProfileComponent {
   drivingMode: DrivingMode;
   /** 降级地板：LLM 资源不足时 degrade=退低档继续产出、silent=跳过本次（内容来源路由消费）。 */
   degradePolicy: DegradePolicy;
-  /** 半 LLM 库存使用策略（off/degrade/daily，缺省 degrade）。其余模式不读。 */
-  inventoryPolicy: InventoryPolicy;
   /** 可选：内容语言代码（zh/en/ja/ko…）。设了则 LLM 提示词加"只用该语言发帖"一句。 */
   language?: string;
   /** 性格的根：善恶 / 秩序双轴。 */

@@ -62,10 +62,6 @@ export class NpcService {
       handle: user.handle,
       drivingMode,
       degradePolicy: input.degradePolicy === 'silent' ? 'silent' : 'degrade',
-      // 半 LLM 库存三选项（off/degrade/daily，非法值归 degrade）；只在显式给出时落盘，缺省由消费方按 degrade 处理。
-      ...(input.inventoryPolicy !== undefined
-        ? { inventoryPolicy: input.inventoryPolicy === 'off' || input.inventoryPolicy === 'daily' ? input.inventoryPolicy : 'degrade' }
-        : {}),
       // 内容语言：非空字符串才落盘（缺省不写，LLM 侧按无处理）。
       ...(typeof input.language === 'string' && input.language.trim() ? { language: input.language.trim() } : {}),
       alignment: { lawfulness: num(al.lawfulness, 0), morality: num(al.morality, 0) },

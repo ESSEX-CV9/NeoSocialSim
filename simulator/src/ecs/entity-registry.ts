@@ -29,7 +29,6 @@ export class EntityRegistry {
         displayName: account.displayName,
         drivingMode: p.drivingMode,
         degradePolicy: p.degradePolicy ?? 'degrade',
-        inventoryPolicy: p.inventoryPolicy ?? 'degrade',
         ...(typeof p.language === 'string' && p.language.trim() ? { language: p.language.trim() } : {}),
         alignment: p.alignment,
         persona,

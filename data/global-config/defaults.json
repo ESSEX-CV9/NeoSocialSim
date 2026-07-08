@@ -124,7 +124,6 @@
     "reuseIntervalSimMin": 720,
     "maxUses": 3,
     "stanceMix": { "support": 0.35, "earnest": 0.25, "neutral": 0.2, "mock": 0.15, "attack": 0.05 },
-    "halfLlmDailyRatio": 0.4,
     "packageFloorGapSimMin": { "min": 3, "max": 25 },
     "packageMaxConcurrent": 1,
     "looseChatter": {

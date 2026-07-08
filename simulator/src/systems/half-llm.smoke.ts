@@ -24,7 +24,7 @@ import { req } from './sm/util.js';
  * L5-1 半 LLM 完整管线与形态抽样冒烟（纯本地，自带 fixture 现写现清）：
  *  A 形态抽样——注册表两层合并 / 种子化确定性 / 角色禁用类别 / 专属类别 / 篇幅与配图取值 / 近期降权 / 记录上限；
  *  B 任务块——半 LLM 带形态行与配图行、纯 LLM 不带指令；
- *  C 路由——纯 LLM 不碰池、半 LLM silent 跳过 / degrade 走 库存→池 降级链、pure_sim 库存主路池兜底；
+ *  C 路由——纯 LLM 不碰池、半 LLM silent 跳过 / degrade 退模板池（机制级不碰库存）、pure_sim 库存主路池兜底；
  *  D Status 门——half_llm 事件进待回写列表（pure_sim 不进）；
  *  E composeTopPost 集成——动作请求带形态、LLM 产出记近期形态、降级落模板不记、内态持久化往返。
  * 跑：npm run smoke:halfllm -w @socialsim/simulator
@@ -176,7 +176,7 @@ async function run(): Promise<void> {
   ok(c4?.source === 'pool', 'C4 半 LLM degrade：LLM 产不出退模板池');
   calls.length = 0;
   const c5 = await new ContentRouter({ pool: poolHit, llm: llmNull, inventory: invHit }).render(dummyReq(half), dummyCtx, rng0);
-  ok(c5?.source === 'inventory' && !calls.includes('pool'), 'C5 半 LLM degrade：降级链先库存后池');
+  ok(c5?.source === 'pool' && !calls.includes('inv'), 'C5 半 LLM degrade：库存实现在场也不碰（降级链无库存档）');
   calls.length = 0;
   const c6 = await new ContentRouter({ pool: poolHit, llm: llmHit }).render(dummyReq(half), dummyCtx, rng0);
   ok(c6?.source === 'llm' && !calls.includes('pool'), 'C6 半 LLM 常规：实时生成');

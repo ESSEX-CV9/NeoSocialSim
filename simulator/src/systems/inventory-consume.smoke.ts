@@ -29,7 +29,7 @@ import fs from 'node:fs';
  *  B 领取与复用闸——立场过滤、最低重复间隔（间隔内不复用、过了可再领）；
  *  C 库存内容来源——顶层帖资格+立场门（自家不骂/对家只踩/无受众没人领）、发出帖带 topic{scene=话题名}、
  *    回复按父帖话题精确匹配 + intent 严格对位（仅 earnest 退 neutral）；
- *  D router——half_llm daily 配比（顶层帖按比例；回复仅父帖为罐头/模板贴）、off 绝不碰库存；
+ *  D router——half_llm 机制级不碰库存（常规/降级/回罐头帖都不领；silent 产不出即跳过）；
  *  E 打包发布器——楼层拍平、按序发布挂对父楼、相邻楼不同号、无相容账号跳过连带子树、
  *    进度持久化跨 store 重开续发、建计划即退役、并发上限。
  * 跑：npm run smoke:consume -w @socialsim/simulator
@@ -106,10 +106,9 @@ const trace = new TraceSink(dataDir);
 trace.setWorld(WORLD);
 
 const registry = new EntityRegistry();
-function mk(userId: number, handle: string, drivingMode: NpcProfile['drivingMode'], opts?: { factions?: string[]; interests?: string[]; inventoryPolicy?: NpcProfile['inventoryPolicy']; degradePolicy?: NpcProfile['degradePolicy'] }): Entity {
+function mk(userId: number, handle: string, drivingMode: NpcProfile['drivingMode'], opts?: { factions?: string[]; interests?: string[]; degradePolicy?: NpcProfile['degradePolicy'] }): Entity {
   const profile: NpcProfile = {
     userId, handle, drivingMode, degradePolicy: opts?.degradePolicy ?? 'degrade',
-    ...(opts?.inventoryPolicy ? { inventoryPolicy: opts.inventoryPolicy } : {}),
     alignment: { lawfulness: 0, morality: 0 },
     interests: opts?.interests ?? [], factions: opts?.factions ?? [], chronotype: 'balanced',
   };
@@ -121,8 +120,8 @@ const fan = mk(9601, 'fan_s', 'pure_sim', { factions: ['coser'], interests: ['co
 const passerby = mk(9602, 'walker_s', 'pure_sim', { interests: ['漫展'] });
 const rivalFan = mk(9603, 'genshin_s', 'pure_sim', { factions: ['原神'], interests: ['原神'] }); // 原神 与 鸣潮 互为对家
 const outsider = mk(9604, 'faraway_s', 'pure_sim', { interests: ['钓鱼'] });
-const halfDaily = mk(9605, 'daily_h', 'half_llm', { factions: ['coser'], interests: ['coser'], inventoryPolicy: 'daily' });
-const halfOff = mk(9606, 'off_h', 'half_llm', { factions: ['coser'], interests: ['coser'], inventoryPolicy: 'off' });
+const half = mk(9605, 'half_h', 'half_llm', { factions: ['coser'], interests: ['coser'] });
+const halfSilent = mk(9606, 'quiet_h', 'half_llm', { factions: ['coser'], interests: ['coser'], degradePolicy: 'silent' });
 
 const NOW = Date.parse('2026-07-05T12:00:00');
 const MIN = 60_000;
@@ -197,7 +196,7 @@ async function run(): Promise<void> {
   const c9 = await inv.render({ entity: passerby, shape: 'reply', intent: 'support', topic: { scene: '原神', bindings: {} } }, ctx, mulberry32(7));
   ok(c9 === null, 'C9 父帖话题不是库存话题（作品维度）→ 没这货架，落模板兜底');
 
-  console.log('D. router：half_llm 库存三选项');
+  console.log('D. router：half_llm 机制级不碰库存');
   const calls: string[] = [];
   function stub(name: string, out: RenderedContent | null): ContentSource {
     return { render: () => { calls.push(name); return Promise.resolve(out); } };
@@ -207,27 +206,19 @@ async function run(): Promise<void> {
   const poolHit = stub('pool', { text: '模板文', source: 'pool' });
   const invHit = stub('inv', { text: '库存文', source: 'inventory' });
   const dctx = { tuning } as unknown as EngineCtx;
-  const lowRng = () => 0; // 恒掷中配比
-  const highRng = () => 0.99; // 恒掷不中
-  const router = new ContentRouter({ pool: poolHit, llm: llmHit, inventory: invHit });
+  const rng0 = () => 0;
   calls.length = 0;
-  const d1 = await router.render({ entity: halfDaily, shape: 'standalone' }, dctx, lowRng);
-  ok(d1?.source === 'inventory' && !calls.includes('llm'), 'D1 daily 顶层帖掷中配比→领库存，不烧 token');
+  const d1 = await new ContentRouter({ pool: poolHit, llm: llmHit, inventory: invHit }).render({ entity: half, shape: 'standalone' }, dctx, rng0);
+  ok(d1?.source === 'llm' && !calls.includes('inv'), 'D1 半 LLM 常规：实时生成，库存实现在场也不询价');
   calls.length = 0;
-  const d2 = await router.render({ entity: halfDaily, shape: 'standalone' }, dctx, highRng);
-  ok(d2?.source === 'llm' && !calls.includes('inv'), 'D2 daily 掷不中→实时生成');
+  const d2 = await new ContentRouter({ pool: poolHit, llm: llmNull, inventory: invHit }).render({ entity: half, shape: 'standalone' }, dctx, rng0);
+  ok(d2?.source === 'pool' && !calls.includes('inv'), 'D2 半 LLM degrade：产不出直接退模板池，降级链不含库存');
   calls.length = 0;
-  const d3 = await router.render({ entity: halfDaily, shape: 'reply', parentPost: post({ source: 'llm' }) }, dctx, lowRng);
-  ok(d3?.source === 'llm' && !calls.includes('inv'), 'D3 daily 回 LLM 帖→绝不拿罐头应具体内容');
+  const d3 = await new ContentRouter({ pool: poolHit, llm: llmNull, inventory: invHit }).render({ entity: halfSilent, shape: 'standalone' }, dctx, rng0);
+  ok(d3 === null && !calls.includes('inv') && !calls.includes('pool'), 'D3 半 LLM silent：产不出即跳过，不碰库存不碰池');
   calls.length = 0;
-  const d4 = await router.render({ entity: halfDaily, shape: 'reply', parentPost: post({ source: 'inventory' }) }, dctx, lowRng);
-  ok(d4?.source === 'inventory', 'D4 daily 回罐头帖→可按配比领库存');
-  calls.length = 0;
-  const d5 = await router.render({ entity: halfDaily, shape: 'reply', parentPost: post({}) }, dctx, lowRng);
-  ok(d5?.source === 'llm' && !calls.includes('inv'), 'D5 daily 回真人帖（无来源注解）→当重要帖处理，实时生成');
-  calls.length = 0;
-  const d6 = await new ContentRouter({ pool: poolHit, llm: llmNull, inventory: invHit }).render({ entity: halfOff, shape: 'standalone' }, dctx, lowRng);
-  ok(d6?.source === 'pool' && !calls.includes('inv'), 'D6 off：降级也绝不碰库存（实时→模板）');
+  const d4 = await new ContentRouter({ pool: poolHit, llm: llmHit, inventory: invHit }).render({ entity: half, shape: 'reply', parentPost: post({ source: 'inventory' }) }, dctx, rng0);
+  ok(d4?.source === 'llm' && !calls.includes('inv'), 'D4 回罐头帖也不领罐头（半 LLM 每个字实时写）');
 
   console.log('E. 打包发布器（挑人：状态机号优先 + 氛围号补位）');
   const runtime = new WorldRuntime();

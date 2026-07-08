@@ -12,8 +12,8 @@
 /**
  * 账号驱动模式（命名预设，引擎内部展开为四条轴，见 docs/m5-account-model.md）。
  * - `pure_sim`（纯模拟器）：调度/立场归状态机，正文领 LLM 预生成库存为主、池组装兜底；互动来自引擎；维护持久内态。
- * - `half_llm`（半 LLM）：调度/立场归状态机，内容走完整 CA→RP→Status 管线实时生成（库存使用由
- *   `inventoryPolicy` 三选项配置）；互动来自引擎；维护持久内态。
+ * - `half_llm`（半 LLM）：调度/立场归状态机，内容走完整 CA→RP→Status 管线实时生成（不碰库存——
+ *   预生成罐头是无主路人腔，落在有人设的账号上会穿帮）；互动来自引擎；维护持久内态。
  * - `pure_llm`（纯 LLM）：内容与互动均由 LLM 产出（不碰库存也不碰模板池）、维护持久内态、退出确定性互动层。
  *
  * 一次性氛围账号已退出档案，改由世界级氛围人口规格产。
@@ -22,20 +22,11 @@ export type DrivingMode = 'pure_sim' | 'half_llm' | 'pure_llm';
 
 /**
  * 降级地板（与四轴正交）：资源不足时的兜底策略。
- * - `degrade`（默认）：退到更低档（LLM 实时 → 领库存 → 池组装）继续产出，世界变平庸但不停转。
+ * - `degrade`（默认）：退到更低档（半 LLM 实时产不出时退池组装）继续产出，世界变平庸但不停转。
  * - `silent`：跳过本次动作、宁可不出现也不出 OOC（最常用于纯 LLM 核心 NPC；纯 LLM 没有可退的档，
  *   资源不足时事实上恒为 silent）。
  */
 export type DegradePolicy = 'degrade' | 'silent';
-
-/**
- * 半 LLM 的库存使用策略（docs/llm-layer/m5-content-production.md §6.2，作者按账号三选一）：
- * - `off`：完全不用库存，每帖实时生成；资源不足按降级策略处理（degrade 时直接退池组装）。
- * - `degrade`（默认）：日常实时生成；LLM 资源不足时领库存顶上，库存也无货再退池组装。
- * - `daily`：日常也可领——引擎按配比（tuning）在实时生成与领库存之间选取。
- * 仅对 half_llm 有意义；pure_sim 恒以库存为主路、pure_llm 恒不碰库存，均不读此字段。
- */
-export type InventoryPolicy = 'off' | 'degrade' | 'daily';
 
 /** 驱动模式元数据：UI 列项、校验、引擎门槛都从这里取，不在各处散落字面量。 */
 export interface DrivingModeMeta {
@@ -109,8 +100,6 @@ export interface NpcProfile {
   handle: string;
   drivingMode: DrivingMode;
   degradePolicy: DegradePolicy;
-  /** 半 LLM 的库存使用策略（三选一，缺省 `degrade`）。其余驱动模式不读。 */
-  inventoryPolicy?: InventoryPolicy;
   /** 可选：内容语言代码（zh/en/ja/ko…）。设了则 LLM 提示词加"只用该语言发帖"一句；缺省不加（由人设文件的语言隐式决定）。 */
   language?: string;
   /** 性格的根：善恶（morality）/ 秩序（lawfulness）双轴，各 -100..100；其余性格细项由它派生。 */
