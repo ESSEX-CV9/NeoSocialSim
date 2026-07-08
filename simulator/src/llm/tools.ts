@@ -69,6 +69,12 @@ export function createToolExecutor(api: ApiClient, options?: ToolExecutorOptions
   const defs = LIVE_TOOL_DEFS;
   const defaultLimit = options?.timelineLimit ?? 30;
 
+  /** 人名统一 昵称 (@handle)（小修②）：工具结果里只有裸 handle 时 LLM 会拿裸 id 称呼人。 */
+  function nameOf(author: { handle?: string; displayName?: string } | undefined): string | undefined {
+    if (!author?.handle) return undefined;
+    return author.displayName ? `${author.displayName} (@${author.handle})` : `@${author.handle}`;
+  }
+
   async function execute(name: string, input: Record<string, unknown>, ctx: ToolContext): Promise<string> {
     try {
       switch (name) {
@@ -76,7 +82,7 @@ export function createToolExecutor(api: ApiClient, options?: ToolExecutorOptions
           const data = await api.getTimeline(ctx.token, (input.limit as number) ?? defaultLimit);
           const posts = data.items.map((item: any) => {
             const p = item.post ?? item;
-            return { id: p.id, author: p.author?.handle, content: p.content, likes: p.likeCount, reposts: p.repostCount };
+            return { id: p.id, author: nameOf(p.author), content: p.content, likes: p.likeCount, reposts: p.repostCount };
           });
           return JSON.stringify(posts);
         }
@@ -111,7 +117,7 @@ export function createToolExecutor(api: ApiClient, options?: ToolExecutorOptions
             ...(parseSimDate(input.sinceDate) !== undefined ? { from: parseSimDate(input.sinceDate)! } : {}),
             ...(parseSimDate(input.untilDate) !== undefined ? { to: parseSimDate(input.untilDate)! } : {}),
           });
-          const posts = data.items.map((p: any) => ({ id: p.id, author: p.author?.handle, at: fmtSimDateTime(p.createdAt), content: p.content }));
+          const posts = data.items.map((p: any) => ({ id: p.id, author: nameOf(p.author), at: fmtSimDateTime(p.createdAt), content: p.content }));
           return JSON.stringify(posts);
         }
         case 'get_user_posts': {
@@ -136,10 +142,10 @@ export function createToolExecutor(api: ApiClient, options?: ToolExecutorOptions
           );
           const posts = data.items.map((p: any) => ({
             id: p.id,
-            author: p.author?.handle,
+            author: nameOf(p.author),
             at: fmtSimDateTime(p.createdAt),
             content: p.content,
-            ...(p.inReplyTo ? { inReplyTo: { author: p.inReplyTo.author?.handle, content: p.inReplyTo.content } } : {}),
+            ...(p.inReplyTo ? { inReplyTo: { author: nameOf(p.inReplyTo.author), content: p.inReplyTo.content } } : {}),
           }));
           return JSON.stringify(posts);
         }

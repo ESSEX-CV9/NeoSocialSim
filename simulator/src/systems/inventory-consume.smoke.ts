@@ -58,7 +58,7 @@ class FakeApi {
     return Promise.resolve({ id: `p${this.posts.length}` });
   }
   getActiveTopics(): Promise<{ topics: unknown[] }> {
-    return Promise.resolve({ topics: [{ id: 7, title: '新展宣布', description: '官宣阵容', tags: ['漫展'] }] });
+    return Promise.resolve({ topics: [{ id: 7, title: '新展宣布', description: '官宣阵容', tags: ['漫展'], heat: 0.9 }] });
   }
   // —— 氛围号名册用（建号 / 登录 / 搜图）——
   adminCreateUser(_ak: string, body: { handle: string; displayName: string }): Promise<{ id: number; handle: string; displayName: string; password: string }> {
@@ -81,7 +81,7 @@ const worldDir = path.join(dataDir, 'worlds', WORLD);
 rmSync(worldDir, { recursive: true, force: true });
 mkdirSync(worldDir, { recursive: true });
 writeFileSync(path.join(worldDir, 'evergreen-topics.json'), JSON.stringify({
-  '出cos日常': { desc: 'coser 圈日常', audience: ['coser', '漫展'] },
+  '出cos日常': { desc: 'coser 圈日常', audience: ['coser', '漫展'], keywords: ['出cos', '漫展'] },
   '产品对线': { desc: '鸣潮玩家的阵地', audience: ['鸣潮'] },
   '无主话题': { desc: '作者忘了写受众' },
 }), 'utf-8');
@@ -147,9 +147,11 @@ async function run(): Promise<void> {
   const relWithout = relevance(fan, invPost, tuning, rivals);
   ok(relWith > relWithout, `A9 relevance 经受众词对上兴趣（${relWithout.toFixed(2)} → ${relWith.toFixed(2)}），库存帖刷得到`);
 
-  // A10-13 LLM 帖打话题标记（遗留②）：pickPostTopic 给 LLM 顶层帖就近判定话题。
+  // A10-14 LLM 帖打话题标记（v2 收紧口径，小修①）：信号=话题名+关键词，受众词不进信号集，平手热度优先。
   ok(pickPostTopic(topics, fan.profile.factions, fan.profile.interests, rivals, '随手发一条') === '出cos日常', 'A10 无文本信号→落作者主场(fan)话题');
-  ok(pickPostTopic(topics, passerby.profile.factions, passerby.profile.interests, rivals, '今天去漫展玩') === '出cos日常', 'A11 文本出现受众词→按信号标');
+  ok(pickPostTopic(topics, passerby.profile.factions, passerby.profile.interests, rivals, '各位coser看过来') === undefined, 'A11 受众词不算文本信号（撕逼帖不再被人群词标歪）');
+  ok(pickPostTopic(topics, passerby.profile.factions, passerby.profile.interests, rivals, '今天去漫展玩') === '新展宣布', 'A11b 关键词平手时热度高者优先（活跃 0.9 > 长青 0.5）');
+  ok(pickPostTopic(topics, passerby.profile.factions, passerby.profile.interests, rivals, '出cos真开心') === '出cos日常', 'A11c 独有关键词按信号标');
   ok(pickPostTopic(topics, passerby.profile.factions, passerby.profile.interests, rivals, '随手发一条') === undefined, 'A12 路人无信号无 fan 话题→不硬标');
   ok(pickPostTopic(topics, outsider.profile.factions, outsider.profile.interests, rivals, '钓鱼真好玩') === undefined, 'A13 无资格话题→不标');
 

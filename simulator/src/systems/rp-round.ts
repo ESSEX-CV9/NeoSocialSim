@@ -221,7 +221,7 @@ export class RpRoundRunner {
         : undefined;
       const task = trigger.kind === 'intent'
         ? `Your own plan is due: you meant to post about 「${trigger.intent.note}」${boundLine ? ` (tied to 「${boundLine.title}」)` : ''}. Write and post it if you still want to — changing your mind is fine too.`
-        : `${target ? `@${target.handle} ` : 'Someone '}replied to you (thread above). Whether and how to respond is yours to decide.`;
+        : `${target ? `${target.displayName ? `${target.displayName} (@${target.handle})` : `@${target.handle}`} ` : 'Someone '}replied to you (thread above). Whether and how to respond is yours to decide.`;
 
       // CA 备料（同实时发帖路径：档案员翻窗口之外的增量）。
       let material = '';

@@ -117,15 +117,13 @@
     "noveltyPenalty": 0.35
   },
   "inventory": {
-    "_note": "LLM 预生成库存（v2 有主生成，docs/llm-layer/m5-content-production.md §3）。watermark=每话题顶层帖水位（回复不入库存——点火现写）；batchSize.posts=一次补货产的顶层帖条数；castSize=补货说话人名单人数上限（pure_sim 优先、人口册低曝光补满）；reuseIntervalSimMin/maxUses=旧复用闸（v2 条目一次性，随切片 C 退役）。",
+    "_note": "LLM 预生成库存（v2 有主生成，docs/llm-layer/m5-content-production.md §3）。watermark=每话题顶层帖水位（回复不入库存——点火现写）；batchSize.posts=一次补货产的顶层帖条数；castSize=补货说话人名单人数上限（pure_sim 优先、人口册低曝光补满）。条目一次性（发出即退役），无复用闸。",
     "checkIntervalRealMs": 60000,
     "watermark": { "standalone": 6 },
     "batchSize": { "posts": 8 },
     "castSize": 12,
     "activeTopicPackages": 1,
     "packageReplies": [4, 8],
-    "reuseIntervalSimMin": 720,
-    "maxUses": 3,
     "stanceMix": { "support": 0.35, "earnest": 0.25, "neutral": 0.2, "mock": 0.15, "attack": 0.05 },
     "packageFloorGapSimMin": { "min": 3, "max": 25 },
     "packageMaxConcurrent": 1,

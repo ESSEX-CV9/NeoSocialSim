@@ -148,6 +148,8 @@ async function toEvent(
   ctx: EngineCtx,
 ): Promise<{ event: StatusEvent; post?: WorldPost } | null> {
   const h = it.actor.handle;
+  // 人名统一 昵称 (@handle)（小修②）：上下文里只有裸 id 时 LLM 会拿裸 id 称呼人。
+  const who = it.actor.displayName ? `${it.actor.displayName} (@${h})` : `@${h}`;
   let post: WorldPost | undefined;
   if (it.postId !== null) post = await ctx.view.postById(String(it.postId));
   const text = post?.text ?? it.postExcerpt ?? '';
@@ -156,27 +158,27 @@ async function toEvent(
   switch (it.type) {
     case 'reply':
       kind = 'reply_received';
-      description = `@${h} 回复了你：「${text}」`;
+      description = `${who} 回复了你：「${text}」`;
       break;
     case 'quote':
       kind = 'quote_received';
-      description = `@${h} 引用了你的帖：「${text}」`;
+      description = `${who} 引用了你的帖：「${text}」`;
       break;
     case 'mention':
       kind = 'mention_received';
-      description = `@${h} 在帖子里提到了你：「${text}」`;
+      description = `${who} 在帖子里提到了你：「${text}」`;
       break;
     case 'like':
       kind = 'like_received';
-      description = `@${h} 赞了你的帖${text ? `：「${text}」` : ''}`;
+      description = `${who} 赞了你的帖${text ? `：「${text}」` : ''}`;
       break;
     case 'repost':
       kind = 'repost_received';
-      description = `@${h} 转发了你的帖${text ? `：「${text}」` : ''}`;
+      description = `${who} 转发了你的帖${text ? `：「${text}」` : ''}`;
       break;
     case 'follow':
       kind = 'follow_received';
-      description = `@${h} 关注了你`;
+      description = `${who} 关注了你`;
       break;
     default:
       return null;

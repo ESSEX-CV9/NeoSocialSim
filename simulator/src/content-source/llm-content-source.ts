@@ -37,7 +37,8 @@ const INTENT_EN: Record<ReplyIntent, string> = {
  */
 export function buildTask(request: ContentRequest, target?: PromptTarget): string {
   const parent = request.parentPost;
-  const who = target ? `@${target.handle} ` : '';
+  // 人名统一 昵称 (@handle)（小修②）：只给裸 handle 时 LLM 会拿裸 id 称呼人。
+  const who = target ? `${target.displayName ? `${target.displayName} (@${target.handle})` : `@${target.handle}`} ` : '';
   if (request.entity.profile.drivingMode === 'pure_llm') {
     if (parent) {
       return `${who}posted this: 「${parent.text}」 (thread above). Write your reply to it.`;

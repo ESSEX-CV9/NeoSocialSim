@@ -160,6 +160,9 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
   const [unit, setUnit] = useState<Unit>('h');
   // 轨道筛选（T.6）：null = 全部账号；非空集 = 只看选中账号的轨道（纯视图过滤，数据已在内存）。
   const [laneFilter, setLaneFilter] = useState<Set<string> | null>(null);
+  // 清单⑩：长尾氛围号（人口册 anchor=false）默认隐藏——量大且作者不在乎，淹没想观察的账号；开关可临时看全量。
+  const [longTail, setLongTail] = useState<Set<string>>(new Set());
+  const [showLongTail, setShowLongTail] = useState(false);
   const [laneSearch, setLaneSearch] = useState(''); // 轨道管理面板的账号搜索词（昵称/@handle）
   const [showInactive, setShowInactive] = useState(false); // 是否展开"未活跃账号"分组
   const worldRef = useRef<string | null>(null);
@@ -199,6 +202,8 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
     posts: PostView[];
     interactions: Array<{ actor: string; ev: InteractionEvent }>;
     nextCursor: string | null;
+    /** 长尾氛围号 handle 名单（人口册 anchor=false）；默认隐藏其轨道与块。 */
+    longTailHandles?: string[];
   }
   async function fetchTimeline(opts?: { from?: number | undefined; to?: number | undefined }): Promise<TimelineResult> {
     const u = new URL(`${backend}/api/timeline`);
@@ -215,6 +220,7 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
     try {
       const r = await fetchTimeline({ from, to });
       if (r.accounts.length) setRoster(r.accounts.map((a) => ({ id: a.id, handle: a.handle, displayName: a.displayName })));
+      if (r.longTailHandles) setLongTail(new Set(r.longTailHandles));
       addPosts(r.posts);
       ingestInteractions(r.interactions);
       setError(null);
@@ -298,6 +304,7 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
     try {
       const r = await fetchTimeline(); // 非窗口：最新顶层帖 + roster + 近期互动
       if (r.accounts.length) setRoster(r.accounts.map((a) => ({ id: a.id, handle: a.handle, displayName: a.displayName })));
+      if (r.longTailHandles) setLongTail(new Set(r.longTailHandles));
       addPosts(r.posts);
       ingestInteractions(r.interactions);
       const times = r.posts.map((p) => p.createdAt);
@@ -366,6 +373,11 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 清单⑩ 视图过滤：默认剔除长尾氛围号的块与轨道（数据仍在内存，开关即时切换）。
+  const vPosts = useMemo(() => (showLongTail ? posts : posts.filter((p) => !longTail.has(p.author.handle))), [posts, longTail, showLongTail]);
+  const vActs = useMemo(() => (showLongTail ? acts : acts.filter((a) => !longTail.has(a.actor))), [acts, longTail, showLongTail]);
+  const vRoster = useMemo(() => (showLongTail ? roster : roster.filter((r) => !longTail.has(r.handle))), [roster, longTail, showLongTail]);
+
   // 昵称取自 roster + 帖子 / 互动里携带的 displayName。
   const names = useMemo(() => {
     const m: Record<string, string> = {};
@@ -380,13 +392,13 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
   const nameOf = (h: string): string => names[h] || h;
 
   const blocks = useMemo<TimelineBlock[]>(
-    () => [...posts.map(postToBlock), ...acts.map((a) => interactionToBlock(a.actor, names[a.actor] || a.actor, a.ev))],
-    [posts, acts, names],
+    () => [...vPosts.map(postToBlock), ...vActs.map((a) => interactionToBlock(a.actor, names[a.actor] || a.actor, a.ev))],
+    [vPosts, vActs, names],
   );
 
   const { allLanes, minTime, maxTime } = useMemo(() => {
-    // 全部轨道 = 内容里出现的账号 ∪ 全部账号 roster（含从未发帖者）
-    const ls = [...new Set([...blocks.map((b) => b.entity), ...roster.map((r) => r.handle)])].sort();
+    // 全部轨道 = 内容里出现的账号 ∪ 全部账号 roster（含从未发帖者；长尾氛围号默认剔除）
+    const ls = [...new Set([...blocks.map((b) => b.entity), ...vRoster.map((r) => r.handle)])].sort();
     let lo = Infinity;
     let hi = 0;
     for (const b of blocks) {
@@ -394,7 +406,7 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
       if (b.time > hi) hi = b.time;
     }
     return { allLanes: ls, minTime: Number.isFinite(lo) ? lo : 0, maxTime: hi };
-  }, [blocks, roster]);
+  }, [blocks, vRoster]);
   // 实际渲染的轨道：有筛选则取交集（保留 allLanes 顺序）。
   const lanes = useMemo(
     () => (laneFilter ? allLanes.filter((l) => laneFilter.has(l)) : allLanes),
@@ -683,6 +695,15 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
           <option value="account">按账号</option>
           <option value="story">剧情</option>
         </select>
+        {dim === 'account' && (
+          <label
+            className="flex items-center gap-1 cursor-pointer text-(--dim) hover:text-(--text)"
+            title="人口册里的长尾氛围号（自动生成的路人皮）默认不占轨道；勾选临时看全量"
+          >
+            <input type="checkbox" checked={showLongTail} onChange={(e) => setShowLongTail(e.target.checked)} />
+            长尾氛围号{longTail.size ? `（${longTail.size}）` : ''}
+          </label>
+        )}
         {dim === 'story' && (
           <button
             onClick={() => setEditingNarrative({ ev: null })}

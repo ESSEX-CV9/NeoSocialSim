@@ -143,30 +143,32 @@ export function allowedStancesFor(rel: TopicRelation): readonly InventoryStance[
 }
 
 /**
- * 给一条 LLM 实时顶层帖挑一个话题标记（设计 L5-3 遗留：LLM 帖打话题标记好让库存回复挂靠）。
+ * 给一条 LLM 实时顶层帖挑一个话题标记（v2 收紧口径，devlog 2026-07-09 小修①）。
  * RP 是自由文本生成（不让她填话题表单，保纯 LLM 自主），故话题由引擎在产出后就近判定：
- *  ① 文本里出现某个"自己会聊的话题"（fan/passerby）的名字/关键词/受众词 → 按信号最强的挑；
+ *  ① 文本里出现某个"自己会聊的话题"（fan/passerby）的名字/关键词 → 按信号最强的挑；
+ *    **受众词不算文本信号**——"coser"这类人群词在任何帖里都常见，拿它当信号会把撕逼帖
+ *    标成晒图话题（tide 实证：#102 撕逼评论帖被标「糖水人像出片」）；
+ *    平手按话题热度高者优先（正在烧的事更可能是这帖在聊的事）。
  *  ② 无文本信号 → 落到作者的主场（fan）话题（账号的帖默认关于它的圈子；无 fan 话题则不打标）。
- * 不打标（返回 undefined）= 这帖不明确属于任何注册话题，库存回复不挂靠（正确，不硬凑）。
- * 立场维度不在此定：库存回复领取时按 intent↔stance 对位、受立场门约束。
+ * 不打标（返回 undefined）= 这帖不明确属于任何注册话题，级联回复不挂靠（正确，不硬凑）。
  */
 export function pickPostTopic(reg: TopicRegistry, factions: string[], interests: string[], rivals: FactionRivals, text: string): string | undefined {
   const hay = text.toLowerCase();
-  let bestSignal: { name: string; hits: number; fan: boolean } | undefined;
+  let bestSignal: { name: string; hits: number; heat: number } | undefined;
   let firstFan: string | undefined;
   for (const topic of reg.all()) {
     const rel = topicRelationOf(topic, factions, interests, rivals);
     if (rel !== 'fan' && rel !== 'passerby') continue; // 只标"自己会聊的"（对家/无关不标）
-    // 去重信号词（活跃话题的 tags 同时进 keywords 与 audience，不去重会双计）。
-    const signals = new Set([topic.name, ...topic.keywords, ...topic.audience]);
+    // 信号 = 话题名 + 内容关键词。受众词（audience）不进信号集——它是"谁在聊"不是"聊什么"。
+    // 活跃话题 tags 兼两职（audience=keywords），内容词请作者补进 tags（devlog 2026-07-09 配套数据修）。
+    const signals = new Set([topic.name, ...topic.keywords]);
     let hits = 0;
     for (const s of signals) if (s && hay.includes(s.toLowerCase())) hits++;
-    const fan = rel === 'fan';
     if (hits > 0) {
-      const better = !bestSignal || hits > bestSignal.hits || (hits === bestSignal.hits && fan && !bestSignal.fan);
-      if (better) bestSignal = { name: topic.name, hits, fan };
+      const better = !bestSignal || hits > bestSignal.hits || (hits === bestSignal.hits && topic.heat > bestSignal.heat);
+      if (better) bestSignal = { name: topic.name, hits, heat: topic.heat };
     }
-    if (fan && firstFan === undefined) firstFan = topic.name;
+    if (rel === 'fan' && firstFan === undefined) firstFan = topic.name;
   }
   return bestSignal?.name ?? firstFan;
 }

@@ -115,7 +115,7 @@ writeFileSync(path.join(worldDir, 'evergreen-topics.json'), JSON.stringify({
 // 确定性 tuning：固定条数/延迟，便于断言。branchProb 默认 0（C/D/F/G 不受追串干扰）；E 组临时改 1。
 function baseTuning(branchProb: number): unknown {
   return {
-    inventory: { checkIntervalRealMs: 0, reuseIntervalSimMin: 1, maxUses: 50 },
+    inventory: { checkIntervalRealMs: 0 },
     cascade: {
       reactionsByTier: { high: [3, 3], mid: [1, 1], low: [1, 1] },
       firstDelaySimMin: { min: 0, max: 0 },

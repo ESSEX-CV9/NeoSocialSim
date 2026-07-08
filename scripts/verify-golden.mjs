@@ -88,13 +88,13 @@ async function setupWorld(id, accounts) {
   return created;
 }
 
-/** 预置库存 fixture（tsx 播种器，无 LLM）。用世界当前模拟时间当 simNow。 */
-function seedInventory(worldId) {
-  const active = ''; // simNow 从世界时钟取
+/** 预置库存 fixture（tsx 播种器，无 LLM；v2 有主——owners=世界的 pure_sim 账号）。用世界当前模拟时间当 simNow。 */
+function seedInventory(worldId, owners) {
+  const ownerSpec = owners.map((o) => `${o.userId}:${o.handle}`).join(',');
   return new Promise((resolve, reject) => {
     api('GET', '/api/admin/worlds/active').then((r) => {
       const simNow = r.body?.meta?.clock?.simTimeMs ?? Date.now();
-      const child = spawn(process.execPath, ['--import', 'tsx', 'simulator/src/tools/seed-inventory-fixture.ts', worldId, String(simNow)], { cwd: process.cwd() });
+      const child = spawn(process.execPath, ['--import', 'tsx', 'simulator/src/tools/seed-inventory-fixture.ts', worldId, String(simNow), ownerSpec], { cwd: process.cwd() });
       let out = '';
       child.stdout.on('data', (d) => { out += d; process.stdout.write(`  [seed] ${d}`); });
       child.stderr.on('data', (d) => process.stdout.write(`  [seed] ${d}`));
@@ -134,10 +134,13 @@ async function main() {
     }
 
     // 3. 预置库存 fixture（无 LLM）
-    console.log('[3] 预置库存 fixture');
-    await seedInventory(W1);
-    { const db = npcDb(W1); const n = db.prepare('SELECT COUNT(*) c FROM inventory_item WHERE retired=0').get().c; db.close();
-      check('库存 fixture 已入库', n >= 48, `inventory=${n}`); }
+    console.log('[3] 预置库存 fixture（v2 有主）');
+    await seedInventory(W1, created1);
+    { const db = npcDb(W1);
+      const n = db.prepare('SELECT COUNT(*) c FROM inventory_item WHERE retired=0').get().c;
+      const owned = db.prepare('SELECT COUNT(*) c FROM inventory_item WHERE retired=0 AND owner_user_id IS NOT NULL').get().c;
+      db.close();
+      check('库存 fixture 已入库且全部有主', n >= 20 && owned === n, `inventory=${n} owned=${owned}`); }
 
     // 4. 启动模拟器（跟随活动世界）
     console.log('[4] 启动模拟器');
@@ -195,8 +198,8 @@ async function main() {
 
     // 7. 切 W2：flush W1、写 W2、不写 W1
     console.log('[7] 建 W2 并切换（跟随活动世界 / flush / 不写旧世界）');
-    await setupWorld(W2, ACCOUNTS_2);
-    await seedInventory(W2); // W2 也预置库存：走打包/库存快速路径，避免只靠慢速 FSM 顶层帖
+    const created2 = await setupWorld(W2, ACCOUNTS_2);
+    await seedInventory(W2, created2); // W2 也预置库存：走打包/库存快速路径，避免只靠慢速 FSM 顶层帖
     await apiOrThrow('POST', `/api/admin/worlds/${W2}/activate`);
     const s7 = await waitForStatus((s) => s.boundWorldId === W2 && s.accountCount === ACCOUNTS_2.length, 30000, '模拟器绑定 W2');
     check('切到 W2 后 flush 了 W1', s7?.lastFlushedWorldId === W1, `lastFlushed=${s7?.lastFlushedWorldId}`);

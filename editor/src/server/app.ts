@@ -357,7 +357,7 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
         return Number.isFinite(n) ? n : undefined;
       };
       try {
-        return await aggregateTimeline(SOCIAL_API, {
+        const result = await aggregateTimeline(SOCIAL_API, {
           cursor: req.query.cursor,
           limit: num(req.query.limit),
           from: num(req.query.from),
@@ -365,6 +365,18 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
           accounts: req.query.accounts ? req.query.accounts.split(',').filter(Boolean) : undefined,
           axisOnly: req.query.axisOnly === '1',
         });
+        // 清单⑩：随聚合带上长尾氛围号名单（人口册 anchor=false），前端默认隐藏其轨道与块。
+        let longTailHandles: string[] = [];
+        try {
+          const wid = await activeWorldId();
+          if (wid) {
+            const roster = await readAmbientRoster(DATA_DIR, wid);
+            longTailHandles = roster.entries.filter((e) => !e.anchor).map((e) => e.handle);
+          }
+        } catch {
+          /* 名册读取失败不影响时间轴本体 */
+        }
+        return { ...result, longTailHandles };
       } catch {
         reply.status(502);
         return { error: 'social server unreachable' };
