@@ -20,11 +20,18 @@ export type InventoryLifespan = 'evergreen' | 'topical';
 /** 条目形态：松散成品（帖与回复都是一等公民）/ 结构化打包（热帖+配套回复树，整体按楼层发布）。 */
 export type InventoryKind = 'loose' | 'package';
 
-/** 打包树节点：正文 + 立场 + 楼中楼子回复。根节点是热帖本体。 */
+/** 打包树节点：正文 + 立场 + 说话人 + 楼中楼子回复。根节点是热帖本体。 */
 export interface InventoryPackageNode {
   text: string;
   stance: InventoryStance;
   genre?: string;
+  /**
+   * 说话人（生成时绑定，v2 有主生成）：名单成员的 handle。与 newPersona 二选一；
+   * 都缺 = 旧数据（v2 前生成），发布侧按跳过处理。
+   */
+  speaker?: string;
+  /** 现造说话人（戏剧当事人）：一句话人设素描，发布时实体化为专属号（docs/m5-ambient-population.md 现造②）。 */
+  newPersona?: { sketch: string };
   replies?: InventoryPackageNode[];
 }
 
@@ -40,6 +47,14 @@ export interface InventoryItemView {
   genre?: string;
   /** loose 的正文；package 为根帖正文（冗余便查，整树在 pkg）。 */
   text: string;
+  /**
+   * 归属（v2 有主生成，docs/llm-layer/m5-content-production.md §3）：这条内容生成时绑定的说话人，
+   * 发布只让主人发出、不换嘴。loose 必有（现造素描在入库前已实体化）；package 的角色表在 pkg 各节点
+   * （根节点若绑定了已有账号则冗余到这里便查；当事人现造的根发布时才实体化，此处缺省）。
+   * 旧数据（v2 前）无归属——发布侧按作废处理，不回落无主发布。
+   */
+  ownerUserId?: string;
+  ownerHandle?: string;
   /**
    * 内容语言（账号一等属性、内容驱动的入参，见 memory account-language-attribute-and-ambient-l54）：
    * 库存条目的语言 → 发布时晚绑定挑「说这门语言」的账号。缺省 = 世界默认语言（身份语法 defaultLanguage）。
@@ -75,8 +90,8 @@ export interface EvergreenTopicDef {
    * 生成时批量写手按此语言书写、入库打此标记、发布时挑同语言账号发出。
    */
   language?: string;
-  /** 可选：水位覆盖（缺省用 tuning inventory.watermark）。 */
-  watermark?: { standalone?: number; reply?: number };
+  /** 可选：水位覆盖（缺省用 tuning inventory.watermark）。回复不入库存（v2 点火现写），故只有顶层帖水位。 */
+  watermark?: { standalone?: number };
 }
 export type EvergreenTopicsFile = Record<string, EvergreenTopicDef>;
 

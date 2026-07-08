@@ -171,7 +171,15 @@ function ItemRow({ item, backend, onChanged }: { item: InventoryItemView; backen
         <span className="text-(--dim)">#{item.id}</span>
         <span className="px-1 rounded text-[10px] border border-(--border) text-(--dim)">{item.topic}</span>
         <span className="px-1 rounded text-[10px] border border-(--border) text-(--dim)">{item.shape === 'standalone' ? '顶层帖' : '回复'}</span>
+        {item.ownerHandle ? (
+          <span className="px-1 rounded text-[10px] border border-(--blue) text-(--blue)" title="归属：生成时绑定的说话人，发布只让主人发出">@{item.ownerHandle}</span>
+        ) : (
+          item.kind === 'loose' && <span className="px-1 rounded text-[10px] border border-(--border) text-(--dim)" title="v2 前的无主旧数据，发布侧按作废处理">无主</span>
+        )}
         {item.kind === 'package' && <span className="px-1 rounded text-[10px] border border-(--amber) text-(--amber)">打包</span>}
+        {item.kind === 'package' && !item.ownerHandle && item.pkg?.newPersona && (
+          <span className="px-1 rounded text-[10px] border border-(--amber) text-(--amber)" title={item.pkg.newPersona.sketch}>现造当事人</span>
+        )}
         <StanceChip stance={item.stance} />
         {item.genre && <span className="text-(--dim) text-[10px]">{item.genre}</span>}
         {item.lifespan === 'topical' && <span className="text-(--dim) text-[10px]">时事</span>}
@@ -212,7 +220,10 @@ function PackageTree({ nodes, depth }: { nodes: InventoryPackageNode[]; depth: n
       {nodes.map((n, i) => (
         <div key={i}>
           <div className="border border-(--border) rounded px-2 py-1 bg-(--panel)">
-            <StanceChip stance={n.stance} /> <span className="whitespace-pre-wrap break-words">{n.text}</span>
+            <StanceChip stance={n.stance} />{' '}
+            {n.speaker && <span className="px-1 rounded text-[10px] border border-(--blue) text-(--blue)">@{n.speaker}</span>}
+            {n.newPersona && <span className="px-1 rounded text-[10px] border border-(--amber) text-(--amber)" title={n.newPersona.sketch}>现造当事人</span>}{' '}
+            <span className="whitespace-pre-wrap break-words">{n.text}</span>
           </div>
           {n.replies?.length ? <PackageTree nodes={n.replies} depth={depth + 1} /> : null}
         </div>

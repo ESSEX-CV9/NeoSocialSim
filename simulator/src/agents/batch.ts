@@ -6,38 +6,48 @@ import type { TuningService } from '../tuning/tuning-service.js';
 import { blk, renderXml, applyPromptOverrides, applyToolOverrides, fillPlaceholders, type PromptBlock } from '../prompt/blocks.js';
 import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
 import { languageEnName } from '../prompt/content-language.js';
+import type { CastMember } from '../systems/sm/cast.js';
 import { req } from '../systems/sm/util.js';
 
 /**
- * 批量生成 agent（设计 docs/llm-layer/m5-content-production.md §3：库存按话题组织、生成时打标）。
- * 一次调用按某话题产 N 条彼此不同的松散内容（帖 + 该话题下常见回复），或一个结构化打包
- * （热帖 + 配套回复树）。产出经闭集工具提交——标记词汇与状态机动作请求同一套，
- * 自由文本标记状态机读不懂（与上行桥"闭集工具"同一原则）。
+ * 批量生成 agent（v2 有主生成，设计 docs/llm-layer/m5-content-production.md §3：批次按话题组织、
+ * 条目按说话人绑定）。一次调用按某话题替说话人名单（cast）各写各的：松散顶层帖（每条 speaker=名单成员），
+ * 或一个结构化打包（热帖 + 配套回复树，各楼生成时排定角色；当事人可现造素描）。
+ * 名单谁不合适就跳过、没人合适宁造新人（speaker="new"+一句话素描）——不硬塞旧嘴。
+ * 产出经闭集工具提交——标记词汇与状态机动作请求同一套；立场越出该成员立场门的条目引擎侧丢弃。
  *
  * 走 'batch' 环节模型 + LLMScheduler low 档（批量任务耐延迟，软过期后作废不补发）。
- * 预写内容不知道未来的具体父帖，只按话题与立场写——服务路人回复，核心 NPC 恒实时生成。
+ * 回复不预生成（点火现写，§5.4）——松散批只产顶层帖。
  */
 
-/** batch 系统提示词块（设计 m5-agent-prompt-defaults §8：英文脚手架；{{contentLanguage}} 按话题回填；导出供覆盖面板）。 */
+/** batch 系统提示词块（设计 m5-agent-prompt-defaults §8 写作规范；{{contentLanguage}} 按话题回填；导出供覆盖面板）。 */
 export function batchSystemBlocks(): PromptBlock[] {
   return [
     blk('role', '角色', 'static',
       `You are a bulk content-writing agent for a social-network simulation.
-You pre-write "crowd content" — posts and replies that ordinary accounts
-will publish later at fitting moments. Your goal: given a topic, produce
-a batch that reads like many different real people posting offhand.`, 'role'),
+You ghost-write posts for a cast of ordinary accounts — each item in the
+voice of one specific cast member. Your goal: given a topic and the cast
+list, produce a batch that reads like those different real people posting
+offhand.`, 'role'),
     blk('rules', '规则', 'static',
-      `- Make items genuinely different: stance, tone, length, angle. If two
-  items could plausibly be by the same person, rewrite one.
+      `- Every item speaks as exactly one cast member: set speaker to their
+  @handle. Who is talking shapes what gets said — a broke student
+  complains about prices, a shop account announces arrivals.
+- Stay inside each member's stance range (listed per member). If nobody
+  on the list fits a stance you want to write, invent a new persona
+  instead: speaker "new" plus a one-line newSketch — a mismatched mouth
+  reads fake immediately.
+- Not everyone must speak: skip members the topic wouldn't move, and
+  submit fewer items rather than forcing filler.
+- Make items genuinely different: tone, length, angle. If two items
+  could plausibly be by the same person, rewrite one.
 - Write like real people post, not like copy — fragments and strong
   opinions are fine; no numbering, no commentary around the text.
-- Name no specific people and reference no insider events: who publishes
-  each item is decided later.
-- Write replies so they could sit under most posts on this topic, not
-  under one imagined post.
-- Follow the given stance mix roughly and tag every item with its stance
-  on submission. If a stance won't come out credible, submit fewer items
-  of it rather than forcing filler.
+- A member listed without a sketch: invent a fitting one-line persona
+  from their name, write them in that voice, and report it in sketches
+  so it sticks for next time.
+- Follow the given stance mix roughly and tag every item with its
+  stance on submission.
 - Write every item in {{contentLanguage}}.`, 'rules'),
   ];
 }
@@ -55,12 +65,14 @@ export interface BatchTopicInput {
   keywords?: string[];
   /** 该话题库存的语言码（zh/en/ja/ko…）；写手按此语言书写，入库打此标记。 */
   language: string;
+  /** 说话人名单（引擎硬约束已筛，见 systems/sm/cast.ts）。 */
+  cast: CastMember[];
 }
 
 export interface BatchLooseRequest extends BatchTopicInput {
   mode: 'loose';
+  /** 顶层帖条数（回复不预生成——点火现写）。 */
   posts: number;
-  replies: number;
 }
 export interface BatchPackageRequest extends BatchTopicInput {
   mode: 'package';
@@ -69,23 +81,44 @@ export interface BatchPackageRequest extends BatchTopicInput {
 }
 export type BatchRequest = BatchLooseRequest | BatchPackageRequest;
 
+/** 松散产出条目（已过闭集与立场门校验；speaker 与 newSketch 二选一）。 */
 export interface BatchLooseItem {
   text: string;
-  shape: 'standalone' | 'reply';
   stance: InventoryStance;
   genre?: string;
+  /** 名单成员 handle（已归一化为名单原样写法）。 */
+  speaker?: string;
+  /** speaker="new" 时的现造素描。 */
+  newSketch?: string;
 }
 export interface BatchResult {
   loose: BatchLooseItem[];
   pkg: InventoryPackageNode | null;
+  /** 无素描成员的懒补素描（回灌人口册）。 */
+  sketches: Array<{ speaker: string; sketch: string }>;
 }
 
 const STANCE_ENUM = [...INVENTORY_STANCES];
 
+const SKETCHES_PROP = {
+  sketches: {
+    type: 'array',
+    description: 'for cast members listed without a sketch: the one-line persona you wrote them with, so it sticks for next time',
+    items: {
+      type: 'object',
+      properties: {
+        speaker: { type: 'string', description: 'the @handle from the cast list' },
+        sketch: { type: 'string', description: 'one-line persona' },
+      },
+      required: ['speaker', 'sketch'],
+    },
+  },
+} as const;
+
 const SUBMIT_LOOSE: ToolDefinition = {
   name: 'submit_inventory',
   description:
-    'Submit the whole batch of loose items in one call. Each item carries its own shape and stance tag.',
+    'Submit the whole batch of top-level posts in one call. Each item is written as one cast member (speaker = their @handle) or as a newly invented persona (speaker = "new" + newSketch).',
   input_schema: {
     type: 'object',
     properties: {
@@ -94,14 +127,16 @@ const SUBMIT_LOOSE: ToolDefinition = {
         items: {
           type: 'object',
           properties: {
-            text: { type: 'string', description: 'the post text, as a real person would type it' },
-            shape: { type: 'string', enum: ['standalone', 'reply'], description: 'standalone = top-level post / reply = a bystander reply for this topic' },
+            text: { type: 'string', description: 'the post text, as that person would type it' },
             stance: { type: 'string', enum: STANCE_ENUM, description: 'stance tag' },
             genre: { type: 'string', description: 'optional one-word genre (吐槽/安利/提问…)' },
+            speaker: { type: 'string', description: 'the @handle of the cast member speaking, or "new" to invent a persona' },
+            newSketch: { type: 'string', description: 'required when speaker="new": one-line persona of the invented speaker' },
           },
-          required: ['text', 'shape', 'stance'],
+          required: ['text', 'stance', 'speaker'],
         },
       },
+      ...SKETCHES_PROP,
     },
     required: ['items'],
   },
@@ -110,12 +145,14 @@ const SUBMIT_LOOSE: ToolDefinition = {
 const SUBMIT_PACKAGE: ToolDefinition = {
   name: 'submit_package',
   description:
-    'Submit one hot post with its attached reply tree — published later as a unit, floor by floor.',
+    'Submit one hot post with its attached reply tree — published later as a unit, floor by floor. Every floor names its speaker at submission; the same person may appear on several floors when the drama pulls them back.',
   input_schema: {
     type: 'object',
     properties: {
       post: { type: 'string', description: 'the hot post text' },
       postStance: { type: 'string', enum: STANCE_ENUM, description: 'stance of the hot post' },
+      postSpeaker: { type: 'string', description: 'who posts it: a cast @handle, or "new" for the person at the center of the affair' },
+      postNewSketch: { type: 'string', description: 'required when postSpeaker="new": one-line persona of the poster' },
       replies: {
         type: 'array',
         description: 'attached replies. Omit parent to reply to the post itself; give a number n to nest under the n-th reply (0-based)',
@@ -125,12 +162,15 @@ const SUBMIT_PACKAGE: ToolDefinition = {
             text: { type: 'string' },
             stance: { type: 'string', enum: STANCE_ENUM },
             parent: { type: 'number', description: 'nesting: 0-based index of the earlier reply this answers; omit to reply to the post' },
+            speaker: { type: 'string', description: 'the @handle of the cast member speaking, or "new" to invent a persona' },
+            newSketch: { type: 'string', description: 'required when speaker="new"' },
           },
-          required: ['text', 'stance'],
+          required: ['text', 'stance', 'speaker'],
         },
       },
+      ...SKETCHES_PROP,
     },
-    required: ['post', 'postStance', 'replies'],
+    required: ['post', 'postStance', 'postSpeaker', 'replies'],
   },
 };
 
@@ -143,8 +183,27 @@ export function batchToolDefs(): ToolDefinition[] {
   return [SUBMIT_LOOSE, SUBMIT_PACKAGE];
 }
 
-/** 从响应抽松散条目（容错：标记不合闭集/形态不合法的条目丢弃——没打对标记等于没打）。 */
-export function parseLooseItems(content: ContentBlock[]): BatchLooseItem[] {
+/** 解析说话人字段：名单成员（归一化 handle + 立场门校验）或现造（"new"+素描）。不合法返回 null（该条丢弃）。 */
+function resolveSpeaker(
+  cast: CastMember[],
+  speaker: unknown,
+  newSketch: unknown,
+  stance: InventoryStance,
+): { speaker?: string; newSketch?: string } | null {
+  if (typeof speaker !== 'string' || !speaker.trim()) return null;
+  const raw = speaker.trim().replace(/^@/, '');
+  if (raw.toLowerCase() === 'new') {
+    if (typeof newSketch !== 'string' || !newSketch.trim()) return null; // 造新人必须带素描
+    return { newSketch: newSketch.trim() };
+  }
+  const member = cast.find((m) => m.handle.toLowerCase() === raw.toLowerCase());
+  if (!member) return null; // 名单外的嘴（没打对说话人等于没打）
+  if (!member.stances.includes(stance)) return null; // 立场门：越界丢弃（fan 号不发对家踩帖）
+  return { speaker: member.handle };
+}
+
+/** 从响应抽松散条目（容错：标记不合闭集/说话人不合法/立场越门的条目丢弃）。 */
+export function parseLooseItems(content: ContentBlock[], cast: CastMember[]): BatchLooseItem[] {
   const out: BatchLooseItem[] = [];
   for (const b of content) {
     if (b.type !== 'tool_use' || b.name !== 'submit_inventory') continue;
@@ -152,31 +211,47 @@ export function parseLooseItems(content: ContentBlock[]): BatchLooseItem[] {
     if (!Array.isArray(raw)) continue;
     for (const it of raw as Array<Record<string, unknown>>) {
       if (!it || typeof it.text !== 'string' || !it.text.trim()) continue;
-      if (it.shape !== 'standalone' && it.shape !== 'reply') continue;
       if (!isStance(it.stance)) continue;
+      const who = resolveSpeaker(cast, it.speaker, it.newSketch, it.stance);
+      if (!who) continue;
       out.push({
         text: it.text.trim(),
-        shape: it.shape,
         stance: it.stance,
         ...(typeof it.genre === 'string' && it.genre.trim() ? { genre: it.genre.trim() } : {}),
+        ...who,
       });
     }
   }
   return out;
 }
 
-/** 从响应抽打包树（parent 索引 → 楼层结构；非法引用回落到根帖）。无合法产出返回 null。 */
-export function parsePackage(content: ContentBlock[]): InventoryPackageNode | null {
+/** 从响应抽打包树（parent 索引 → 楼层结构；非法引用回落到根帖；各楼绑说话人）。无合法产出返回 null。 */
+export function parsePackage(content: ContentBlock[], cast: CastMember[]): InventoryPackageNode | null {
   for (const b of content) {
     if (b.type !== 'tool_use' || b.name !== 'submit_package') continue;
-    const input = b.input as { post?: unknown; postStance?: unknown; replies?: unknown };
+    const input = b.input as { post?: unknown; postStance?: unknown; postSpeaker?: unknown; postNewSketch?: unknown; replies?: unknown };
     if (typeof input.post !== 'string' || !input.post.trim() || !isStance(input.postStance)) continue;
-    const root: InventoryPackageNode = { text: input.post.trim(), stance: input.postStance, replies: [] };
+    const rootWho = resolveSpeaker(cast, input.postSpeaker, input.postNewSketch, input.postStance);
+    if (!rootWho) continue; // 根帖无合法说话人 = 整包无效（热帖必须有主）
+    const root: InventoryPackageNode = {
+      text: input.post.trim(),
+      stance: input.postStance,
+      ...(rootWho.speaker ? { speaker: rootWho.speaker } : {}),
+      ...(rootWho.newSketch ? { newPersona: { sketch: rootWho.newSketch } } : {}),
+      replies: [],
+    };
     const flat: InventoryPackageNode[] = [];
     if (Array.isArray(input.replies)) {
       for (const r of input.replies as Array<Record<string, unknown>>) {
         if (!r || typeof r.text !== 'string' || !r.text.trim() || !isStance(r.stance)) continue;
-        const node: InventoryPackageNode = { text: r.text.trim(), stance: r.stance };
+        const who = resolveSpeaker(cast, r.speaker, r.newSketch, r.stance);
+        if (!who) continue;
+        const node: InventoryPackageNode = {
+          text: r.text.trim(),
+          stance: r.stance,
+          ...(who.speaker ? { speaker: who.speaker } : {}),
+          ...(who.newSketch ? { newPersona: { sketch: who.newSketch } } : {}),
+        };
         const parent =
           typeof r.parent === 'number' && Number.isInteger(r.parent) && r.parent >= 0 && r.parent < flat.length
             ? flat[r.parent]!
@@ -190,7 +265,38 @@ export function parsePackage(content: ContentBlock[]): InventoryPackageNode | nu
   return null;
 }
 
-/** 组装批量任务的用户消息（导出供冒烟断言）。语言指令在系统 rules 的 {{contentLanguage}}，不再单立数据块。 */
+/** 从响应抽懒补素描（sketches 字段，两工具通用；只认名单里确实没素描的成员）。 */
+export function parseSketches(content: ContentBlock[], cast: CastMember[]): Array<{ speaker: string; sketch: string }> {
+  const out: Array<{ speaker: string; sketch: string }> = [];
+  for (const b of content) {
+    if (b.type !== 'tool_use' || (b.name !== 'submit_inventory' && b.name !== 'submit_package')) continue;
+    const raw = (b.input as { sketches?: unknown }).sketches;
+    if (!Array.isArray(raw)) continue;
+    for (const s of raw as Array<Record<string, unknown>>) {
+      if (typeof s?.speaker !== 'string' || typeof s.sketch !== 'string' || !s.sketch.trim()) continue;
+      const handle = s.speaker.trim().replace(/^@/, '');
+      const member = cast.find((m) => m.handle.toLowerCase() === handle.toLowerCase());
+      if (!member || !member.needsSketch) continue;
+      out.push({ speaker: member.handle, sketch: s.sketch.trim() });
+    }
+  }
+  return out;
+}
+
+/** 名单渲染成 cast 数据块：一行一人——昵称 (@handle) + 立场范围（英文脚手架）+ 素描与近期发言（内容语言）。 */
+function renderCastLines(cast: CastMember[]): string {
+  return cast
+    .map((m) => {
+      const stanceLabel =
+        m.stances.length >= INVENTORY_STANCES.length ? 'any stance' : `${m.stances.join('/')} only`;
+      const sketchPart = m.sketch ? ` — ${m.sketch}` : ' — (no sketch yet: invent one and report it in sketches)';
+      const historyPart = m.history.length ? ` — recent: ${m.history.map((h) => `"${h}"`).join(' / ')}` : '';
+      return `- ${m.displayName} (@${m.handle}) [${stanceLabel}]${sketchPart}${historyPart}`;
+    })
+    .join('\n');
+}
+
+/** 组装批量任务的用户消息（导出供冒烟断言与审计）。语言指令在系统 rules 的 {{contentLanguage}}。 */
 export function buildBatchUserMessage(request: BatchRequest, tuning: TuningService, ov?: AgentPromptOverride): string {
   const mix = req<Record<string, number>>(tuning, 'inventory.stanceMix');
   const mixDesc = Object.entries(mix)
@@ -199,22 +305,26 @@ export function buildBatchUserMessage(request: BatchRequest, tuning: TuningServi
   const blocks: PromptBlock[] = [];
   blocks.push(blk('topic', '话题', 'dynamic', `${request.topic}\n${request.desc}`, 'topic'));
   if (request.keywords?.length) blocks.push(blk('keywords', '常见说法/关键词', 'dynamic', request.keywords.join('、'), 'keywords'));
+  blocks.push(blk('cast', '说话人名单', 'dynamic', renderCastLines(request.cast), 'cast'));
   blocks.push(blk('stance_mix', '立场配比', 'dynamic', mixDesc, 'stance_mix'));
   const taskText =
     request.mode === 'loose'
-      ? `Around this topic, write {{posts}} top-level posts (shape=standalone) and {{replies}} bystander replies (shape=reply). ` +
+      ? `Around this topic, write up to {{posts}} top-level posts, each as one cast member (speaker = their @handle). ` +
         'Mix lengths — mostly short, a few longer. Submit everything in one submit_inventory call.'
       : `Around this topic, write one post likely to draw discussion, plus {{repliesMin}}–{{repliesMax}} replies under it ` +
-        '(a few may nest, using parent = the 0-based index of an earlier reply). Spread reply stances per the mix. Submit with submit_package.';
+        '(a few may nest, using parent = the 0-based index of an earlier reply). The hot post is usually by the person at ' +
+        'the center of the affair — invent them (postSpeaker "new" + postNewSketch) unless a cast member genuinely is that ' +
+        'person. Each reply names its speaker; the same person may reply again when the thread pulls them back in. ' +
+        'Spread reply stances per the mix. Submit with submit_package.';
   blocks.push(blk('task', '任务', 'static', taskText, 'task'));
   const params =
     request.mode === 'loose'
-      ? { posts: request.posts, replies: request.replies }
+      ? { posts: request.posts }
       : { repliesMin: request.replies[0], repliesMax: request.replies[1] };
   return renderXml(fillPlaceholders(applyPromptOverrides('user', blocks, ov), params));
 }
 
-/** 跑一次批量生成（low 档排队；产出已按闭集过滤）。 */
+/** 跑一次批量生成（low 档排队；产出已按闭集 + 说话人 + 立场门过滤）。 */
 export async function runBatchGeneration(
   provider: LLMProvider,
   model: string,
@@ -236,5 +346,9 @@ export async function runBatchGeneration(
       maxTokens,
     }),
   );
-  return { loose: parseLooseItems(res.content), pkg: parsePackage(res.content) };
+  return {
+    loose: parseLooseItems(res.content, request.cast),
+    pkg: parsePackage(res.content, request.cast),
+    sketches: parseSketches(res.content, request.cast),
+  };
 }

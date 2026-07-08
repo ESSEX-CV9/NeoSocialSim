@@ -167,6 +167,9 @@ export interface NewInventoryItem {
   sourceTopicId?: number;
   /** 内容语言（缺省 = 世界默认语言，入库存 null）。 */
   language?: string;
+  /** 归属（v2 有主生成）：loose 必带（现造素描入库前已实体化）；package 角色表在 pkg 节点、根若绑定已有账号则冗余于此。 */
+  ownerUserId?: string;
+  ownerHandle?: string;
 }
 
 interface InventoryRow {
@@ -185,6 +188,8 @@ interface InventoryRow {
   last_used_at_sim: number;
   retired: number;
   language: string | null;
+  owner_user_id: string | null;
+  owner_handle: string | null;
 }
 
 function rowToInventoryView(r: InventoryRow): InventoryItemView {
@@ -198,6 +203,8 @@ function rowToInventoryView(r: InventoryRow): InventoryItemView {
     ...(r.genre ? { genre: r.genre } : {}),
     text: r.text,
     ...(r.language ? { language: r.language } : {}),
+    ...(r.owner_user_id ? { ownerUserId: r.owner_user_id } : {}),
+    ...(r.owner_handle ? { ownerHandle: r.owner_handle } : {}),
     ...(r.package_json ? { pkg: JSON.parse(r.package_json) as InventoryPackageNode } : {}),
     ...(r.source_topic_id != null ? { sourceTopicId: r.source_topic_id } : {}),
     createdAtSim: r.created_at_sim,
@@ -405,9 +412,12 @@ export class NpcStateStore {
           used_count INTEGER NOT NULL DEFAULT 0,
           last_used_at_sim INTEGER NOT NULL DEFAULT 0,
           retired INTEGER NOT NULL DEFAULT 0,
-          language TEXT
+          language TEXT,
+          owner_user_id TEXT,
+          owner_handle TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_inventory_pick ON inventory_item (topic, shape, retired);
+        CREATE INDEX IF NOT EXISTS idx_inventory_owner ON inventory_item (owner_user_id, retired);
         CREATE TABLE IF NOT EXISTS inventory_publish (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           item_id INTEGER NOT NULL,
@@ -462,6 +472,15 @@ export class NpcStateStore {
         if (!metaCols.some((c) => c.name === 'attention_tier')) db.exec('ALTER TABLE sim_post_meta ADD COLUMN attention_tier TEXT');
         if (!metaCols.some((c) => c.name === 'injected_replies')) db.exec('ALTER TABLE sim_post_meta ADD COLUMN injected_replies INTEGER NOT NULL DEFAULT 0');
         db.pragma('user_version = 8'); // v8=+meta.attention_tier/injected_replies +cascade_reaction
+      }
+      // v9：inventory_item 加归属列（v2 有主生成——条目生成时绑定说话人，发布只让主人发出）。
+      // 旧行归属为 null = 无主旧数据，发布侧按作废处理（不回落无主发布，见 m5-content-production.md §3）。
+      if ((db.pragma('user_version', { simple: true }) as number) < 9) {
+        const invCols = db.pragma('table_info(inventory_item)') as Array<{ name: string }>;
+        if (!invCols.some((c) => c.name === 'owner_user_id')) db.exec('ALTER TABLE inventory_item ADD COLUMN owner_user_id TEXT');
+        if (!invCols.some((c) => c.name === 'owner_handle')) db.exec('ALTER TABLE inventory_item ADD COLUMN owner_handle TEXT');
+        db.exec('CREATE INDEX IF NOT EXISTS idx_inventory_owner ON inventory_item (owner_user_id, retired)');
+        db.pragma('user_version = 9'); // v9=+inventory 归属列
       }
       this.upsertStmt = db.prepare(`
         INSERT INTO npc_state
@@ -807,8 +826,8 @@ export class NpcStateStore {
     if (!this.db || !items.length) return 0;
     try {
       const stmt = this.db.prepare(`
-        INSERT INTO inventory_item (kind, lifespan, topic, shape, stance, genre, text, package_json, source_topic_id, created_at_sim, language)
-        VALUES (@kind, @lifespan, @topic, @shape, @stance, @genre, @text, @package_json, @source_topic_id, @created_at_sim, @language)
+        INSERT INTO inventory_item (kind, lifespan, topic, shape, stance, genre, text, package_json, source_topic_id, created_at_sim, language, owner_user_id, owner_handle)
+        VALUES (@kind, @lifespan, @topic, @shape, @stance, @genre, @text, @package_json, @source_topic_id, @created_at_sim, @language, @owner_user_id, @owner_handle)
       `);
       const tx = this.db.transaction((rows: NewInventoryItem[]) => {
         for (const it of rows) {
@@ -824,6 +843,8 @@ export class NpcStateStore {
             source_topic_id: it.sourceTopicId ?? null,
             created_at_sim: simNow,
             language: it.language ?? null,
+            owner_user_id: it.ownerUserId ?? null,
+            owner_handle: it.ownerHandle ?? null,
           });
         }
       });

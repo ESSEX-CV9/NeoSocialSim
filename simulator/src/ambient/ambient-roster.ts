@@ -191,6 +191,64 @@ export class AmbientRoster {
     return this.posters.get(entry.userId) ?? null;
   }
 
+  /**
+   * 说话人名单候选（v2 补货 cast，设计 m5-content-production.md §3.6 的引擎硬约束一半）：
+   * 语言对 + 不在冷却（锚点放宽）+ 低曝光优先排序。立场门/活跃档由 cast 组装侧接着筛
+   * （立场要看 pro/anti 对话题受众，活跃档要看当下模拟时刻——都在 sm/cast.ts）。
+   * 返回条目引用（只读用；写回经 recordPublished/backfillSketch/lease）。
+   */
+  listForCast(lang: string, simNow: number, limit: number): AmbientEntry[] {
+    const reuseMs = req<number>(this.tuning, 'ambient.reuseIntervalSimMin') * 60_000;
+    const anchorReuseMs = req<number>(this.tuning, 'ambient.anchorReuseIntervalSimMin') * 60_000;
+    return this.entries
+      .filter(
+        (e) =>
+          this.tokens.has(e.userId) &&
+          (e.language ?? this.defaultLanguage) === lang &&
+          (e.usedCount === 0 || e.lastUsedAtSim + (e.anchor ? anchorReuseMs : reuseMs) <= simNow),
+      )
+      .sort((a, b) => a.usedCount - b.usedCount || a.lastUsedAtSim - b.lastUsedAtSim)
+      .slice(0, Math.max(0, limit));
+  }
+
+  /** 按 handle 找条目（补货解析说话人用）。 */
+  findByHandle(handle: string): AmbientEntry | undefined {
+    const key = handle.toLowerCase();
+    return this.entries.find((e) => e.handle.toLowerCase() === key);
+  }
+
+  /** 名单里没素描的号被批量调用顺手补写后回灌入册（设计 m5-ambient-population.md §六 懒补）。已有素描不覆盖。 */
+  backfillSketch(handle: string, sketch: string): void {
+    const entry = this.findByHandle(handle);
+    if (!entry || entry.sketch || !sketch.trim()) return;
+    entry.sketch = sketch.trim();
+    this.dirty = true;
+  }
+
+  /** 现造一个带素描的新号（补货"宁造新人不硬塞旧嘴"/戏剧当事人专属号）。成功返回条目（已登录可发）。 */
+  async mintWithSketch(sketch: string, language: string | undefined, rng: () => number): Promise<AmbientEntry | null> {
+    const entry = await this.mintOne(rng, language ?? this.defaultLanguage);
+    if (!entry) return null;
+    if (sketch.trim()) entry.sketch = sketch.trim();
+    this.dirty = true;
+    return entry;
+  }
+
+  /** 册内账号的 Poster（发布执行用；未登录/非册内返回 null）。 */
+  posterOf(userId: string): Poster | null {
+    return this.posters.get(userId) ?? null;
+  }
+
+  /** 主人执行发布后的露脸记账（不经 lease 的发布路径用；非册内静默忽略）。可带立场记账防翻脸。 */
+  markUsed(userId: string, simNow: number, topic?: TopicInfo, stance?: InventoryStance): void {
+    const entry = this.entries.find((e) => e.userId === userId);
+    if (!entry) return;
+    entry.usedCount += 1;
+    entry.lastUsedAtSim = simNow;
+    if (topic && stance) recordLean(entry, topic.audience, leanPolarity(stance));
+    this.dirty = true;
+  }
+
   /** 发布成功后补记发言摘录（滚动封顶）：下次该号被代写时喂回，保口吻与既往立场连贯。非册内账号（状态机号等）静默忽略。 */
   recordPublished(userId: string, text: string): void {
     const entry = this.entries.find((e) => e.userId === userId);

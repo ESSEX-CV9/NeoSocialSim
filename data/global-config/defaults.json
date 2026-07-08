@@ -116,9 +116,11 @@
     "noveltyPenalty": 0.35
   },
   "inventory": {
+    "_note": "LLM 预生成库存（v2 有主生成，docs/llm-layer/m5-content-production.md §3）。watermark=每话题顶层帖水位（回复不入库存——点火现写）；batchSize.posts=一次补货产的顶层帖条数；castSize=补货说话人名单人数上限（pure_sim 优先、人口册低曝光补满）；reuseIntervalSimMin/maxUses=旧复用闸（v2 条目一次性，随切片 C 退役）。",
     "checkIntervalRealMs": 60000,
-    "watermark": { "standalone": 6, "reply": 10 },
-    "batchSize": { "posts": 8, "replies": 12 },
+    "watermark": { "standalone": 6 },
+    "batchSize": { "posts": 8 },
+    "castSize": 12,
     "activeTopicPackages": 1,
     "packageReplies": [4, 8],
     "reuseIntervalSimMin": 720,
@@ -136,11 +138,12 @@
     }
   },
   "ambient": {
-    "_note": "氛围人口册（docs/m5-ambient-population.md）。reuseIntervalSimMin=长尾氛围号发过内容后的冷却模拟分钟（冷却内不再被租借/进说话人名单）；anchorReuseIntervalSimMin=锚点氛围号的放宽冷却（新闻号该常出现）；historyCap=每号保留的最近发言摘录条数（下次代写喂回保口吻连贯）；historyExcerptChars=每条摘录截取的字符数；topLevelPostsPerTickPerAccount=氛围号一般顶层水贴留位（未启用）。",
+    "_note": "氛围人口册（docs/m5-ambient-population.md）。reuseIntervalSimMin=长尾氛围号发过内容后的冷却模拟分钟（冷却内不再被租借/进说话人名单）；anchorReuseIntervalSimMin=锚点氛围号的放宽冷却（新闻号该常出现）；historyCap=每号保留的最近发言摘录条数（下次代写喂回保口吻连贯）；historyExcerptChars=每条摘录截取的字符数；activityWindows=活跃档的小时窗（to 可 >24 表跨夜；组说话人名单时校验时段合理性）；topLevelPostsPerTickPerAccount=氛围号一般顶层水贴留位（未启用）。",
     "reuseIntervalSimMin": 180,
     "anchorReuseIntervalSimMin": 30,
     "historyCap": 5,
     "historyExcerptChars": 80,
+    "activityWindows": { "day": { "from": 6, "to": 23 }, "night": { "from": 18, "to": 30 } },
     "topLevelPostsPerTickPerAccount": 0
   },
   "scheduler": {

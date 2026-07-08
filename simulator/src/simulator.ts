@@ -412,9 +412,15 @@ export class Simulator {
       // 注入的回复数由氛围号领库存实体化为折叠回复（方案乙：滚到底真能看到）。
       new CountsWriteback(this.tuning, this.npcState, this.api, this.config.adminToken, topicRegistry, ambientRoster, runtime, ambientRoster.getDefaultLanguage()),
     ];
-    // 库存水位补水（L5-2）：有 LLM 才补（batch 环节内部再判可用）；无则库存空着、消费端自然落模板。
+    // 库存水位补水（v2 有主生成）：有 LLM 才补（batch 环节内部再判可用）；无则库存空着、消费端自然落模板。
+    // 补货前组说话人名单（pure_sim 实体 + 人口册），产出带归属入库，新素描当场实体化入册。
     if (this.llm) {
-      systems.push(new InventoryRefill(this.llmFacade, this.llmScheduler, this.tuning, this.npcState, this.api, this.traceSink, this.config.dataDir, this.config.adminToken));
+      systems.push(
+        new InventoryRefill(
+          this.llmFacade, this.llmScheduler, this.tuning, this.npcState, this.api, this.traceSink,
+          this.config.dataDir, this.config.adminToken, entityMap, ambientRoster, rivals, runtime,
+        ),
+      );
     }
 
     this.session = { worldId, registry, systems };

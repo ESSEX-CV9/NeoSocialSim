@@ -1,0 +1,116 @@
+import type { InventoryStance, AmbientActivity } from '@socialsim/shared';
+import type { Entity } from '../../ecs/types.js';
+import type { TuningService } from '../../tuning/tuning-service.js';
+import type { AmbientRoster } from '../../ambient/ambient-roster.js';
+import type { AmbientEntry } from '../../ambient/types.js';
+import type { FactionRivals } from './faction-rivals.js';
+import { isRivalScene } from './faction-rivals.js';
+import type { TopicInfo } from './topic-registry.js';
+import { allowedStancesFor, topicRelationOf, type TopicRelation } from './topic-registry.js';
+import { req } from './util.js';
+
+/**
+ * 说话人名单（cast）组装（v2 有主生成，设计 m5-content-production.md §3.6）：
+ * 批次生成前由引擎查表筛硬约束——圈子与话题受众有交集（立场门顺带得出各人允许立场）、
+ * 语言对、不在冷却、活跃时段合理、低曝光优先；软判断（谁此刻会说什么、要不要跳过、要不要造新人）
+ * 归批量调用里的 LLM。候选池 = pure_sim 状态机号（素描由档案现渲染）+ 人口册氛围号（自带素描）。
+ * 纯 LLM / 半 LLM 永不进名单——它们的每个字实时生成。
+ */
+
+export interface CastMember {
+  userId: string;
+  handle: string;
+  displayName: string;
+  /** 一句话人设（sim=档案现渲染；ambient=册面 sketch，缺失时 needsSketch=true 由批量调用顺手补）。 */
+  sketch?: string;
+  /** 最近发言摘录（仅 ambient 有账本；sim 暂不喂）。 */
+  history: string[];
+  /** 该成员对本话题的允许立场（立场门：自家不骂/对家只踩/路人随意）。 */
+  stances: readonly InventoryStance[];
+  source: 'sim' | 'ambient';
+  needsSketch: boolean;
+}
+
+/** 活跃档在当下模拟时刻是否合理（窗口小时进 tuning `ambient.activityWindows`；to 可 >24 表跨夜）。 */
+export function isActiveAt(activity: AmbientActivity | undefined, simNow: number, tuning: TuningService): boolean {
+  if (!activity || activity === 'always') return true;
+  const windows = req<Record<string, { from: number; to: number }>>(tuning, 'ambient.activityWindows');
+  const w = windows[activity];
+  if (!w) return true;
+  const hour = new Date(simNow).getHours();
+  return w.to > 24 ? hour >= w.from || hour < w.to - 24 : hour >= w.from && hour < w.to;
+}
+
+/** 人口册条目对话题的关系（立场账本 pro/anti 替代 sim 的 factions；白纸=路人）。 */
+function ambientRelation(entry: AmbientEntry, audience: string[], rivals: FactionRivals): TopicRelation {
+  if (audience.some((w) => entry.pro.includes(w))) return 'fan';
+  if (audience.some((w) => entry.anti.includes(w) || isRivalScene(w, entry.pro, rivals))) return 'rival';
+  return 'passerby';
+}
+
+/** pure_sim 档案渲染成一句话素描（内容层，随角色语言——当前按中文渲染，非中文世界后续按语言表扩）。 */
+export function renderSimSketch(entity: Entity): string {
+  const p = entity.profile;
+  const parts: string[] = [];
+  if (p.factions.length) parts.push(`${p.factions.join('、')}圈的`);
+  const flavor = p.archetype === 'kol' ? '大号' : p.archetype === 'active' ? '话痨' : p.archetype === 'lurker' ? '潜水党' : '普通用户';
+  parts.push(flavor);
+  if (p.interests.length) parts.push(`，平时聊${p.interests.slice(0, 4).join('、')}`);
+  return parts.join('');
+}
+
+/**
+ * 给一个话题组说话人名单。audience 空 = 作者没写受众 = 谁都不能领（显式列举先例），返回空名单
+ * （调用方跳过该批生成）。sim 号优先（世界里"真正的人"），不够 castSize 由人口册低曝光补满。
+ */
+export function buildCast(opts: {
+  topic: TopicInfo;
+  language: string;
+  entities: Iterable<Entity>;
+  roster: AmbientRoster;
+  rivals: FactionRivals;
+  tuning: TuningService;
+  simNow: number;
+}): CastMember[] {
+  const { topic, language, roster, rivals, tuning, simNow } = opts;
+  if (!topic.audience.length) return [];
+  const castSize = req<number>(tuning, 'inventory.castSize');
+  const out: CastMember[] = [];
+
+  for (const e of opts.entities) {
+    if (out.length >= castSize) break;
+    if (e.profile.drivingMode !== 'pure_sim' || !e.auth?.token) continue;
+    if ((e.profile.language ?? language) !== language) continue;
+    const rel = topicRelationOf(topic, e.profile.factions, e.profile.interests, rivals);
+    const stances = allowedStancesFor(rel);
+    if (!stances.length) continue;
+    out.push({
+      userId: e.profile.userId,
+      handle: e.profile.handle,
+      displayName: e.profile.displayName,
+      sketch: renderSimSketch(e),
+      history: [],
+      stances,
+      source: 'sim',
+      needsSketch: false,
+    });
+  }
+
+  for (const entry of roster.listForCast(language, simNow, castSize * 2)) {
+    if (out.length >= castSize) break;
+    if (!isActiveAt(entry.activity, simNow, tuning)) continue;
+    const stances = allowedStancesFor(ambientRelation(entry, topic.audience, rivals));
+    if (!stances.length) continue;
+    out.push({
+      userId: entry.userId,
+      handle: entry.handle,
+      displayName: entry.displayName,
+      ...(entry.sketch ? { sketch: entry.sketch } : {}),
+      history: entry.history ?? [],
+      stances,
+      source: 'ambient',
+      needsSketch: !entry.sketch,
+    });
+  }
+  return out;
+}

@@ -59,11 +59,15 @@ function run(): void {
   mkdirSync(worldDir, { recursive: true });
   const tuning = new TuningService(cfg.dataDir);
   tuning.load(WORLD);
-  const looseReq: BatchRequest = { mode: 'loose', topic: '测试话题', desc: '大家聊什么', language: 'zh', posts: 3, replies: 5 };
+  const looseReq: BatchRequest = {
+    mode: 'loose', topic: '测试话题', desc: '大家聊什么', language: 'zh', posts: 3,
+    cast: [{ userId: '1', handle: 'someone', displayName: '某人', sketch: '普通用户', history: [], stances: ['support', 'earnest', 'neutral', 'mock', 'attack'], source: 'ambient', needsSketch: false }],
+  };
   const baseUser = buildBatchUserMessage(looseReq, tuning);
   ok(baseUser.includes('<topic>\n测试话题\n大家聊什么\n</topic>'), 'batch 用户消息话题 XML 块');
   ok(baseUser.includes('<stance_mix>') && baseUser.includes('submit_inventory') && !baseUser.includes('【'), 'batch 用户消息 XML 化（含配比与任务、无【】）');
-  ok(baseUser.includes('write 3 top-level posts') && baseUser.includes('5 bystander replies') && !baseUser.includes('{{'), 'batch 任务块条数占位符回填');
+  ok(baseUser.includes('write up to 3 top-level posts') && !baseUser.includes('{{'), 'batch 任务块条数占位符回填');
+  ok(baseUser.includes('<cast>') && baseUser.includes('(@someone)'), 'batch 名单数据块（v2 有主生成）');
   ok(!baseUser.includes('<language>'), 'batch 语言数据块退役（并入系统 rules）');
 
   // ── ② 块覆盖合并（键=XML 标签名）──
