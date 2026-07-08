@@ -39,10 +39,17 @@ export const ALIGNMENT_NAMES: NameRef[] = [
   { key: 'morality', zh: '善恶度' },
 ];
 
-/** 关系维度（按对象一人一份，禁入单角色公式；v1 只有好感，熟悉度按设计留位）。 */
+/** 关系维度（按对象一人一份，禁入单角色公式）：好感=态度冷热、熟悉度=处了多深（引擎随互动累积/随时间衰减）。 */
 export const REL_NAMES: NameRef[] = [
   { key: 'affinity', zh: '对某人好感' },
+  { key: 'salience', zh: '对某人熟悉度' },
 ];
+
+/** 关系维度的值域（下行桥命中档与面板标尺共用）。 */
+export const REL_RANGES: Record<string, [number, number]> = {
+  affinity: [-100, 100],
+  salience: [0, 1],
+};
 
 /** 受限算式的白名单函数（求值器与引用抽取共用同一张表）。 */
 export const EXPR_FUNCTIONS = ['min', 'max', 'abs', 'clamp', 'floor', 'ceil', 'round'] as const;

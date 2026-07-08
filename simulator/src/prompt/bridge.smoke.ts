@@ -150,16 +150,22 @@ try {
   ok(!prompt.sections.some((s) => s.source.startsWith('rel 分档')), '顶层帖（无对象）不带关系块');
   // 有对象、无边（好感=0 中性）→ 命中全局「点头之交」档。
   const p1 = buildPersonaPrompt(dataDir, WORLD, e, '回复 @kira_photo 的帖', tuning, target);
-  const rel1 = p1.sections.find((s) => s.source.startsWith('rel 分档'));
+  const rel1 = p1.sections.find((s) => s.source.startsWith('rel 分档 对某人好感'));
   ok(!!rel1 && rel1.title === '对KIRA（@kira_photo）·点头之交' && rel1.source.includes('层=全局'), `无关系边→全局通用档（${rel1?.title}）`);
-  // 好感 65 + 角色层「任何人」覆盖 → 命中角色层。
+  // 熟悉度维度（关系两面）：无边=0 → 全局「陌生人」档，与好感块并存。
+  const sal1 = p1.sections.find((s) => s.source.startsWith('rel 分档 对某人熟悉度'));
+  ok(!!sal1 && sal1.title === '对KIRA（@kira_photo）·陌生人' && sal1.source.includes('层=全局'), `无关系边→熟悉度 0 命中「陌生人」（${sal1?.title}）`);
+  ok(p1.sections.filter((s) => s.source.startsWith('rel 分档')).length === 2, '好感与熟悉度两块并存（关系两面）');
+  // 好感 65、熟悉度 0.5 + 角色层「任何人」覆盖 → 好感命中角色层；熟悉度无角色层回落全局「常打交道」。
   e.relationships.set('8001', { affinity: 65, salience: 0.5, lastInteractedAt: 0 });
   const ovNow = JSON.parse(readFileSync(path.join(worldDir, 'persona-overrides.json'), 'utf-8'));
   ovNow[HANDLE].rel = { affinity: [{ min: 50, max: 80, name: '熟人', behavior: '【角色层】对处得来的人不设防，爱开玩笑，主动分享。', tone: '松弛' }] };
   writeFileSync(path.join(worldDir, 'persona-overrides.json'), JSON.stringify(ovNow), 'utf-8');
   const p2 = buildPersonaPrompt(dataDir, WORLD, e, '回复', tuning, target);
-  const rel2 = p2.sections.find((s) => s.source.startsWith('rel 分档'));
+  const rel2 = p2.sections.find((s) => s.source.startsWith('rel 分档 对某人好感'));
   ok(!!rel2 && rel2.text.includes('【角色层】') && rel2.source.includes('层=任何人'), '角色层「任何人」盖过全局');
+  const sal2 = p2.sections.find((s) => s.source.startsWith('rel 分档 对某人熟悉度'));
+  ok(!!sal2 && sal2.title.includes('常打交道') && sal2.source.includes('值 0.50'), `熟悉度 0.5→「常打交道」（源含两位小数值：${sal2?.source}）`);
   // 对方专属档（npcs/<handle>/relations/<对方>.json）→ 最高优先，且带结构化例帖进 few-shot。
   mkdirSync(path.join(npcDir, 'relations'), { recursive: true });
   writeFileSync(path.join(npcDir, 'relations', 'kira_photo.json'), JSON.stringify({

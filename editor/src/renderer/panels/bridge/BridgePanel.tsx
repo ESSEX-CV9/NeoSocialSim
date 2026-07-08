@@ -3,6 +3,7 @@ import type { IDockviewPanelProps } from 'dockview';
 import {
   ALIGNMENT_NAMES,
   REL_NAMES,
+  REL_RANGES,
   TRAIT_NAMES,
   type PersonaBand,
   type PersonaOverride,
@@ -110,7 +111,7 @@ export function BridgePanel(_props: IDockviewPanelProps) {
         });
       }
     }
-    for (const { key, zh } of REL_NAMES) out.push({ group: 'rel', key, zh, range: [-100, 100] });
+    for (const { key, zh } of REL_NAMES) out.push({ group: 'rel', key, zh, range: REL_RANGES[key] ?? [-100, 100] });
     return out;
   }, [params]);
   const cur = items.find((x) => x.group === sel.group && x.key === sel.key) ?? items[0];
@@ -236,7 +237,9 @@ export function BridgePanel(_props: IDockviewPanelProps) {
               <>
                 {[{ id: '*', label: '任何人', fb: true }, ...relTargets.map((t) => ({ id: t, label: `@${t}`, fb: false }))].map((t) => {
                   const on = sel.group === 'rel' && relTarget === t.id;
-                  const has = t.id === '*' ? !!ov.rel?.affinity?.length : !!relMap[t.id]?.affinity?.length;
+                  const has = t.id === '*'
+                    ? Object.values(ov.rel ?? {}).some((b) => !!b?.length)
+                    : Object.values(relMap[t.id] ?? {}).some((b) => !!b?.length);
                   return (
                     <div
                       key={t.id}
@@ -336,10 +339,28 @@ export function BridgePanel(_props: IDockviewPanelProps) {
           {cur.group !== 'mood' && (
             <div className="text-[11px] text-(--dim)">
               {cur.group === 'rel'
-                ? '关系数值（好感）由关系系统按互动维护，这里只写"数值到了哪一档该怎么演"。'
+                ? '关系数值由关系系统按互动维护——好感是态度冷热，熟悉度是处了多深（随互动累积、随时间衰减）。这里只写"数值到了哪一档该怎么演"。'
                 : cur.group === 'alignment'
                   ? '双轴是档案静态值（NPC 设计器数值页设置），这里只写各档的表现材料。'
                   : '性格细项由双轴派生（可在 NPC 设计器覆盖），这里只写各档的表现材料。'}
+            </div>
+          )}
+
+          {/* 关系维度切换（角色作用域下左栏是"人"，维度在这里切） */}
+          {isRel && scope === 'npc' && (
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-(--dim)">维度</span>
+              <div className="flex rounded-lg overflow-hidden border border-(--border)">
+                {REL_NAMES.map((r) => (
+                  <button
+                    key={r.key}
+                    className={`px-2.5 py-1 text-[11px] cursor-pointer ${sel.key === r.key ? 'bg-(--blue) text-white' : 'bg-(--chip) text-(--text)'}`}
+                    onClick={() => { setSel({ group: 'rel', key: r.key }); setBandIdx(0); setTryV(null); }}
+                  >
+                    {r.zh}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 

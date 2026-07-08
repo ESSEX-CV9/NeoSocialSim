@@ -324,15 +324,17 @@ export function buildPersonaPrompt(
 
   // 2b) 关系下行桥（设计 m5-npc-state-machine 关系阶段化·叙事面）：只在有对象的动作（回复/引用）参与。
   // 三层落点顺位：指定对象（npcs/<handle>/relations/<对方handle>.json）→ 角色对任何人（persona-overrides.rel）
-  // → 全局通用（persona-prompt.rel，一般人对各好感档的态度）。层内按值命中档，档位缺口回落下一层。
-  // v1 维度只有好感 affinity（值 = 关系组件 A→B 边，无边 = 0 中性）；熟悉度 salience 按设计留位。
+  // → 全局通用（persona-prompt.rel）。层内按值命中档，档位缺口回落下一层。
+  // 维度两面：好感 affinity（态度冷热，无边=0 中性）+ 熟悉度 salience（处了多深，无边=0 陌生；
+  // 引擎随互动累积、随模拟时间衰减——sm/relationship.ts）。维度闭集=REL_NAMES，配置里的未知维度跳过。
   if (target) {
     const perTarget = readJsonFile<Record<string, PersonaBand[]>>(
       path.join(npcDir, 'relations', `${target.handle}.json`), {});
     const relDims = new Set([...Object.keys(global.rel ?? {}), ...Object.keys(ov.rel ?? {}), ...Object.keys(perTarget)]);
+    const edge = entity.relationships.get(target.userId);
     for (const dim of relDims) {
-      if (dim !== 'affinity') continue; // v1 只消费好感维度
-      const value = entity.relationships.get(target.userId)?.affinity ?? 0;
+      if (!REL_NAMES.some((r) => r.key === dim)) continue; // 闭集外的配置维度不消费
+      const value = dim === 'affinity' ? edge?.affinity ?? 0 : edge?.salience ?? 0;
       const layers: Array<[string, PersonaBand[] | undefined]> = [
         ['指定对象', perTarget[dim]],
         ['任何人', ov.rel?.[dim]],
@@ -353,7 +355,7 @@ export function buildPersonaPrompt(
         'dynamic',
         renderBand(band),
         'current_state',
-        `rel 分档 ${zh}（对 @${target.handle} 值 ${value.toFixed(1)}，层=${layer}）`,
+        `rel 分档 ${zh}（对 @${target.handle} 值 ${value.toFixed(dim === 'salience' ? 2 : 1)}，层=${layer}）`,
       ));
       for (const ex of band.examples ?? []) bandExamples.push(ex);
     }
