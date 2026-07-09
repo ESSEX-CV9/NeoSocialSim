@@ -75,8 +75,11 @@ function Column({
           <span className="text-[11px] text-(--dim)">{col.label}</span>
         )}
       </div>
+      {/* 内容最小宽度地板：栏窄于此改横向滚动，而不是让面板内容挤压穿模（中文按字竖排堆叠）。 */}
       <div className="flex-1 min-h-0 overflow-auto bg-(--panel)">
-        {Comp ? <Comp params={col.params} /> : panelType ? <PanelBody type={panelType} params={col.params} /> : <ComingSoon label={col.label} hint={col.coming} />}
+        <div className="h-full min-w-80">
+          {Comp ? <Comp params={col.params} /> : panelType ? <PanelBody type={panelType} params={col.params} /> : <ComingSoon label={col.label} hint={col.coming} />}
+        </div>
       </div>
     </div>
   );

@@ -80,8 +80,11 @@ export function WorldSetupHub(_props: PanelProps) {
           );
         })}
       </div>
-      <div className="flex-1 min-w-0 min-h-0">
-        {cur.panel ? <PanelBody type={cur.panel} params={cur.params} /> : <ComingSoon label={cur.label} hint={cur.coming} />}
+      {/* 同外壳栏：给面板内容最小宽度地板，窄时横向滚动不挤压穿模。 */}
+      <div className="flex-1 min-w-0 min-h-0 overflow-auto">
+        <div className="h-full min-w-80">
+          {cur.panel ? <PanelBody type={cur.panel} params={cur.params} /> : <ComingSoon label={cur.label} hint={cur.coming} />}
+        </div>
       </div>
     </div>
   );

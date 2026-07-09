@@ -7,6 +7,7 @@ import {
   estimateCostCny,
   type LlmConfigFile,
   type LlmPriceTable,
+  type LlmProviderBudget,
 } from '@socialsim/shared';
 import { infoOn } from '../state/info-store.js';
 
@@ -45,6 +46,9 @@ export function UsagePanel(_props: PanelProps) {
   const [table, setTable] = useState<LlmPriceTable | null>(null);
   const [sinceTotals, setSinceTotals] = useState<Record<string, number | null>>({}); // providerId → 累计花销（¥）
   const [err, setErr] = useState<string | null>(null);
+  // 快捷设预算：每家的编辑草稿（只存改动；空串=不限），保存写回 llm-config（服务端保留掩码 key）。
+  const [budgetDrafts, setBudgetDrafts] = useState<Record<string, { daily?: string; total?: string }>>({});
+  const [savingBudget, setSavingBudget] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -97,6 +101,55 @@ export function UsagePanel(_props: PanelProps) {
     }
     return sum;
   }
+
+  /** 快捷保存某家预算（就地改，免跳 LLM 配置面板）；sinceReset=true 顺带把累计起点重置到现在。 */
+  const saveBudget = async (providerId: string, sinceReset = false): Promise<void> => {
+    if (!cfg) return;
+    const p = cfg.providers.find((x) => x.id === providerId);
+    if (!p) return;
+    const d = budgetDrafts[providerId] ?? {};
+    const dailyRaw = d.daily ?? (p.budget?.dailyCost != null ? String(p.budget.dailyCost) : '');
+    const totalRaw = d.total ?? (p.budget?.totalCost != null ? String(p.budget.totalCost) : '');
+    const b: LlmProviderBudget = {};
+    const dn = Number(dailyRaw.trim());
+    if (dailyRaw.trim() && Number.isFinite(dn) && dn > 0) b.dailyCost = dn;
+    const tn = Number(totalRaw.trim());
+    if (totalRaw.trim() && Number.isFinite(tn) && tn > 0) b.totalCost = tn;
+    if (sinceReset) b.sinceMs = Date.now();
+    else if (p.budget?.sinceMs !== undefined) b.sinceMs = p.budget.sinceMs;
+    const budget = b.dailyCost !== undefined || b.totalCost !== undefined ? b : undefined;
+    setSavingBudget(providerId);
+    try {
+      // 只送 providers（服务端逐字段合并、掩码 key 自动还原），不碰档位/环节等其它配置。
+      const providers = cfg.providers.map((x) => {
+        if (x.id !== providerId) return x;
+        const next = { ...x };
+        if (budget) next.budget = budget;
+        else delete next.budget;
+        return next;
+      });
+      const r = await fetch(`${backend}/api/llm-config`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ providers }),
+      });
+      if (!r.ok) {
+        setErr(`保存预算失败 ${r.status}`);
+        return;
+      }
+      setBudgetDrafts((x) => {
+        const n = { ...x };
+        delete n[providerId];
+        return n;
+      });
+      setErr(null);
+      await reload();
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setSavingBudget(null);
+    }
+  };
 
   const rate = cfg?.usdToCny ?? DEFAULT_USD_TO_CNY;
   /** 单行的钱（未定价 null）。 */
@@ -168,10 +221,10 @@ export function UsagePanel(_props: PanelProps) {
 
   return (
     <div className="flex flex-col h-full text-(--text)">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border) text-xs">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-(--border) text-xs">
         <i className="ri-coins-line text-(--blue)" />
-        <span className="font-semibold">用量</span>
-        <span className="text-(--dim)">金额为估算（模型价 × token），量级判断用</span>
+        <span className="font-semibold whitespace-nowrap">用量</span>
+        <span className="text-(--dim) whitespace-nowrap">金额为估算，量级判断用</span>
         <select value={worldFilter} onChange={(e) => setWorldFilter(e.target.value)} className={select} {...infoOn('只看某个世界产生的用量（账本按世界归因）。')}>
           <option value="">全部世界</option>
           {worlds.map((w) => <option key={w} value={w}>{w}</option>)}
@@ -214,15 +267,22 @@ export function UsagePanel(_props: PanelProps) {
                 const overDaily = daily !== undefined && spent >= daily;
                 const overTotal = total !== undefined && since != null && since >= total;
                 const over = overDaily || overTotal;
+                const draft = budgetDrafts[p.id];
+                const dailyDraft = draft?.daily ?? (daily != null ? String(daily) : '');
+                const totalDraft = draft?.total ?? (total != null ? String(total) : '');
+                const dirty = draft !== undefined;
+                const saving = savingBudget === p.id;
+                const setDraft = (patch: { daily?: string; total?: string }): void =>
+                  setBudgetDrafts((x) => ({ ...x, [p.id]: { daily: dailyDraft, total: totalDraft, ...(x[p.id] ?? {}), ...patch } }));
+                const miniInput = 'w-16 bg-(--chip) border border-(--border) rounded px-1.5 py-0.5 text-[11px] tabular-nums outline-none focus:border-(--blue)';
                 return (
                   <div key={p.id} className="border border-(--border) rounded-md bg-(--panel2) px-2.5 py-1.5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold">{p.name || p.id}</span>
-                      {over && <span className="text-[10px] px-1.5 py-0.5 rounded bg-(--pink) text-white font-semibold">已停用（超预算）</span>}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold whitespace-nowrap">{p.name || p.id}</span>
+                      {over && <span className="text-[10px] px-1.5 py-0.5 rounded bg-(--pink) text-white font-semibold whitespace-nowrap">已停用（超预算）</span>}
                       <span className="ml-auto tabular-nums text-(--dim)">
                         今日 {fmtY(spent)}{daily !== undefined ? ` / ${fmtY(daily)}` : ''}
                         {total !== undefined && since != null ? ` · 累计 ${fmtY(since)} / ${fmtY(total)}` : ''}
-                        {!p.budget ? ' · 未设预算' : ''}
                       </span>
                     </div>
                     {daily !== undefined && (
@@ -233,6 +293,30 @@ export function UsagePanel(_props: PanelProps) {
                         />
                       </div>
                     )}
+                    {/* 快捷设预算：就地改这一家的上限，免跳 LLM 配置面板；保存即热载生效。 */}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-(--dim)">
+                      <span className="whitespace-nowrap">每日 ¥</span>
+                      <input className={miniInput} value={dailyDraft} placeholder="不限" onChange={(e) => setDraft({ daily: e.target.value })} {...infoOn('这一家每天最多花多少（估算口径的元）；到线当天停用这家、过 0 点自动恢复。留空=不限。')} />
+                      <span className="whitespace-nowrap">总额 ¥</span>
+                      <input className={miniInput} value={totalDraft} placeholder="不限" onChange={(e) => setDraft({ total: e.target.value })} {...infoOn('这一家自累计起点以来最多花多少；到线停用，调大或重置累计即恢复。留空=不限。')} />
+                      {total !== undefined && (
+                        <button
+                          className="px-1.5 py-0.5 rounded border border-(--border) cursor-pointer hover:text-(--text) whitespace-nowrap disabled:opacity-40"
+                          disabled={saving}
+                          {...infoOn('把总额的累计起点重置到现在——相当于重新开一池额度。')}
+                          onClick={() => void saveBudget(p.id, true)}
+                        >
+                          重置累计
+                        </button>
+                      )}
+                      <button
+                        className={`px-2 py-0.5 rounded border whitespace-nowrap disabled:opacity-40 ${dirty ? 'border-(--blue) text-(--blue) cursor-pointer hover:bg-[#15202b]' : 'border-(--border) cursor-default'}`}
+                        disabled={!dirty || saving}
+                        onClick={() => void saveBudget(p.id)}
+                      >
+                        {saving ? '保存中…' : '保存'}
+                      </button>
+                    </div>
                   </div>
                 );
               })}

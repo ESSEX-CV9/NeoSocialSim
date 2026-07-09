@@ -459,11 +459,11 @@ export function LlmConfigPanel(_props: PanelProps) {
 
   /** 作用域切换（全局设定 / 本世界），策略卡与看图能力卡共用同一控件样式。 */
   const scopeToggle = (value: 'global' | 'world', onChange: (s: 'global' | 'world') => void) => (
-    <div className="flex rounded-lg overflow-hidden border border-(--border)">
+    <div className="flex shrink-0 rounded-lg overflow-hidden border border-(--border)">
       {(['global', 'world'] as const).map((s) => (
         <button
           key={s}
-          className={`px-3 py-1 text-xs cursor-pointer disabled:opacity-50 ${value === s ? 'bg-(--blue) text-white' : 'bg-(--chip) text-(--text)'}`}
+          className={`px-3 py-1 text-xs whitespace-nowrap cursor-pointer disabled:opacity-50 ${value === s ? 'bg-(--blue) text-white' : 'bg-(--chip) text-(--text)'}`}
           disabled={s === 'world' && !world.id}
           onClick={() => onChange(s)}
         >
@@ -511,10 +511,10 @@ export function LlmConfigPanel(_props: PanelProps) {
 
   return (
     <div className="flex flex-col h-full text-(--text)">
-      <div className="px-3 py-2 border-b border-(--border) text-xs flex items-center gap-2">
-        <i className="ri-key-2-line" /> LLM 接入配置
-        {(dirty || policyDirty) && <span className="text-(--pink) text-[11px]">● 未保存</span>}
-        <span className={`${lbl} ml-auto`}>美元汇率</span>
+      <div className="px-3 py-2 border-b border-(--border) text-xs flex flex-wrap items-center gap-2">
+        <span className="whitespace-nowrap"><i className="ri-key-2-line" /> LLM 接入配置</span>
+        {(dirty || policyDirty) && <span className="text-(--pink) text-[11px] whitespace-nowrap">● 未保存</span>}
+        <span className={`${lbl} ml-auto whitespace-nowrap`}>美元汇率</span>
         <input
           className={`${input} w-14 tabular-nums`}
           value={cfg.usdToCny ?? ''}
@@ -531,7 +531,7 @@ export function LlmConfigPanel(_props: PanelProps) {
             });
           }}
         />
-        <span className={lbl}>保存后立即生效，无需重启模拟器</span>
+        <span className={`${lbl} whitespace-nowrap`}>保存后立即生效，无需重启模拟器</span>
       </div>
 
       {notice && (
@@ -569,13 +569,13 @@ export function LlmConfigPanel(_props: PanelProps) {
         <div className="flex-1 overflow-y-auto p-3 space-y-3">
           {provider && (
             <div className="rounded-lg border border-(--border) bg-(--panel) p-2.5 space-y-2.5">
-              <div className="flex items-center gap-2">
-                <input className={`${input} flex-1`} value={provider.name} placeholder="显示名" onChange={(e) => setProvider(provider.id, { name: e.target.value })} />
-                <span className={`${lbl} shrink-0`}>API 协议</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <input className={`${input} flex-1 min-w-28`} value={provider.name} placeholder="显示名" onChange={(e) => setProvider(provider.id, { name: e.target.value })} />
+                <span className={`${lbl} shrink-0 whitespace-nowrap`}>API 协议</span>
                 <select className={input} value={provider.dialect} onChange={(e) => setProvider(provider.id, { dialect: e.target.value as LlmDialect })}>
                   {DIALECTS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
                 </select>
-                <button className="text-(--pink) text-xs cursor-pointer" title="删除该供应商" onClick={() => removeProvider(provider.id)}>✕ 删除</button>
+                <button className="text-(--pink) text-xs cursor-pointer whitespace-nowrap shrink-0" title="删除该供应商" onClick={() => removeProvider(provider.id)}>✕ 删除</button>
               </div>
               <div className="flex items-center gap-2">
                 <span className={`${lbl} w-16 shrink-0`}>Base URL</span>
@@ -599,8 +599,8 @@ export function LlmConfigPanel(_props: PanelProps) {
                   预算（这一家的花销上限；超限自动停用这家、还有额度的家顶上）{provider.budget ? ` · 每日 ${provider.budget.dailyCost ?? '不限'} / 总额 ${provider.budget.totalCost ?? '不限'}` : ' · 未设'}
                 </summary>
                 <div className="mt-1.5 rounded-lg bg-(--panel2) border border-(--border) p-2 space-y-1.5">
-                  <div className="flex items-center gap-2">
-                    <span className={`${lbl} w-24 shrink-0`}>每日上限（元）</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`${lbl} w-24 shrink-0 whitespace-nowrap`}>每日上限（元）</span>
                     <input
                       className={`${input} w-24 tabular-nums`}
                       value={provider.budget?.dailyCost ?? ''}
@@ -615,7 +615,7 @@ export function LlmConfigPanel(_props: PanelProps) {
                         setProvider(provider.id, { budget: b.dailyCost !== undefined || b.totalCost !== undefined ? b : undefined });
                       }}
                     />
-                    <span className={`${lbl} w-24 shrink-0 text-right`}>总额上限（元）</span>
+                    <span className={`${lbl} w-24 shrink-0 whitespace-nowrap text-right`}>总额上限（元）</span>
                     <input
                       className={`${input} w-24 tabular-nums`}
                       value={provider.budget?.totalCost ?? ''}
@@ -631,8 +631,8 @@ export function LlmConfigPanel(_props: PanelProps) {
                       }}
                     />
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className={`${lbl} w-24 shrink-0`}>累计起点</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`${lbl} w-24 shrink-0 whitespace-nowrap`}>累计起点</span>
                     <span className={lbl}>
                       {provider.budget?.sinceMs ? new Date(provider.budget.sinceMs).toLocaleString() : '（全部历史）'}
                     </span>
@@ -665,12 +665,12 @@ export function LlmConfigPanel(_props: PanelProps) {
 
               {/* 模型列表 */}
               <div className="space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <span className={lbl}>模型（{provider.models.length}）</span>
-                  <button className={btn} onClick={() => void fetchModels(provider)}>拉取模型</button>
-                  <button className={btn} onClick={() => setProvider(provider.id, { models: [...provider.models, { id: '' }] })}>+ 手动添加</button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`${lbl} whitespace-nowrap`}>模型（{provider.models.length}）</span>
+                  <button className={`${btn} whitespace-nowrap shrink-0`} onClick={() => void fetchModels(provider)}>拉取模型</button>
+                  <button className={`${btn} whitespace-nowrap shrink-0`} onClick={() => setProvider(provider.id, { models: [...provider.models, { id: '' }] })}>+ 手动添加</button>
                   <span className="ml-auto" />
-                  <button className={btn} disabled={testing} onClick={() => void testConnection(provider)}>
+                  <button className={`${btn} whitespace-nowrap shrink-0`} disabled={testing} onClick={() => void testConnection(provider)}>
                     {testing ? '测试中…' : '测试连接'}
                   </button>
                 </div>
@@ -700,9 +700,9 @@ export function LlmConfigPanel(_props: PanelProps) {
                   };
                   return (
                     <div key={key} className="rounded border border-(--border) px-2 py-1.5 space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <input className={`${input} flex-1 font-mono`} value={m.id} placeholder="模型 id" onChange={(e) => setModel(provider.id, i, { id: e.target.value })} />
-                        <input className={`${input} w-28`} value={m.label ?? ''} placeholder="显示名" onChange={(e) => setModel(provider.id, i, { label: e.target.value || undefined })} />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input className={`${input} flex-1 min-w-32 font-mono`} value={m.id} placeholder="模型 id" onChange={(e) => setModel(provider.id, i, { id: e.target.value })} />
+                        <input className={`${input} w-28 shrink-0`} value={m.label ?? ''} placeholder="显示名" onChange={(e) => setModel(provider.id, i, { label: e.target.value || undefined })} />
                         <span className="text-[10px] whitespace-nowrap tabular-nums" style={{ color: priceState.color }} title="每百万 token 的 输入价/输出价（资费估算与预算判断用）。灰色官方价=没填时按官方牌价估算；展开「参数」可填实际价（走网关/代理商时）">
                           {priceState.text}
                         </span>
@@ -711,7 +711,7 @@ export function LlmConfigPanel(_props: PanelProps) {
                           title="能力标记：这个模型能接收图片输入（图片描述环节与「内容生成模型直接看图」的前提）"
                           onChange={(on) => setModel(provider.id, i, { vision: on || undefined })}
                         >
-                          <span className={lbl}>能看图</span>
+                          <span className={`${lbl} whitespace-nowrap`}>能看图</span>
                         </Checkbox>
                         <button
                           className={`${btn} w-24 inline-flex items-center justify-center gap-1`}
@@ -775,9 +775,9 @@ export function LlmConfigPanel(_props: PanelProps) {
 
           {/* 策略卡（单卡片）：左上角切换「全局设定 / 本世界」。全局所有世界共用；本世界逐项覆盖（llm-policy.json）。 */}
           <div className="rounded-lg border border-(--border) bg-(--panel) p-2.5 space-y-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {scopeToggle(scope, setScope)}
-              <span className={lbl}>
+              <span className={`${lbl} flex-1 min-w-32`}>
                 {scope === 'global' ? '所有世界共用；切「本世界」可逐项覆盖' : '只对这个世界生效；未覆盖的项跟随全局设定'}
               </span>
               {scope === 'world' && policySaveControls}
@@ -824,8 +824,8 @@ export function LlmConfigPanel(_props: PanelProps) {
 
           {/* 看图能力卡（独立于策略卡，自带作用域切换）：视觉补齐开关 + 看图模型 + 直接看图开关。 */}
           <div className="rounded-lg border border-(--border) bg-(--panel) p-2.5 space-y-2">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold shrink-0">看图能力</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold shrink-0 whitespace-nowrap">看图能力</span>
               {scopeToggle(visionScope, setVisionScope)}
               {visionScope === 'world' && policySaveControls}
             </div>
