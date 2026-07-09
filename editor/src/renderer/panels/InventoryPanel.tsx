@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { IDockviewPanelProps } from 'dockview';
+import type { PanelProps } from './types.js';
 import type { InventoryItemView, InventoryListResponse, InventoryPackageNode } from '@socialsim/shared';
 import { formatSimTime } from './trace-meta.js';
 
@@ -30,7 +30,7 @@ const KIND_FILTERS = [
   ['package', '打包'],
 ] as const;
 
-export function InventoryPanel(_props: IDockviewPanelProps) {
+export function InventoryPanel(_props: PanelProps) {
   const [data, setData] = useState<InventoryListResponse>({ items: [], counts: {} });
   const [topic, setTopic] = useState<string>('all');
   const [shape, setShape] = useState<(typeof SHAPE_FILTERS)[number][0]>('all');
@@ -123,7 +123,7 @@ export function InventoryPanel(_props: IDockviewPanelProps) {
       {error && <p className="px-3 py-2 text-(--pink)">{error}</p>}
       <div className="flex-1 overflow-y-auto">
         {data.items.length === 0 && !error && (
-          <p className="px-3 py-3 text-(--dim)">还没有库存——配置 batch 环节模型并给世界写长青话题（evergreen-topics.json）或注入活跃话题后，水位补水会把这里填起来。</p>
+          <p className="px-3 py-3 text-(--dim)">还没有库存——配置 batch 环节模型并给世界建话题（data/worlds/&lt;id&gt;/topics/ 话题档案，或注入活跃话题）后，水位补水会把这里填起来。</p>
         )}
         {data.items.map((it) => (
           <ItemRow key={it.id} item={it} backend={backend} onChanged={() => setReloadNonce((n) => n + 1)} />

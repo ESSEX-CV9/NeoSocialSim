@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { IDockviewPanelProps } from 'dockview';
+import type { PanelProps } from './types.js';
 import type { PostView, InteractionEvent, UserSummary, NarrativeEvent } from '@socialsim/shared';
 import { useSelectedBlock, setSelectedBlock, setSelectedStory } from '../state/selection.js';
 import { ACTION_COLOR, formatSimTime } from './trace-meta.js';
@@ -137,7 +137,7 @@ function computeLayout(blocks: TimelineBlock[], lanes: string[], stackOrigin: nu
   return { place, laneHeights, laneTops, laneRowCounts, totalHeight: y };
 }
 
-export function TimelinePanel(_props: IDockviewPanelProps) {
+export function TimelinePanel(_props: PanelProps) {
   const [posts, setPosts] = useState<PostView[]>([]); // 顶层帖（global）+ 回复（per-account）
   const [acts, setActs] = useState<Array<{ actor: string; ev: InteractionEvent }>>([]); // 赞/转/关注（per-account）
   const [roster, setRoster] = useState<Array<{ id: number; handle: string; displayName: string }>>([]); // 全部账号（轨道列全）

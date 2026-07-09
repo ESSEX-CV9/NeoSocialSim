@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { IDockviewPanelProps } from 'dockview';
+import type { PanelProps } from './types.js';
 import type { SimulatorStatus } from '@socialsim/shared';
 import { btn, btnPrimary as btnActive } from '../ui.js';
 
@@ -29,7 +29,7 @@ function formatSimTime(ms: number): string {
  * 控制台：卡片栅格布局（对齐 docs/editor-mockup.html）。
  * 「当前世界」卡实时展示世界 + 时钟并提供时钟控制；其余卡（模拟器/快照/世界列表等）随对应功能落地再加。
  */
-export function ConsolePanel(_props: IDockviewPanelProps) {
+export function ConsolePanel(_props: PanelProps) {
   const anchorRef = useRef<Anchor | null>(null);
   const simRef = useRef<SimulatorStatus | null>(null);
   const [, rerender] = useState(0);

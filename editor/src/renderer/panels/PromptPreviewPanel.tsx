@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { IDockviewPanelProps } from 'dockview';
+import type { PanelProps } from './types.js';
 import { DRIVING_MODES, type PersonaDim, type PersonaDimBand } from '@socialsim/shared';
 import { useNpcProfiles, reloadNpcProfiles } from '../state/npc-bus.js';
 import { usePromptPreview, runPromptPreview, runPromptForReal, useStatusPreview, runStatusPreview } from '../state/prompt-preview-bus.js';
@@ -27,7 +27,7 @@ function stepOf(range: [number, number]): number {
   return range[1] - range[0] <= 1 ? 0.05 : 1;
 }
 
-export function PromptPreviewPanel(_props: IDockviewPanelProps) {
+export function PromptPreviewPanel(_props: PanelProps) {
   const { profiles } = useNpcProfiles();
   const st = usePromptPreview();
   const [handle, setHandle] = useState('');

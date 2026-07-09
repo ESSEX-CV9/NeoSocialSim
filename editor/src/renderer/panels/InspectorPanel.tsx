@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { IDockviewPanelProps } from 'dockview';
+import type { PanelProps } from './types.js';
 import type { PostView, StoredSimTraceEvent } from '@socialsim/shared';
 import { useSelectedBlock, setSelectedBlock, useSelectedStory } from '../state/selection.js';
 import type { TimelineBlock, PostBlock, LikeBlock, RepostBlock, FollowBlock } from './timeline-model.js';
@@ -92,7 +92,7 @@ function useBlockTrace(block: TimelineBlock | null): { trace: StoredSimTraceEven
 
   return { trace, loading };
 }
-export function InspectorPanel(_props: IDockviewPanelProps) {
+export function InspectorPanel(_props: PanelProps) {
   const block = useSelectedBlock();
   const storySel = useSelectedStory();
   const { trace, loading } = useBlockTrace(block);

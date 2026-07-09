@@ -1,34 +1,20 @@
-import { useSyncExternalStore } from 'react';
 import type { NpcProfile } from '@socialsim/shared';
+import { createResourceStore } from './resource-store.js';
 
 /**
- * NPC 档案的跨面板共享存储（模块级 pub/sub 单例，同 pools-bus / preview-bus 范式）：
- * NPC 设计器保存/删除后调 reloadNpcProfiles()，所有订阅面板即时一致，不各存快照。
+ * NPC 档案的跨面板共享存储：NPC 设计器保存/删除后调 reloadNpcProfiles()，所有订阅面板即时一致。
+ * 经通用 createResourceStore 工厂实现（同 pools-bus）。
  */
 
-let snapshot: { profiles: NpcProfile[] | null; error: string | null } = { profiles: null, error: null };
-const listeners = new Set<() => void>();
-
-function set(profiles: NpcProfile[] | null, error: string | null): void {
-  snapshot = { profiles, error };
-  for (const l of listeners) l();
-}
+const store = createResourceStore<NpcProfile[]>(
+  '/api/npc-profiles',
+  (j) => (j as { profiles?: NpcProfile[] }).profiles ?? [],
+);
 
 /** 重新拉取 NPC 档案并通知订阅面板。出错时保留已有数据，仅记错误。 */
-export async function reloadNpcProfiles(): Promise<void> {
-  try {
-    const res = await fetch(`${window.editor.backendUrl}/api/npc-profiles`);
-    if (!res.ok) throw new Error(`backend ${res.status}`);
-    const data = (await res.json()) as { profiles?: NpcProfile[] };
-    set(data.profiles ?? [], null);
-  } catch (e) {
-    set(snapshot.profiles, String(e));
-  }
-}
+export const reloadNpcProfiles = store.reload;
 
 export function useNpcProfiles(): { profiles: NpcProfile[] | null; error: string | null } {
-  return useSyncExternalStore(
-    (l) => { listeners.add(l); return () => { listeners.delete(l); }; },
-    () => snapshot,
-  );
+  const { data, error } = store.use();
+  return { profiles: data, error };
 }

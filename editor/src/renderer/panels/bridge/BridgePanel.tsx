@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { IDockviewPanelProps } from 'dockview';
+import type { PanelProps } from '../types.js';
 import {
   ALIGNMENT_NAMES,
   REL_NAMES,
@@ -11,6 +11,7 @@ import {
   type PersonaPromptConfig,
 } from '@socialsim/shared';
 import { useNpcProfiles } from '../../state/npc-bus.js';
+import { useFocusNpc, setFocusNpc } from '../../state/focus-store.js';
 import { api, base } from '../npc/ui.js';
 import { btn, btnPrimary, input } from '../../ui.js';
 import { BandEditor } from './BandEditor.js';
@@ -45,10 +46,12 @@ const GROUP_LABELS: Record<Group, string> = {
 
 const deepCopy = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
-export function BridgePanel(_props: IDockviewPanelProps) {
+export function BridgePanel(_props: PanelProps) {
   const { profiles } = useNpcProfiles();
   const [scope, setScope] = useState<'global' | 'npc'>('global');
-  const [handle, setHandle] = useState('');
+  // 选中的角色走跨面板焦点 store——与 NPC 设计器同步（同工作区列表选谁，这里就编谁的材料）。
+  const focusHandle = useFocusNpc();
+  const handle = focusHandle ?? '';
   const [gcfg, setGcfg] = useState<PersonaPromptConfig | null>(null);
   const [ovAll, setOvAll] = useState<PersonaOverrides>({});
   const [relMap, setRelMap] = useState<Record<string, Record<string, PersonaBand[]>>>({});
@@ -83,7 +86,7 @@ export function BridgePanel(_props: IDockviewPanelProps) {
   }
   useEffect(() => { void loadAll(); }, []);
   useEffect(() => {
-    if (!handle && profiles?.length) setHandle(profiles[0]!.handle);
+    if (!handle && profiles?.length) setFocusNpc(profiles[0]!.handle);
   }, [profiles, handle]);
   useEffect(() => {
     if (!handle) return;
@@ -305,7 +308,7 @@ export function BridgePanel(_props: IDockviewPanelProps) {
             ))}
           </div>
           {scope === 'npc' && (
-            <select className={input} value={handle} onChange={(e) => { setHandle(e.target.value); setRelTarget('*'); setBandIdx(0); }}>
+            <select className={input} value={handle} onChange={(e) => { setFocusNpc(e.target.value); setRelTarget('*'); setBandIdx(0); }}>
               {(profiles ?? []).map((p) => <option key={p.handle} value={p.handle}>@{p.handle}</option>)}
             </select>
           )}

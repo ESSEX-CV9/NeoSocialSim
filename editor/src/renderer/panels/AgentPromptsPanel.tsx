@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
-import type { IDockviewPanelProps } from 'dockview';
+import type { PanelProps } from './types.js';
 import type {
   AgentBlockOverride,
   AgentPromptBlockMeta,
@@ -59,7 +59,7 @@ function setToolField(file: AgentPromptsFile, agentId: string, name: string, val
   return { ...file, agents };
 }
 
-export function AgentPromptsPanel(_props: IDockviewPanelProps) {
+export function AgentPromptsPanel(_props: PanelProps) {
   const backend = window.editor.backendUrl;
   const [schema, setSchema] = useState<AgentPromptSchema | null>(null);
   const [schemaErr, setSchemaErr] = useState<string | null>(null);

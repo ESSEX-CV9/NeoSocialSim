@@ -1,0 +1,87 @@
+import { useState } from 'react';
+import type { PanelProps } from './types.js';
+import { PanelBody } from '../shell/PanelBody.js';
+import { ComingSoon } from './ComingSoon.js';
+import { infoOn } from '../state/info-store.js';
+
+/**
+ * 搭世界枢纽（docs/editor-redesign.md §3/§5）：把整个世界共享的旋钮聚到一处，
+ * 与单个实体（角色/话题）的编辑物理分开。左侧子导航切世界旋钮，右侧渲染对应编辑面。
+ * 已实现的复用现有面板；话题/派系/调参/参数定义先占位为「待建」引导。
+ */
+
+interface Knob {
+  key: string;
+  label: string;
+  icon: string;
+  info: string;
+  panel?: string;
+  params?: Record<string, unknown>;
+  coming?: string;
+}
+
+const KNOBS: Knob[] = [
+  { key: 'lore', label: '设定文档', icon: 'ri-booklet-line', info: '世界观设定，大模型生成内容时按需查阅。', panel: 'lore' },
+  { key: 'pools', label: '内容池', icon: 'ri-stack-line', info: '最廉价的兜底内容——模板碎片拼句，只在没有大模型内容时用。', panel: 'pools' },
+  { key: 'roster', label: '人口·锚点', icon: 'ri-group-2-line', info: '氛围人口册与锚点氛围号声明（新闻号/机构号这类常驻面孔）。', panel: 'roster' },
+  {
+    key: 'params',
+    label: '参数定义',
+    icon: 'ri-sliders-line',
+    info: '定义角色内心由哪些数字构成、怎么随时间变、大模型能不能动。',
+    coming: '参数定义待从「下行桥编辑」面板迁出为独立入口（第三期）。当前仍在下行桥面板里「+定义新参数」。',
+  },
+  {
+    key: 'topics',
+    label: '话题',
+    icon: 'ri-hashtag',
+    info: '话题档案：背景、常聊角度、典型看法、说话习惯、例帖、受众词与指定名单——批量写手对圈子的全部认知。',
+    panel: 'topics',
+  },
+  {
+    key: 'factions',
+    label: '派系与对立',
+    icon: 'ri-sword-line',
+    info: '角色属于哪些圈子、哪些圈子互为对家——决定兴趣与立场对立。',
+    coming: '派系与对立面板待建（第三期）：面板化编辑圈子与对立表。',
+  },
+  {
+    key: 'tuning',
+    label: '确定性调参',
+    icon: 'ri-equalizer-line',
+    info: '心情回落速率、发帖概率、撕架门槛等世界旋钮。',
+    coming: '确定性层调参面板待建（第三期）：分组浏览 tuning 值 + 默认值对照 + 世界级覆盖。',
+  },
+];
+
+export function WorldSetupHub(_props: PanelProps) {
+  const [sel, setSel] = useState('lore');
+  const cur = KNOBS.find((k) => k.key === sel) ?? KNOBS[0]!;
+  return (
+    <div className="flex h-full min-h-0">
+      <div className="w-44 shrink-0 border-r border-(--border) bg-(--panel2) overflow-y-auto py-2">
+        <div className="px-3 pb-1.5 text-[11px] text-(--dim)">世界旋钮 · 整个世界共享</div>
+        {KNOBS.map((k) => {
+          const on = k.key === sel;
+          return (
+            <button
+              key={k.key}
+              onClick={() => setSel(k.key)}
+              {...infoOn(k.info)}
+              className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs cursor-pointer ${
+                on ? 'bg-[#15202b] text-(--blue) shadow-[inset_3px_0_0_var(--blue)]' : 'text-(--text) hover:bg-[#1a1d22]'
+              }`}
+            >
+              <i className={k.icon} />
+              <span className="flex-1 text-left truncate">{k.label}</span>
+              {k.coming && <i className="ri-hammer-line text-[10px] opacity-50" />}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex-1 min-w-0 min-h-0">
+        {cur.panel ? <PanelBody type={cur.panel} params={cur.params} /> : <ComingSoon label={cur.label} hint={cur.coming} />}
+      </div>
+    </div>
+  );
+}

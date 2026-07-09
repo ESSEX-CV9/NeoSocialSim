@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { IDockviewPanelProps } from 'dockview';
+import type { PanelProps } from './types.js';
 import type { AmbientActivity, AmbientAnchorDef, AmbientEntryView } from '@socialsim/shared';
 import { formatSimTime } from './trace-meta.js';
 
 /**
  * 人口册面板（docs/m5-ambient-population.md）：世界的氛围人口——锚点氛围号（作者声明的常驻面孔）
  * 与长尾氛围号（生成的路人）。上区管锚点声明（作者配置，直写 ambient-anchors.json，可一键同步实体化）；
- * 下区看全部条目（皮 + 一句话人设 + 露脸记账 + 发言摘录），一句话人设与活跃档就地可改
+ * 下区看全部条目（皮 + 人设素描 + 露脸记账 + 发言摘录），人设素描与活跃档就地可改
  * （经模拟器控制口写名册，单写者原则；模拟器没跑时只读并提示）。
  */
 
@@ -24,7 +24,7 @@ const LAYER_FILTERS = [
   ['longtail', '长尾'],
 ] as const;
 
-export function RosterPanel(_props: IDockviewPanelProps) {
+export function RosterPanel(_props: PanelProps) {
   const backend = window.editor.backendUrl;
   const [entries, setEntries] = useState<AmbientEntryView[]>([]);
   const [anchors, setAnchors] = useState<AmbientAnchorDef[]>([]);
@@ -104,7 +104,7 @@ export function RosterPanel(_props: IDockviewPanelProps) {
       {error && <p className="px-3 py-2 text-(--pink)">{error}</p>}
       {!simOnline && !error && (
         <p className="px-3 py-1.5 border-b border-(--border) text-(--dim)">
-          <i className="ri-plug-line" /> 模拟器未运行——条目为上次落盘快照，一句话人设与活跃档暂不可改，锚点声明仍可编辑（下次开世界生效）。
+          <i className="ri-plug-line" /> 模拟器未运行——条目为上次落盘快照，人设素描与活跃档暂不可改，锚点声明仍可编辑（下次开世界生效）。
         </p>
       )}
 
@@ -241,7 +241,7 @@ function AnchorsSection({ backend, anchors, simOnline, onChanged }: { backend: s
             <input
               value={a.sketch}
               onChange={(e) => edit(i, { sketch: e.target.value })}
-              placeholder="一句话人设：这个号是谁、发什么、什么口吻"
+              placeholder="人设素描：这个号是谁、发什么、什么口吻——写具体"
               className="flex-1 bg-(--panel) border border-(--border) rounded px-1.5 py-0.5"
             />
             <input
@@ -342,7 +342,7 @@ function EntryRow({ entry, backend, simOnline, onChanged }: { entry: AmbientEntr
           value={sketch}
           disabled={!simOnline || saving}
           onChange={(e) => setSketch(e.target.value)}
-          placeholder={simOnline ? '一句话人设（空着=待补写，首次被选进说话人名单时由批量调用顺手补）' : '一句话人设（模拟器未运行，暂不可改）'}
+          placeholder={simOnline ? '人设素描：这个号是谁、发什么、什么口吻（空着=待补写，首次被选进名单时由批量调用顺手补）' : '人设素描（模拟器未运行，暂不可改）'}
           className="flex-1 bg-(--panel) border border-(--border) rounded px-1.5 py-0.5 disabled:opacity-60"
         />
         <button

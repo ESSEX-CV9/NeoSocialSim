@@ -12,6 +12,7 @@ import { TraceSseHub } from './trace-sse.js';
 import { NpcStateReader } from './npc-state-reader.js';
 import { readNarrative, writeNarrative } from './narrative-files.js';
 import { readAmbientAnchors, readAmbientRoster, writeAmbientAnchors } from './ambient-files.js';
+import { listTopicDossiers, writeTopicDossier, deleteTopicDossier } from './topic-files.js';
 import {
   readPools,
   saveEntry,
@@ -964,6 +965,74 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     '/api/ambient/sync-anchors',
     { schema: { tags: ['ambient'], summary: '按锚点声明同步人口册（新声明建号入册、已有条目回灌；经模拟器控制口）', operationId: 'syncAmbientAnchors' } },
     (req, reply) => proxySim('/ambient/sync-anchors', req.body, reply),
+  );
+
+  // --- 话题（docs/m5-topic-dossier.md）：档案 = 世界文件夹直读写；一时话题运行行 = 代理社交站 admin topics ---
+
+  app.get(
+    '/api/topics/dossiers',
+    { schema: { tags: ['topics'], summary: '列话题档案（topics/<话题名>/ 文件夹，长期与一时的档案都在）', operationId: 'listTopicDossiers' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return { topics: await listTopicDossiers(DATA_DIR, id) };
+    },
+  );
+
+  app.put<{ Params: { name: string }; Body: { dossier?: unknown; fewshot?: unknown } }>(
+    '/api/topics/dossiers/:name',
+    { schema: { tags: ['topics'], summary: '写一个话题档案（dossier.json + fewshot.json，存盘即被模拟器读到）', operationId: 'putTopicDossier' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      try {
+        return await writeTopicDossier(
+          DATA_DIR,
+          id,
+          req.params.name,
+          (req.body?.dossier ?? {}) as never,
+          Array.isArray(req.body?.fewshot) ? (req.body.fewshot as never) : [],
+        );
+      } catch (err) {
+        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+  );
+
+  app.delete<{ Params: { name: string } }>(
+    '/api/topics/dossiers/:name',
+    { schema: { tags: ['topics'], summary: '删一个话题档案（整个文件夹）', operationId: 'deleteTopicDossier' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      try {
+        await deleteTopicDossier(DATA_DIR, id, req.params.name);
+        return { ok: true };
+      } catch (err) {
+        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+  );
+
+  app.get(
+    '/api/topics/active',
+    { schema: { tags: ['topics'], summary: '列一时话题（代理 admin topics）', operationId: 'listActiveTopics' } },
+    (_req, reply) => adminFetch('/api/admin/topics', { method: 'GET' }, reply),
+  );
+  app.post<{ Body: unknown }>(
+    '/api/topics/active',
+    { schema: { tags: ['topics'], summary: '建一时话题（代理 admin）', operationId: 'createActiveTopic' } },
+    (req, reply) => adminFetch('/api/admin/topics', { method: 'POST', body: req.body ?? {} }, reply),
+  );
+  app.put<{ Params: { id: string }; Body: unknown }>(
+    '/api/topics/active/:id',
+    { schema: { tags: ['topics'], summary: '改一时话题（代理 admin）', operationId: 'updateActiveTopic' } },
+    (req, reply) => adminFetch(`/api/admin/topics/${encodeURIComponent(req.params.id)}`, { method: 'PUT', body: req.body ?? {} }, reply),
+  );
+  app.delete<{ Params: { id: string } }>(
+    '/api/topics/active/:id',
+    { schema: { tags: ['topics'], summary: '删一时话题（代理 admin）', operationId: 'deleteActiveTopic' } },
+    (req, reply) => adminFetch(`/api/admin/topics/${encodeURIComponent(req.params.id)}`, { method: 'DELETE' }, reply),
   );
 
   app.post<{ Body: unknown }>(

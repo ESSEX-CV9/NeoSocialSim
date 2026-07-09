@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { IDockviewPanelProps } from 'dockview';
+import type { PanelProps } from './types.js';
 import {
   LLM_ROLES,
   type LlmCallParams,
@@ -196,7 +196,7 @@ function HeadersEditor({ value, onChange }: { value: Record<string, string> | un
   );
 }
 
-export function LlmConfigPanel(_props: IDockviewPanelProps) {
+export function LlmConfigPanel(_props: PanelProps) {
   const world = useActiveWorld();
   const [cfg, setCfg] = useState<LlmConfig | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);

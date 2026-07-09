@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { IDockviewPanelProps } from 'dockview';
+import type { PanelProps } from './types.js';
 import { usePreview, reroll, getPreviewVars, setPreviewVars } from '../state/preview-bus.js';
 
 /**
@@ -15,7 +15,7 @@ function colorOf(s: string): string {
   return COLORS[h % COLORS.length]!;
 }
 
-export function PreviewerPanel(_props: IDockviewPanelProps) {
+export function PreviewerPanel(_props: PanelProps) {
   const st = usePreview();
   // slangDensity 预览变量：作用于含表达式概率（如 prob="slangDensity"）的槽位。空 = 用默认。
   const [sd, setSd] = useState<string>(() => {

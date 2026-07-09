@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { IDockviewPanelProps } from 'dockview';
+import type { PanelProps } from './types.js';
 import { formatSimTime } from './trace-meta.js';
 
 /**
@@ -86,7 +86,7 @@ interface BatchItemRow {
   pkg?: BatchPkgNode;
 }
 
-export function AgentRunsPanel(_props: IDockviewPanelProps) {
+export function AgentRunsPanel(_props: PanelProps) {
   const [rows, setRows] = useState<AgentLogRow[]>([]);
   const [older, setOlder] = useState<AgentLogRow[]>([]);
   const [noMore, setNoMore] = useState(false);

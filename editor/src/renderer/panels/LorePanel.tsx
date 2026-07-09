@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { IDockviewPanelProps } from 'dockview';
+import type { PanelProps } from './types.js';
 import ReactMarkdown from 'react-markdown';
 import { useActiveWorld } from '../hooks/useActiveWorld.js';
 import { btn, btnPrimary, input } from '../ui.js';
@@ -57,7 +57,7 @@ function leafOf(filename: string): string {
   return i < 0 ? filename : filename.slice(i + 1);
 }
 
-export function LorePanel(_props: IDockviewPanelProps) {
+export function LorePanel(_props: PanelProps) {
   const world = useActiveWorld();
   const [files, setFiles] = useState<LoreFile[] | null>(null);
   const [error, setError] = useState<string | null>(null);

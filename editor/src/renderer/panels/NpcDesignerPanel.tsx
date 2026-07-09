@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { IDockviewPanelProps } from 'dockview';
+import type { PanelProps } from './types.js';
 import { DRIVING_MODES, type DrivingMode, type NpcProfile } from '@socialsim/shared';
 import { useNpcProfiles, reloadNpcProfiles } from '../state/npc-bus.js';
+import { useFocusNpc, setFocusNpc } from '../state/focus-store.js';
 import { useActiveWorld } from '../hooks/useActiveWorld.js';
 import { api } from './npc/ui.js';
 import { btn, btnPrimary, Field, input } from '../ui.js';
@@ -17,7 +18,7 @@ import { MediaTab } from './npc/MediaTab.js';
  * 媒体页管理该账号名下图库（上传/搜图存入），并供身份页挑头像/横幅。跨面板共享态走 npc-bus。
  */
 
-export function NpcDesignerPanel(_props: IDockviewPanelProps) {
+export function NpcDesignerPanel(_props: PanelProps) {
   const { profiles, error } = useNpcProfiles();
   useEffect(() => {
     void reloadNpcProfiles();
@@ -28,51 +29,67 @@ export function NpcDesignerPanel(_props: IDockviewPanelProps) {
   return <NpcBrowser profiles={profiles} />;
 }
 
-const NEW = ' new';
-
 function modeLabel(mode: DrivingMode): string {
   return DRIVING_MODES.find((m) => m.key === mode)?.label ?? mode;
 }
 
 function NpcBrowser({ profiles }: { profiles: NpcProfile[] }) {
-  const [sel, setSel] = useState<string | null>(null);
+  // 选中的账号走跨面板焦点 store（handle）——同工作区的下行桥等面板随之联动；建号态本地。
+  const [creating, setCreating] = useState(false);
+  const focusHandle = useFocusNpc();
   const sorted = [...profiles].sort((a, b) => a.userId - b.userId);
+  const selected = focusHandle ? profiles.find((p) => p.handle === focusHandle) : undefined;
 
   return (
     <div className="flex h-full min-h-0">
       <div className="w-56 shrink-0 border-r border-(--border) flex flex-col min-h-0">
         <div className="p-2 shrink-0">
-          <button className={`${btnPrimary} w-full`} onClick={() => setSel(NEW)}>
+          <button className={`${btnPrimary} w-full`} onClick={() => setCreating(true)}>
             <i className="ri-user-add-line" /> 新建账号
           </button>
         </div>
         <div className="flex-1 overflow-y-auto px-2 pb-2 space-y-1 min-h-0">
-          {sorted.map((p) => (
-            <button
-              key={p.userId}
-              className={`w-full text-left px-2 py-1.5 rounded-lg border text-xs cursor-pointer ${sel === String(p.userId) ? 'bg-(--chip) border-(--blue)' : 'bg-transparent border-(--border) hover:bg-(--chip)'}`}
-              onClick={() => setSel(String(p.userId))}
-            >
-              <div className="flex items-center gap-1.5">
-                <span className="truncate">@{p.handle}</span>
-                <span className="ml-auto text-[10px] text-(--dim)">{modeLabel(p.drivingMode)}</span>
-              </div>
-              <div className="text-(--dim) text-[11px] truncate">{(p.interests ?? []).join(' · ') || '—'}</div>
-            </button>
-          ))}
+          {sorted.map((p) => {
+            const on = !creating && focusHandle === p.handle;
+            return (
+              <button
+                key={p.userId}
+                className={`w-full text-left px-2 py-1.5 rounded-lg border text-xs cursor-pointer ${on ? 'bg-(--chip) border-(--blue)' : 'bg-transparent border-(--border) hover:bg-(--chip)'}`}
+                onClick={() => {
+                  setCreating(false);
+                  setFocusNpc(p.handle);
+                }}
+              >
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate">@{p.handle}</span>
+                  <span className="ml-auto text-[10px] text-(--dim)">{modeLabel(p.drivingMode)}</span>
+                </div>
+                <div className="text-(--dim) text-[11px] truncate">{(p.interests ?? []).join(' · ') || '—'}</div>
+              </button>
+            );
+          })}
           {!sorted.length && <p className="text-(--dim) text-xs px-1 py-2">暂无被驱动账号，点「新建账号」。</p>}
         </div>
       </div>
       <div className="flex-1 min-w-0 min-h-0">
-        {sel === null && <p className="text-(--dim) text-xs p-3">选一个账号编辑，或点「新建账号」。</p>}
-        {sel === NEW && <NewAccount onCreated={(id) => setSel(String(id))} />}
-        {sel !== null && sel !== NEW && <NpcTabs key={sel} profiles={profiles} userId={Number(sel)} />}
+        {creating ? (
+          <NewAccount
+            onCreated={(h) => {
+              setCreating(false);
+              setFocusNpc(h);
+            }}
+          />
+        ) : selected ? (
+          <NpcTabs key={selected.handle} profiles={profiles} userId={selected.userId} />
+        ) : (
+          <p className="text-(--dim) text-xs p-3">选一个账号编辑，或点「新建账号」。</p>
+        )}
       </div>
     </div>
   );
 }
 
-function NewAccount({ onCreated }: { onCreated: (userId: number) => void }) {
+function NewAccount({ onCreated }: { onCreated: (handle: string) => void }) {
   const [handle, setHandle] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
@@ -93,7 +110,7 @@ function NewAccount({ onCreated }: { onCreated: (userId: number) => void }) {
         return;
       }
       await reloadNpcProfiles();
-      onCreated(data.id);
+      onCreated(handle.trim());
     } finally {
       setBusy(false);
     }

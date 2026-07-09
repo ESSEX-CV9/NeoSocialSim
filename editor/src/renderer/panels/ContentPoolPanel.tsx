@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { IDockviewPanelProps } from 'dockview';
+import type { PanelProps } from './types.js';
 import { DRIVING_MODES, POOL_DIM_SHAPE, POOL_DIM_LENGTH, type GrammarSlot, type Fragment, type PoolGrammarRef } from '@socialsim/shared';
 import { runPreview, setPreviewSource, type PreviewReq } from '../state/preview-bus.js';
 import { usePoolsView, reloadPools, type PoolsView, type Scope } from '../state/pools-bus.js';
@@ -11,9 +11,8 @@ import { FragmentListEditor } from './FragmentEditor.js';
  * 语法用卡片条编辑：组件可从另一个内容池面板（组件 tab）拖入槽位；槽位详情用小选择窗选组件、
  * 用勾选其它槽位来组互斥组。组件/语法/池都支持分组（=子文件夹）。
  *
- * 布局（左内容池 | 右上内容池 | 右下预览器）由 dockview 预设布局编排（layouts/presets「内容池」），
  * 预览结果经 preview-bus 推到独立的预览器面板，不在本面板内部出。
- * 默认 tab 可由 dockview 面板参数 `params.tab` 指定（预设用它让右侧那格默认组件 tab）。
+ * 默认 tab 可由工作区栏参数 `params.tab` 指定。
  */
 
 type Tab = 'pool' | 'grammar' | 'component';
@@ -50,7 +49,7 @@ function colorOf(s: string): string {
   return GROUP_COLORS[h % GROUP_COLORS.length]!;
 }
 
-export function ContentPoolPanel(props: IDockviewPanelProps) {
+export function ContentPoolPanel(props: PanelProps) {
   const { view, error } = usePoolsView(); // 跨面板共享：任何面板保存后所有面板同步刷新
   const defaultTab = ((props.params as { tab?: Tab } | undefined)?.tab) ?? 'grammar';
 
