@@ -175,7 +175,17 @@ export function MediaLightbox({
   const [index, setIndex] = useState(initialIndex);
   const [panelOpen, setPanelOpen] = useState(true);
   const [replyOpen, setReplyOpen] = useState(false);
+  const panelRef = useRef<HTMLElement>(null);
   const current = media[index];
+
+  // 打开期间锁背景主页滚动：否则滚轮在媒体区（不可滚）上会穿透到背后的主页
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
 
   const post = useQuery({
     queryKey: ['post', postId],
@@ -217,11 +227,14 @@ export function MediaLightbox({
 
   return (
     <div className="fixed inset-0 z-50 flex">
-      {/* 媒体区：点空白关闭 */}
+      {/* 媒体区：点空白关闭；滚轮转发给右侧回复详情面板（媒体本身不滚） */}
       <div
         onClick={(e) => {
           stop(e);
           onClose();
+        }}
+        onWheel={(e) => {
+          if (panelRef.current) panelRef.current.scrollTop += e.deltaY;
         }}
         className="relative flex min-w-0 flex-1 flex-col bg-black/90"
       >
@@ -293,6 +306,7 @@ export function MediaLightbox({
       {/* 右侧帖子详情面板 */}
       {showPanel && (
         <aside
+          ref={panelRef}
           onClick={stop}
           className="no-scrollbar w-87.5 shrink-0 overflow-y-auto border-l border-x-border bg-x-bg"
         >
