@@ -1,6 +1,7 @@
 import type { TuningService } from '../../tuning/tuning-service.js';
 import { seededRng } from '../../content-pool/assembler.js';
 import { req } from './util.js';
+import { logger } from '../../logger.js';
 
 /**
  * 引擎级世界运行时态（非 per-NPC、内存内、随世界切换/重启即弃）：场景热度 + 种子 RNG。
@@ -43,5 +44,48 @@ export class WorldRuntime {
   /** 为某 NPC 本 tick 取一个种子化 RNG（同 handle+tick 可复现）。 */
   rngFor(handle: string, tick: number): () => number {
     return seededRng((hashSeed(handle) ^ (tick * 0x9e3779b1)) >>> 0);
+  }
+
+  // ── 内容节奏护栏（设计 m5-llm-usage-budget.md §5）──
+  // 两个按**真实时间**回填的令牌桶（顶层帖/回复与引用）：时钟倍率决定世界时间过多快，
+  // 护栏决定作者屏幕上每真实小时冒多少条——20 倍速 ≠ 20 倍帖子。桶随世界会话重建即满。
+  private paceBuckets: Record<'post' | 'reply', { tokens: number | null; lastMs: number }> = {
+    post: { tokens: null, lastMs: 0 },
+    reply: { tokens: null, lastMs: 0 },
+  };
+  private paceLogAt: Record<'post' | 'reply', number> = { post: 0, reply: 0 };
+  /** 冒烟用时钟注入口（缺省真实时间）。 */
+  paceNow: () => number = () => Date.now();
+
+  /**
+   * 按形态向护栏要一个发布名额。borrow=true（LLM 实时内容）时记账不拦——贵内容绝不白写，
+   * 桶可透支，欠账由后续便宜内容偿还（长程总速率仍有界）。速率 0/负 = 不限（unlimited 档）。
+   */
+  paceAllow(kind: 'post' | 'reply', tuning: TuningService, borrow: boolean): boolean {
+    const preset = req<string>(tuning, 'pace.preset');
+    const presets = req<Record<string, { postsPerRealHour: number; repliesPerRealHour: number }>>(tuning, 'pace.presets');
+    const rates = presets[preset] ?? presets['daily'];
+    if (!rates) return true;
+    const perHour = kind === 'post' ? rates.postsPerRealHour : rates.repliesPerRealHour;
+    if (!perHour || perHour <= 0) return true; // 不限档
+    const burstMinutes = req<number>(tuning, 'pace.burstMinutes');
+    const cap = Math.max(1, (perHour * burstMinutes) / 60);
+    const b = this.paceBuckets[kind];
+    const now = this.paceNow();
+    if (b.tokens === null) {
+      b.tokens = cap;
+      b.lastMs = now;
+    }
+    b.tokens = Math.min(cap, b.tokens + ((now - b.lastMs) * perHour) / 3_600_000);
+    b.lastMs = now;
+    if (b.tokens >= 1 || borrow) {
+      b.tokens -= 1;
+      return true;
+    }
+    if (now - this.paceLogAt[kind] > 60_000) {
+      this.paceLogAt[kind] = now;
+      logger.info(`内容节奏护栏：${kind === 'post' ? '顶层帖' : '回复'}桶已空（档位 ${preset}，${perHour}/真实小时），便宜内容暂缓——世界只是稀一点，不是坏了`);
+    }
+    return false;
   }
 }

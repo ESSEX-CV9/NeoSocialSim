@@ -242,6 +242,17 @@
     "replyBump": 0.4,
     "decayPerMin": 0.012
   },
+  "pace": {
+    "preset": "daily",
+    "presets": {
+      "quiet": { "postsPerRealHour": 10, "repliesPerRealHour": 30 },
+      "daily": { "postsPerRealHour": 30, "repliesPerRealHour": 90 },
+      "lively": { "postsPerRealHour": 80, "repliesPerRealHour": 240 },
+      "unlimited": { "postsPerRealHour": 0, "repliesPerRealHour": 0 }
+    },
+    "burstMinutes": 15,
+    "_note": "内容节奏护栏（m5-llm-usage-budget.md §5）：世界每【真实】小时最多冒多少条内容，与时钟倍率解耦——开 20 倍速世界时间过得快、但屏幕上的条数仍按这里封顶（表现为世界那段时间内容稀一点）。preset 选档（quiet 挂机省钱 / daily 日常 / lively 热闹 / unlimited 关护栏仅验收调试用）；presets 各档速率可在世界 tuning.json 逐项微调；burstMinutes=允许攒多少分钟的量一口气发（令牌桶容量）。作用在引擎统一提交口：模板/库存/打包/级联等便宜量产内容桶空即暂缓；LLM 实时内容记账不拦（已花的调用费不白写，透支由便宜内容偿还）；作者亲手的动作（时间轴加帖/排程帖）与注水数字不受此管。"
+  },
   "celebrity": {
     "followerRatio": 8,
     "minFollowers": 3000,

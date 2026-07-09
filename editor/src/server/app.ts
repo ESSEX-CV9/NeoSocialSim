@@ -14,6 +14,7 @@ import { readNarrative, writeNarrative } from './narrative-files.js';
 import { readScheduled, writeScheduled } from './scheduled-files.js';
 import { readFactions, writeFactions, type FactionRivals } from './faction-files.js';
 import { readTuning, writeTuning } from './tuning-files.js';
+import { UsageReader } from './usage-reader.js';
 import { readAmbientAnchors, readAmbientRoster, writeAmbientAnchors } from './ambient-files.js';
 import { listTopicDossiers, writeTopicDossier, deleteTopicDossier } from './topic-files.js';
 import {
@@ -745,6 +746,41 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     '/api/stats',
     { schema: { tags: ['stats'], summary: '世界数据统计（代理 admin 聚合）', operationId: 'getStats' } },
     (_req, reply) => adminFetch('/api/admin/stats', { method: 'GET' }, reply),
+  );
+
+  // LLM 用量账本（「用量」面板）：只读直连 data/llm-usage.db（模拟器独占写；没跑过返回空集）。
+  const usageReader = new UsageReader(DATA_DIR);
+  app.get<{ Querystring: { days?: string; world?: string } }>(
+    '/api/llm-usage',
+    { schema: { tags: ['llm'], summary: 'LLM 用量聚合（近 N 日，按日/供应商/模型/环节/世界）', operationId: 'getLlmUsage' } },
+    async (req) => {
+      const days = Number(req.query.days ?? 7) || 7;
+      return {
+        rows: usageReader.recentDays(days, req.query.world || undefined),
+        worlds: usageReader.worlds(),
+      };
+    },
+  );
+  app.get<{ Querystring: { providerId: string; sinceMs?: string } }>(
+    '/api/llm-usage/since',
+    { schema: { tags: ['llm'], summary: '某供应商自某时刻起的按模型用量（总额进度用）', operationId: 'getLlmUsageSince' } },
+    async (req, reply) => {
+      const providerId = req.query.providerId;
+      if (!providerId) return reply.code(400).send({ error: 'providerId is required' });
+      return { byModel: usageReader.sinceByModel(providerId, Number(req.query.sinceMs ?? 0) || 0) };
+    },
+  );
+  app.get(
+    '/api/llm-prices',
+    { schema: { tags: ['llm'], summary: '内置资费表（data/global-config/llm-prices.json）', operationId: 'getLlmPrices' } },
+    async () => {
+      try {
+        const raw = (await readFile(path.join(DATA_DIR, 'global-config', 'llm-prices.json'), 'utf-8')).replace(/^﻿/, '');
+        return JSON.parse(raw) as unknown;
+      } catch {
+        return { asOf: '', entries: [] };
+      }
+    },
   );
 
   // 世界级媒体列表（媒体库面板）：代理 admin；文件流仍走既有 /api/media-file/:id 代理。

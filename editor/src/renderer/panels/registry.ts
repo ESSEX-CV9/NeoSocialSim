@@ -19,6 +19,7 @@ import { StatsPanel } from './StatsPanel.js';
 import { ParamsPanel } from './ParamsPanel.js';
 import { MediaLibraryPanel } from './MediaLibraryPanel.js';
 import { GraphPanel } from './GraphPanel.js';
+import { UsagePanel } from './UsagePanel.js';
 import { LorePanel } from './LorePanel.js';
 import type { PanelComponent } from './types.js';
 
@@ -55,6 +56,7 @@ export const PANELS: PanelDef[] = [
   { id: 'params', title: '参数定义', component: ParamsPanel },
   { id: 'media', title: '媒体库', component: MediaLibraryPanel },
   { id: 'graph', title: '社交图谱', component: GraphPanel },
+  { id: 'usage', title: '用量', component: UsagePanel },
 ];
 
 export const panelById: Record<string, PanelDef> = Object.fromEntries(PANELS.map((p) => [p.id, p]));

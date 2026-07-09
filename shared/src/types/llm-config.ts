@@ -61,6 +61,26 @@ export interface LlmCallParams {
   strictTools?: boolean;
 }
 
+/** 模型价格（每百万 token）。作者填的优先于内置资费表；都没有 = 该模型"未定价"，用量只显示 token 不显示钱。 */
+export interface LlmPricing {
+  /** 输入价（每百万 token）。 */
+  inputPerM?: number;
+  /** 输出价（每百万 token）。 */
+  outputPerM?: number;
+  /** 计价币种；缺省 CNY。 */
+  currency?: 'CNY' | 'USD';
+}
+
+/** 供应商预算（每日 + 总额双层，任一超限该家在解析层等同"没填 key"；金额为估算口径的元）。 */
+export interface LlmProviderBudget {
+  /** 每日上限（元）；不设 = 不限。按真实本地自然日，过 0 点自动恢复。 */
+  dailyCost?: number;
+  /** 总额上限（元，自 sinceMs 起累计）；不设 = 不限。 */
+  totalCost?: number;
+  /** 总额累计起点（真实 unix 毫秒；面板「重置累计」写入当前时刻）。缺省 = 全部历史。 */
+  sinceMs?: number;
+}
+
 /** 模型条目（从裸字符串升级）。 */
 export interface LlmModelEntry {
   /** API 模型 id。 */
@@ -71,6 +91,8 @@ export interface LlmModelEntry {
   vision?: boolean;
   /** 模型级参数覆盖（盖过供应商级 defaults）。 */
   params?: LlmCallParams;
+  /** 作者填的价格（优先于内置资费表；走网关/代理商时按实际价填）。 */
+  pricing?: LlmPricing;
 }
 
 export interface LlmProviderEntry {
@@ -84,6 +106,8 @@ export interface LlmProviderEntry {
   headers?: Record<string, string>;
   /** 供应商级默认参数（该供应商全部模型的缺省）。 */
   defaults?: LlmCallParams;
+  /** 这一家的预算（钱花在这家的 key 上，超限只停这家，解析回退接住）。 */
+  budget?: LlmProviderBudget;
   models: LlmModelEntry[];
 }
 
@@ -106,6 +130,8 @@ export interface LlmConfigFile {
   lowModel: string;
   roles?: Partial<Record<LlmRoleId, string>>;
   media?: LlmMediaSwitches;
+  /** 美元→元汇率（美元计价的模型折算显示与预算判断用）；缺省 7.2。 */
+  usdToCny?: number;
 }
 
 /**
@@ -151,6 +177,35 @@ export function normalizeLlmConfig(raw: unknown): LlmConfigFile {
     lowModel: typeof r.lowModel === 'string' ? r.lowModel : '',
     ...(r.roles && typeof r.roles === 'object' ? { roles: r.roles as Partial<Record<LlmRoleId, string>> } : {}),
     ...(r.media && typeof r.media === 'object' ? { media: r.media as LlmMediaSwitches } : {}),
+    ...(typeof r.usdToCny === 'number' && r.usdToCny > 0 ? { usdToCny: r.usdToCny } : {}),
+  };
+}
+
+/** 规范化价格字段（作者填的模型价）；无有效数字返回 undefined。 */
+function normalizePricing(raw: unknown): LlmPricing | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const p = raw as Record<string, unknown>;
+  const inputPerM = typeof p.inputPerM === 'number' && p.inputPerM >= 0 ? p.inputPerM : undefined;
+  const outputPerM = typeof p.outputPerM === 'number' && p.outputPerM >= 0 ? p.outputPerM : undefined;
+  if (inputPerM === undefined && outputPerM === undefined) return undefined;
+  return {
+    ...(inputPerM !== undefined ? { inputPerM } : {}),
+    ...(outputPerM !== undefined ? { outputPerM } : {}),
+    ...(p.currency === 'USD' ? { currency: 'USD' as const } : p.currency === 'CNY' ? { currency: 'CNY' as const } : {}),
+  };
+}
+
+/** 规范化供应商预算；无任一上限返回 undefined（sinceMs 单独存在没有意义）。 */
+function normalizeBudget(raw: unknown): LlmProviderBudget | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const b = raw as Record<string, unknown>;
+  const dailyCost = typeof b.dailyCost === 'number' && b.dailyCost > 0 ? b.dailyCost : undefined;
+  const totalCost = typeof b.totalCost === 'number' && b.totalCost > 0 ? b.totalCost : undefined;
+  if (dailyCost === undefined && totalCost === undefined) return undefined;
+  return {
+    ...(dailyCost !== undefined ? { dailyCost } : {}),
+    ...(totalCost !== undefined ? { totalCost } : {}),
+    ...(typeof b.sinceMs === 'number' && b.sinceMs > 0 ? { sinceMs: b.sinceMs } : {}),
   };
 }
 
@@ -168,13 +223,16 @@ function normalizeProvider(p: Record<string, unknown>): LlmProviderEntry {
   const models = (Array.isArray(p.models) ? p.models : []).map((m): LlmModelEntry => {
     if (typeof m === 'string') return { id: m };
     const o = m as Record<string, unknown>;
+    const pricing = normalizePricing(o.pricing);
     return {
       id: String(o.id ?? ''),
       ...(typeof o.label === 'string' && o.label ? { label: o.label } : {}),
       ...(o.vision === true ? { vision: true } : {}),
       ...(o.params && typeof o.params === 'object' ? { params: o.params as LlmCallParams } : {}),
+      ...(pricing ? { pricing } : {}),
     };
   }).filter((m) => m.id);
+  const budget = normalizeBudget(p.budget);
   return {
     id: String(p.id ?? ''),
     name: String(p.name ?? ''),
@@ -183,6 +241,7 @@ function normalizeProvider(p: Record<string, unknown>): LlmProviderEntry {
     apiKey: typeof p.apiKey === 'string' ? p.apiKey : '',
     ...(p.headers && typeof p.headers === 'object' ? { headers: p.headers as Record<string, string> } : {}),
     ...(p.defaults && typeof p.defaults === 'object' ? { defaults: p.defaults as LlmCallParams } : {}),
+    ...(budget ? { budget } : {}),
     models,
   };
 }
@@ -190,4 +249,61 @@ function normalizeProvider(p: Record<string, unknown>): LlmProviderEntry {
 /** 合并参数：模型级覆盖供应商级（逐字段）。 */
 export function mergeCallParams(providerDefaults?: LlmCallParams, modelParams?: LlmCallParams): LlmCallParams {
   return { ...(providerDefaults ?? {}), ...(modelParams ?? {}) };
+}
+
+// ── 资费估算（simulator 预算闸与编辑器用量面板共用同一套口径）──
+
+/** 内置资费表条目（data/global-config/llm-prices.json）：公开牌价缺省，作者填的模型价优先。 */
+export interface LlmPriceTableEntry {
+  /** 模型 id 匹配：先精确后前缀（如 "claude-sonnet-4-5" 匹配 "claude-sonnet-4-5-20250929"）。 */
+  match: string;
+  inputPerM: number;
+  outputPerM: number;
+  currency: 'CNY' | 'USD';
+  note?: string;
+}
+
+export interface LlmPriceTable {
+  /** 牌价截至日期（价格会过时，内置表只是缺省不是权威）。 */
+  asOf: string;
+  entries: LlmPriceTableEntry[];
+}
+
+export const DEFAULT_USD_TO_CNY = 7.2;
+
+/** 查内置资费表：先精确匹配，再取能前缀匹配的最长条目；无命中 null。 */
+export function lookupPriceTable(table: LlmPriceTable | null | undefined, modelId: string): LlmPriceTableEntry | null {
+  if (!table?.entries?.length) return null;
+  const exact = table.entries.find((e) => e.match === modelId);
+  if (exact) return exact;
+  let best: LlmPriceTableEntry | null = null;
+  for (const e of table.entries) {
+    if (modelId.startsWith(e.match) && (!best || e.match.length > best.match.length)) best = e;
+  }
+  return best;
+}
+
+/** 某模型的有效价格：作者填的（模型条目 pricing）> 内置表 > null（未定价）。 */
+export function effectivePricing(
+  model: LlmModelEntry | undefined,
+  modelId: string,
+  table: LlmPriceTable | null | undefined,
+): LlmPricing | null {
+  if (model?.pricing && (model.pricing.inputPerM !== undefined || model.pricing.outputPerM !== undefined)) {
+    return model.pricing;
+  }
+  const hit = lookupPriceTable(table, modelId);
+  if (hit) return { inputPerM: hit.inputPerM, outputPerM: hit.outputPerM, currency: hit.currency };
+  return null;
+}
+
+/** 按有效价格估算一笔用量的钱（统一折算成元）；未定价返回 null（不糊弄假数字）。 */
+export function estimateCostCny(
+  tokens: { inputTokens: number; outputTokens: number },
+  pricing: LlmPricing | null,
+  usdToCny: number = DEFAULT_USD_TO_CNY,
+): number | null {
+  if (!pricing) return null;
+  const raw = (tokens.inputTokens / 1_000_000) * (pricing.inputPerM ?? 0) + (tokens.outputTokens / 1_000_000) * (pricing.outputPerM ?? 0);
+  return pricing.currency === 'USD' ? raw * usdToCny : raw;
 }

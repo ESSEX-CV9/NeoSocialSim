@@ -50,7 +50,7 @@ const KNOBS: Knob[] = [
     key: 'tuning',
     label: '确定性调参',
     icon: 'ri-equalizer-line',
-    info: '心情回落速率、发帖概率、撕架门槛等世界旋钮。',
+    info: '心情回落速率、发帖概率、撕架门槛等世界旋钮；内容节奏档（世界每真实小时冒多少条）在 pace 组。',
     panel: 'tuning',
   },
 ];

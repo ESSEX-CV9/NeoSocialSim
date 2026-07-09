@@ -516,6 +516,7 @@ export class AdminService {
     lowModel?: string;
     roles?: LlmConfigFile['roles'];
     media?: LlmConfigFile['media'];
+    usdToCny?: number;
   }): void {
     const existing = this.readRawConfig();
     if (input.providers) {
@@ -531,6 +532,7 @@ export class AdminService {
     if (input.lowModel !== undefined) existing.lowModel = input.lowModel;
     if (input.roles !== undefined) existing.roles = input.roles;
     if (input.media !== undefined) existing.media = input.media;
+    if (input.usdToCny !== undefined) existing.usdToCny = input.usdToCny;
     this.writeRawConfig(normalizeLlmConfig(existing));
   }
 

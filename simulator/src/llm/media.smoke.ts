@@ -301,7 +301,7 @@ async function run(): Promise<void> {
     api: fakeApi, tuning, simNow: SIMNOW, log: () => {},
     store: fakeStore,
     trace: { emit: () => {} },
-    runtime: { sceneHeatOf: () => 0, bumpSceneHeat: () => {} },
+    runtime: { sceneHeatOf: () => 0, bumpSceneHeat: () => {}, paceAllow: () => true },
   } as unknown as EngineCtx;
   calls.createPost = [];
   const c1 = await commitPost(e, { text: '带图帖', shape: 'standalone', source: 'llm', mediaIds: ['501', '502'] }, commitCtx);

@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { PanelProps } from './types.js';
 import {
+  DEFAULT_USD_TO_CNY,
   LLM_ROLES,
+  lookupPriceTable,
   type LlmCallParams,
   type LlmConfigFile,
   type LlmDialect,
   type LlmModelEntry,
+  type LlmPriceTable,
+  type LlmPricing,
+  type LlmProviderBudget,
   type LlmProviderEntry,
   type LlmReasoningEffort,
   type LlmRoleId,
@@ -218,11 +223,18 @@ export function LlmConfigPanel(_props: PanelProps) {
   const [policyBusy, setPolicyBusy] = useState(false);
   const [policyMsg, setPolicyMsg] = useState<string | null>(null);
 
+  // 内置资费表（作者没填价时的缺省显示 + 一键采用）。
+  const [priceTable, setPriceTable] = useState<LlmPriceTable | null>(null);
+
   useEffect(() => {
     void fetch(`${base()}/api/llm-config`)
       .then((r) => r.json())
       .then((c: Partial<LlmConfig>) => {
-        const loaded: LlmConfig = { providers: c.providers ?? [], highModel: c.highModel ?? '', lowModel: c.lowModel ?? '', roles: c.roles ?? {}, media: c.media ?? {} };
+        const loaded: LlmConfig = {
+          providers: c.providers ?? [], highModel: c.highModel ?? '', lowModel: c.lowModel ?? '',
+          roles: c.roles ?? {}, media: c.media ?? {},
+          ...(typeof c.usdToCny === 'number' ? { usdToCny: c.usdToCny } : {}),
+        };
         setCfg(loaded);
         setSelectedId(loaded.providers[0]?.id ?? null);
       })
@@ -230,6 +242,10 @@ export function LlmConfigPanel(_props: PanelProps) {
         setCfg({ providers: [], highModel: '', lowModel: '', roles: {}, media: {} });
         setNotice({ kind: 'error', text: `读取配置失败：${String(e)}` });
       });
+    void fetch(`${base()}/api/llm-prices`)
+      .then((r) => r.json())
+      .then((t: LlmPriceTable) => setPriceTable(t?.entries?.length ? t : null))
+      .catch(() => {});
   }, []);
 
   // 跟随活动世界加载该世界的策略覆盖
@@ -340,7 +356,10 @@ export function LlmConfigPanel(_props: PanelProps) {
       const res = await fetch(`${base()}/api/llm-config`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ providers: cfg.providers, highModel: cfg.highModel, lowModel: cfg.lowModel, roles: cfg.roles ?? {}, media: cfg.media ?? {} }),
+        body: JSON.stringify({
+          providers: cfg.providers, highModel: cfg.highModel, lowModel: cfg.lowModel, roles: cfg.roles ?? {}, media: cfg.media ?? {},
+          ...(cfg.usdToCny !== undefined ? { usdToCny: cfg.usdToCny } : {}),
+        }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
       setDirty(false);
@@ -495,7 +514,24 @@ export function LlmConfigPanel(_props: PanelProps) {
       <div className="px-3 py-2 border-b border-(--border) text-xs flex items-center gap-2">
         <i className="ri-key-2-line" /> LLM 接入配置
         {(dirty || policyDirty) && <span className="text-(--pink) text-[11px]">● 未保存</span>}
-        <span className={`${lbl} ml-auto`}>保存后立即生效，无需重启模拟器</span>
+        <span className={`${lbl} ml-auto`}>美元汇率</span>
+        <input
+          className={`${input} w-14 tabular-nums`}
+          value={cfg.usdToCny ?? ''}
+          placeholder={String(DEFAULT_USD_TO_CNY)}
+          title="美元计价的模型折算成元用（资费估算与预算判断）；留空用缺省"
+          onChange={(e) => {
+            const raw = e.target.value.trim();
+            const n = Number(raw);
+            mutate((c) => {
+              const next = { ...c };
+              if (raw && Number.isFinite(n) && n > 0) next.usdToCny = n;
+              else delete next.usdToCny;
+              return next;
+            });
+          }}
+        />
+        <span className={lbl}>保存后立即生效，无需重启模拟器</span>
       </div>
 
       {notice && (
@@ -558,6 +594,61 @@ export function LlmConfigPanel(_props: PanelProps) {
                 <button className={btn} onClick={() => setShowKey((v) => !v)}>{showKey ? '隐藏' : '显示'}</button>
               </div>
 
+              <details open={!!provider.budget}>
+                <summary className={`${lbl} cursor-pointer`}>
+                  预算（这一家的花销上限；超限自动停用这家、还有额度的家顶上）{provider.budget ? ` · 每日 ${provider.budget.dailyCost ?? '不限'} / 总额 ${provider.budget.totalCost ?? '不限'}` : ' · 未设'}
+                </summary>
+                <div className="mt-1.5 rounded-lg bg-(--panel2) border border-(--border) p-2 space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className={`${lbl} w-24 shrink-0`}>每日上限（元）</span>
+                    <input
+                      className={`${input} w-24 tabular-nums`}
+                      value={provider.budget?.dailyCost ?? ''}
+                      placeholder="不限"
+                      title="按真实自然日的估算花销；到线这家当天停用，过 0 点自动恢复"
+                      onChange={(e) => {
+                        const n = Number(e.target.value.trim());
+                        const b: LlmProviderBudget = {};
+                        if (e.target.value.trim() && Number.isFinite(n) && n > 0) b.dailyCost = n;
+                        if (provider.budget?.totalCost !== undefined) b.totalCost = provider.budget.totalCost;
+                        if (provider.budget?.sinceMs !== undefined) b.sinceMs = provider.budget.sinceMs;
+                        setProvider(provider.id, { budget: b.dailyCost !== undefined || b.totalCost !== undefined ? b : undefined });
+                      }}
+                    />
+                    <span className={`${lbl} w-24 shrink-0 text-right`}>总额上限（元）</span>
+                    <input
+                      className={`${input} w-24 tabular-nums`}
+                      value={provider.budget?.totalCost ?? ''}
+                      placeholder="不限"
+                      title="自「累计起点」以来的估算花销；到线这家停用，调大或重置累计即恢复"
+                      onChange={(e) => {
+                        const n = Number(e.target.value.trim());
+                        const b: LlmProviderBudget = {};
+                        if (provider.budget?.dailyCost !== undefined) b.dailyCost = provider.budget.dailyCost;
+                        if (e.target.value.trim() && Number.isFinite(n) && n > 0) b.totalCost = n;
+                        if (provider.budget?.sinceMs !== undefined) b.sinceMs = provider.budget.sinceMs;
+                        setProvider(provider.id, { budget: b.dailyCost !== undefined || b.totalCost !== undefined ? b : undefined });
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`${lbl} w-24 shrink-0`}>累计起点</span>
+                    <span className={lbl}>
+                      {provider.budget?.sinceMs ? new Date(provider.budget.sinceMs).toLocaleString() : '（全部历史）'}
+                    </span>
+                    <button
+                      className={btn}
+                      disabled={provider.budget?.totalCost === undefined}
+                      title="把总额的累计起点重置到现在（相当于给这家重新开一池额度）"
+                      onClick={() => setProvider(provider.id, { budget: { ...(provider.budget ?? {}), sinceMs: Date.now() } })}
+                    >
+                      重置累计
+                    </button>
+                    <span className={lbl}>金额按估算口径（模型价 × token）；未定价的模型不计钱、也进不了预算判断。</span>
+                  </div>
+                </div>
+              </details>
+
               <details>
                 <summary className={`${lbl} cursor-pointer`}>自定义请求头（走网关/中转需要额外请求头时用）{provider.headers && Object.keys(provider.headers).length ? ` · ${Object.keys(provider.headers).length} 条` : ''}</summary>
                 <div className="mt-1.5 rounded-lg bg-(--panel2) border border-(--border) p-2">
@@ -590,11 +681,31 @@ export function LlmConfigPanel(_props: PanelProps) {
                   const key = `${provider.id}:${i}`;
                   const open = openModels.has(key);
                   const paramCount = m.params ? Object.keys(m.params).length : 0;
+                  const builtin = lookupPriceTable(priceTable, m.id);
+                  const cur = m.pricing?.currency === 'USD' ? '$' : '¥';
+                  const hasAuthorPrice = m.pricing !== undefined;
+                  // 价格一眼态：作者价 > 内置价（灰）> 未定价（粉）。
+                  const priceState = hasAuthorPrice
+                    ? { text: `${cur}${m.pricing!.inputPerM ?? 0}/${cur}${m.pricing!.outputPerM ?? 0}`, color: 'var(--green)' }
+                    : builtin
+                      ? { text: `内置价 ${builtin.currency === 'USD' ? '$' : '¥'}${builtin.inputPerM}/${builtin.outputPerM}`, color: 'var(--dim)' }
+                      : { text: '未定价', color: 'var(--pink)' };
+                  const setPricing = (patch: { inputPerM?: number | undefined; outputPerM?: number | undefined; currency?: 'CNY' | 'USD' }): void => {
+                    const merged = { ...(m.pricing ?? {}), ...patch };
+                    const p: LlmPricing = {};
+                    if (typeof merged.inputPerM === 'number') p.inputPerM = merged.inputPerM;
+                    if (typeof merged.outputPerM === 'number') p.outputPerM = merged.outputPerM;
+                    if (merged.currency === 'USD' || merged.currency === 'CNY') p.currency = merged.currency;
+                    setModel(provider.id, i, { pricing: p.inputPerM !== undefined || p.outputPerM !== undefined ? p : undefined });
+                  };
                   return (
                     <div key={key} className="rounded border border-(--border) px-2 py-1.5 space-y-1.5">
                       <div className="flex items-center gap-2">
                         <input className={`${input} flex-1 font-mono`} value={m.id} placeholder="模型 id" onChange={(e) => setModel(provider.id, i, { id: e.target.value })} />
                         <input className={`${input} w-28`} value={m.label ?? ''} placeholder="显示名" onChange={(e) => setModel(provider.id, i, { label: e.target.value || undefined })} />
+                        <span className="text-[10px] whitespace-nowrap tabular-nums" style={{ color: priceState.color }} title="每百万 token 的 输入价/输出价（资费估算与预算判断用）；展开「参数」填价">
+                          {priceState.text}
+                        </span>
                         <Checkbox
                           checked={m.vision === true}
                           title="能力标记：这个模型能接收图片输入（图片描述环节与「内容生成模型直接看图」的前提）"
@@ -605,7 +716,7 @@ export function LlmConfigPanel(_props: PanelProps) {
                         <button
                           className={`${btn} w-24 inline-flex items-center justify-center gap-1`}
                           onClick={() => toggleModelOpen(key)}
-                          title="该模型专属的参数覆盖"
+                          title="该模型专属的参数覆盖与价格"
                         >
                           <i className={open ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} />
                           参数
@@ -614,7 +725,43 @@ export function LlmConfigPanel(_props: PanelProps) {
                         <button className="text-(--pink) text-xs cursor-pointer" onClick={() => setProvider(provider.id, { models: provider.models.filter((_, j) => j !== i) })}>✕</button>
                       </div>
                       {open && (
-                        <div className="rounded-lg bg-(--panel2) border border-(--border) p-2">
+                        <div className="rounded-lg bg-(--panel2) border border-(--border) p-2 space-y-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className={`${lbl} shrink-0`}>价格（每百万 token）</span>
+                            <span className={lbl}>输入</span>
+                            <input
+                              className={`${input} w-20 tabular-nums`}
+                              value={m.pricing?.inputPerM ?? ''}
+                              placeholder={builtin ? String(builtin.inputPerM) : '—'}
+                              onChange={(e) => { const n = Number(e.target.value.trim()); setPricing({ inputPerM: e.target.value.trim() && Number.isFinite(n) && n >= 0 ? n : undefined }); }}
+                            />
+                            <span className={lbl}>输出</span>
+                            <input
+                              className={`${input} w-20 tabular-nums`}
+                              value={m.pricing?.outputPerM ?? ''}
+                              placeholder={builtin ? String(builtin.outputPerM) : '—'}
+                              onChange={(e) => { const n = Number(e.target.value.trim()); setPricing({ outputPerM: e.target.value.trim() && Number.isFinite(n) && n >= 0 ? n : undefined }); }}
+                            />
+                            <select
+                              className={input}
+                              value={m.pricing?.currency ?? 'CNY'}
+                              onChange={(e) => setPricing({ currency: e.target.value === 'USD' ? 'USD' : 'CNY' })}
+                              title="计价币种（美元按顶栏汇率折算成元）"
+                            >
+                              <option value="CNY">元</option>
+                              <option value="USD">美元</option>
+                            </select>
+                            {builtin && !hasAuthorPrice && (
+                              <button
+                                className={btn}
+                                title={`采用内置资费表的牌价（${builtin.currency === 'USD' ? '$' : '¥'}${builtin.inputPerM}/${builtin.outputPerM}，截至 ${priceTable?.asOf ?? ''}）到这里再按需改`}
+                                onClick={() => setModel(provider.id, i, { pricing: { inputPerM: builtin.inputPerM, outputPerM: builtin.outputPerM, currency: builtin.currency } })}
+                              >
+                                采用内置价
+                              </button>
+                            )}
+                            {!builtin && !hasAuthorPrice && <span className="text-[10px] text-(--pink)">未定价：用量只显示 token 不显示钱，也进不了预算判断</span>}
+                          </div>
                           <ParamsEditor value={m.params} onChange={(pp) => setModel(provider.id, i, { params: pp })} />
                         </div>
                       )}

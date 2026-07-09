@@ -95,11 +95,12 @@ export const WORKSPACES: WorkspaceDef[] = [
     id: 'llm',
     name: 'LLM 接入',
     icon: 'ri-plug-line',
-    info: '接入模型服务、配各环节用哪个模型、写 agent 提示词覆盖（跨世界共享）。',
+    info: '接入模型服务、配各环节用哪个模型、看用量与预算、写 agent 提示词覆盖（跨世界共享）。',
     section: 'tools',
     columns: [
       { label: 'LLM 配置', panel: 'llm' },
-      { label: 'Agent 提示词', panel: 'agent-prompts', width: 480 },
+      { label: '用量', panel: 'usage', width: 400 },
+      { label: 'Agent 提示词', panel: 'agent-prompts', width: 420 },
     ],
   },
 ];

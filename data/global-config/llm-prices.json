@@ -1,0 +1,26 @@
+{
+  "asOf": "2026-01",
+  "_note": "内置资费表：常见模型的公开牌价（每百万 token），仅作缺省——牌价会过时、网关/代理商价格不同，以 LLM 配置面板里作者填的模型价为准。match 先精确后前缀匹配模型 id。",
+  "entries": [
+    { "match": "deepseek-chat", "inputPerM": 0.28, "outputPerM": 0.42, "currency": "USD" },
+    { "match": "deepseek-reasoner", "inputPerM": 0.28, "outputPerM": 0.42, "currency": "USD" },
+    { "match": "claude-opus-4-5", "inputPerM": 5, "outputPerM": 25, "currency": "USD" },
+    { "match": "claude-opus-4-1", "inputPerM": 15, "outputPerM": 75, "currency": "USD" },
+    { "match": "claude-sonnet-4-5", "inputPerM": 3, "outputPerM": 15, "currency": "USD" },
+    { "match": "claude-sonnet-4", "inputPerM": 3, "outputPerM": 15, "currency": "USD" },
+    { "match": "claude-haiku-4-5", "inputPerM": 1, "outputPerM": 5, "currency": "USD" },
+    { "match": "claude-3-5-haiku", "inputPerM": 0.8, "outputPerM": 4, "currency": "USD" },
+    { "match": "gemini-2.5-pro", "inputPerM": 1.25, "outputPerM": 10, "currency": "USD" },
+    { "match": "gemini-2.5-flash-lite", "inputPerM": 0.1, "outputPerM": 0.4, "currency": "USD" },
+    { "match": "gemini-2.5-flash", "inputPerM": 0.3, "outputPerM": 2.5, "currency": "USD" },
+    { "match": "gemini-2.0-flash", "inputPerM": 0.1, "outputPerM": 0.4, "currency": "USD" },
+    { "match": "gpt-5.1", "inputPerM": 1.25, "outputPerM": 10, "currency": "USD" },
+    { "match": "gpt-5-mini", "inputPerM": 0.25, "outputPerM": 2, "currency": "USD" },
+    { "match": "gpt-5-nano", "inputPerM": 0.05, "outputPerM": 0.4, "currency": "USD" },
+    { "match": "gpt-5", "inputPerM": 1.25, "outputPerM": 10, "currency": "USD" },
+    { "match": "gpt-4.1-mini", "inputPerM": 0.4, "outputPerM": 1.6, "currency": "USD" },
+    { "match": "gpt-4.1", "inputPerM": 2, "outputPerM": 8, "currency": "USD" },
+    { "match": "gpt-4o-mini", "inputPerM": 0.15, "outputPerM": 0.6, "currency": "USD" },
+    { "match": "gpt-4o", "inputPerM": 2.5, "outputPerM": 10, "currency": "USD" }
+  ]
+}

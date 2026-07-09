@@ -13,7 +13,8 @@ import { TuningService } from './tuning/tuning-service.js';
 import { loadPools } from './content-pool/pool-loader.js';
 import { startControlServer } from './control/control-server.js';
 import { describeAgentPrompts } from './prompt/agent-prompt-schema.js';
-import { LlmRegistry, type LlmResolver } from './llm/registry.js';
+import { LlmRegistry, type LlmRegistryHooks, type LlmResolver } from './llm/registry.js';
+import { UsageStore } from './llm/usage-store.js';
 import { LLMScheduler } from './llm/scheduler.js';
 import { LLM_ROLES, type LlmWorldPolicy } from '@socialsim/shared';
 import { PoolContentSource } from './content-source/pool-content-source.js';
@@ -96,6 +97,8 @@ export class Simulator {
   };
   private llmWatcher: FSWatcher | null = null;
   private llmReloadTimer: ReturnType<typeof setTimeout> | null = null;
+  /** LLM 用量账本（实例级 data/llm-usage.db；注册表包裹层每次成功调用回报一行）。 */
+  private usageStore!: UsageStore;
   /** 热重载后 LLM 可用性翻转（无→有或有→无）时置位，下个 tick 重建世界会话（子系统的有无随之切换）。 */
   private llmAvailabilityFlipped = false;
   /** 活动世界的 LLM 策略覆盖（llm-policy.json；随世界切换重载，档位/环节/开关逐项盖过实例级）。 */
@@ -109,7 +112,8 @@ export class Simulator {
     this.traceSink = new TraceSink(config.dataDir, config.traceSinkUrl);
     this.tuning = new TuningService(config.dataDir);
     this.npcState = new NpcStateStore(config.dataDir, this.tuning);
-    const reg = LlmRegistry.load();
+    this.usageStore = new UsageStore(config.dataDir);
+    const reg = LlmRegistry.load(undefined, undefined, this.llmHooks());
     if (reg?.anyResolvable()) {
       this.llm = reg;
       logger.info(`LLM 接入层就绪：${LLM_ROLES.map((r) => reg.describe(r.id)).join('；')}`);
@@ -117,6 +121,21 @@ export class Simulator {
       logger.info('LLM 接入层：未配置 data/llm-config.json 或无 key，纯大模型账号回落模板/不发帖');
     }
     this.watchLlmConfig();
+  }
+
+  /**
+   * 注册表钩子（记账 + 预算数据源）：每次重建注册表都传同一套，账本跨重建常驻。
+   * 预算触发/恢复都在注册表 resolve 层逐次判断（过 0 点缓存自动失效即恢复），
+   * 不动 this.llm 也不重建会话——各系统本就每次经门面取模型、取不到自会走降级。
+   */
+  private llmHooks(): LlmRegistryHooks {
+    return {
+      usage: this.usageStore,
+      priceTable: LlmRegistry.loadPriceTable(),
+      onUsage: (e) => {
+        this.usageStore.record({ ...e, at: Date.now(), worldId: this.session?.worldId ?? null });
+      },
+    };
   }
 
   /**
@@ -141,7 +160,7 @@ export class Simulator {
   /** 重建注册表（叠加当前世界策略）：各系统经门面立即用上新模型；可用性翻转（无↔有）则下个 tick 重建世界会话。 */
   private reloadLlm(): void {
     const had = this.llm !== null;
-    const reg = LlmRegistry.load(undefined, this.llmPolicy);
+    const reg = LlmRegistry.load(undefined, this.llmPolicy, this.llmHooks());
     this.llm = reg?.anyResolvable() ? reg : null;
     const has = this.llm !== null;
     if (this.llm) {
