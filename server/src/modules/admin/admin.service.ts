@@ -328,6 +328,112 @@ export class AdminService {
     return db.prepare('SELECT id, handle, display_name AS displayName, is_bot AS isBot FROM users ORDER BY id').all() as any[];
   }
 
+  /** 世界数据统计（编辑器观察面板用）：账号/帖量/互动/话题/活跃度聚合，全从 world.db 现算。 */
+  getStats(): {
+    now: number;
+    users: { total: number; bots: number; real: number };
+    posts: { total: number; topLevel: number; replies: number; quotes: number; folded: number; last24h: number };
+    interactions: { likes: number; reposts: number; follows: number };
+    topics: { total: number; active: number };
+    span: { earliest: number | null; latest: number | null };
+    activeAuthorsLast24h: number;
+    topAuthors: Array<{ handle: string; displayName: string; posts: number }>;
+    topTopics: Array<{ title: string; heat: number; stage: string }>;
+  } {
+    const { db, clock } = this.worldManager.current();
+    const now = clock.now();
+    const dayAgo = now - 24 * 3600 * 1000;
+    const c = (sql: string, ...args: unknown[]): number => (db.prepare(sql).get(...args) as { c: number }).c;
+    const users = {
+      total: c('SELECT COUNT(*) AS c FROM users'),
+      bots: c('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1'),
+      real: c('SELECT COUNT(*) AS c FROM users WHERE is_bot = 0'),
+    };
+    const posts = {
+      total: c('SELECT COUNT(*) AS c FROM posts WHERE deleted = 0'),
+      topLevel: c('SELECT COUNT(*) AS c FROM posts WHERE deleted = 0 AND reply_to_id IS NULL AND quote_of_id IS NULL'),
+      replies: c('SELECT COUNT(*) AS c FROM posts WHERE deleted = 0 AND reply_to_id IS NOT NULL'),
+      quotes: c('SELECT COUNT(*) AS c FROM posts WHERE deleted = 0 AND quote_of_id IS NOT NULL'),
+      folded: c('SELECT COUNT(*) AS c FROM posts WHERE deleted = 0 AND folded = 1'),
+      last24h: c('SELECT COUNT(*) AS c FROM posts WHERE deleted = 0 AND created_at >= ?', dayAgo),
+    };
+    const interactions = {
+      likes: c('SELECT COUNT(*) AS c FROM likes'),
+      reposts: c('SELECT COUNT(*) AS c FROM reposts'),
+      follows: c('SELECT COUNT(*) AS c FROM follows'),
+    };
+    const topics = {
+      total: c('SELECT COUNT(*) AS c FROM topics'),
+      active: c("SELECT COUNT(*) AS c FROM topics WHERE stage != 'retired'"),
+    };
+    const span = db.prepare('SELECT MIN(created_at) AS earliest, MAX(created_at) AS latest FROM posts WHERE deleted = 0').get() as { earliest: number | null; latest: number | null };
+    const activeAuthorsLast24h = c('SELECT COUNT(DISTINCT author_id) AS c FROM posts WHERE deleted = 0 AND created_at >= ?', dayAgo);
+    const topAuthors = db.prepare(
+      'SELECT u.handle AS handle, u.display_name AS displayName, COUNT(*) AS posts FROM posts p JOIN users u ON u.id = p.author_id WHERE p.deleted = 0 GROUP BY p.author_id ORDER BY posts DESC LIMIT 10',
+    ).all() as Array<{ handle: string; displayName: string; posts: number }>;
+    const topTopics = db.prepare('SELECT title, heat, stage FROM topics ORDER BY heat DESC LIMIT 10').all() as Array<{ title: string; heat: number; stage: string }>;
+    return { now, users, posts, interactions, topics, span, activeAuthorsLast24h, topAuthors, topTopics };
+  }
+
+  /** 世界级媒体列表（编辑器媒体库面板用）：全世界媒体带所有者，新→旧，beforeId 游标分页。
+   *  文件流仍走既有 GET /api/media/:id/file?w=<worldId>（编辑器有同名代理），此处只给元数据。 */
+  listMedia(opts: { limit?: number; beforeId?: number; type?: 'image' | 'video'; ownerId?: number }): {
+    items: Array<{
+      id: number; type: string; storage: string | null; width: number | null; height: number | null;
+      alt: string | null; source: string; sizeBytes: number; createdAt: number;
+      owner: { id: number; handle: string; displayName: string };
+    }>;
+    nextCursor: number | null;
+    total: number;
+  } {
+    const { db } = this.worldManager.current();
+    const limit = Math.min(Math.max(opts.limit ?? 60, 1), 200);
+    const conds: string[] = [];
+    const args: unknown[] = [];
+    if (opts.beforeId !== undefined) { conds.push('m.id < ?'); args.push(opts.beforeId); }
+    if (opts.type) { conds.push('m.type = ?'); args.push(opts.type); }
+    if (opts.ownerId !== undefined) { conds.push('m.owner_id = ?'); args.push(opts.ownerId); }
+    const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+    const rows = db.prepare(
+      `SELECT m.id, m.type, m.storage, m.width, m.height, m.alt, m.source, m.size_bytes AS sizeBytes, m.created_at AS createdAt,
+              u.id AS ownerId, u.handle AS ownerHandle, u.display_name AS ownerName
+       FROM media m JOIN users u ON u.id = m.owner_id ${where} ORDER BY m.id DESC LIMIT ?`,
+    ).all(...args, limit + 1) as Array<Record<string, unknown>>;
+    const hasMore = rows.length > limit;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+    const items = page.map((r) => ({
+      id: r.id as number, type: r.type as string, storage: (r.storage as string | null) ?? null,
+      width: (r.width as number | null) ?? null, height: (r.height as number | null) ?? null,
+      alt: (r.alt as string | null) ?? null, source: r.source as string, sizeBytes: r.sizeBytes as number,
+      createdAt: r.createdAt as number,
+      owner: { id: r.ownerId as number, handle: r.ownerHandle as string, displayName: r.ownerName as string },
+    }));
+    const total = (db.prepare('SELECT COUNT(*) AS c FROM media').get() as { c: number }).c;
+    return { items, nextCursor: hasMore ? (items[items.length - 1]?.id ?? null) : null, total };
+  }
+
+  /** 社交图谱（编辑器图谱面板用）：全部账号为节点 + 关注关系为边，world.db 现查。 */
+  getGraph(): {
+    nodes: Array<{ id: number; handle: string; displayName: string; isBot: boolean; followers: number; following: number; posts: number; avatarMediaId: number | null }>;
+    edges: Array<{ from: number; to: number }>;
+  } {
+    const { db } = this.worldManager.current();
+    const nodes = (db.prepare(
+      `SELECT u.id, u.handle, u.display_name AS displayName, u.is_bot AS isBot, u.avatar_media_id AS avatarMediaId,
+              (SELECT COUNT(*) FROM follows f WHERE f.followee_id = u.id) AS followers,
+              (SELECT COUNT(*) FROM follows f WHERE f.follower_id = u.id) AS following,
+              (SELECT COUNT(*) FROM posts p WHERE p.author_id = u.id AND p.deleted = 0) AS posts
+       FROM users u ORDER BY u.id`,
+    ).all() as Array<Record<string, unknown>>).map((r) => ({
+      id: r.id as number, handle: r.handle as string, displayName: r.displayName as string,
+      isBot: (r.isBot as number) === 1, followers: r.followers as number, following: r.following as number,
+      posts: r.posts as number, avatarMediaId: (r.avatarMediaId as number | null) ?? null,
+    }));
+    const edges = (db.prepare('SELECT follower_id AS f, followee_id AS t FROM follows').all() as Array<{ f: number; t: number }>)
+      .map((e) => ({ from: e.f, to: e.t }));
+    return { nodes, edges };
+  }
+
   /** 代理建号：创建 is_bot=1 的虚拟账号，拒绝暴露虚拟身份的命名约定。
    *  未提供 password 时随机生成并在响应中返回（roster 需凭证登录驱动）。 */
   createBotUser(input: { handle: string; displayName: string; password?: string }): {

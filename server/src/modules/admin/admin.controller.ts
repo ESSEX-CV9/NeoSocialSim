@@ -174,6 +174,21 @@ export class AdminController {
     reply.send({ users: this.service.listUsers() });
   };
 
+  getStats = async (_req: FastifyRequest, reply: FastifyReply) => {
+    reply.send(this.service.getStats());
+  };
+
+  listMedia = async (
+    req: FastifyRequest<{ Querystring: { limit?: number; beforeId?: number; type?: 'image' | 'video'; ownerId?: number } }>,
+    reply: FastifyReply,
+  ) => {
+    reply.send(this.service.listMedia(req.query));
+  };
+
+  getGraph = async (_req: FastifyRequest, reply: FastifyReply) => {
+    reply.send(this.service.getGraph());
+  };
+
   createUser = async (
     req: FastifyRequest<{ Body: { handle: string; displayName: string; password?: string } }>,
     reply: FastifyReply,

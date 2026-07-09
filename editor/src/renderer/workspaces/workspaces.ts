@@ -54,7 +54,7 @@ export const WORKSPACES: WorkspaceDef[] = [
     id: 'npc',
     name: '建角色',
     icon: 'ri-user-settings-line',
-    info: '一个个把角色建出来：身份、数值、人设，以及各状态下怎么说话（下行桥）。',
+    info: '一个个把角色建出来：身份、数值、人设，以及各状态下怎么说话（下行桥）。栏头下拉可换出社交图谱看关注网。',
     columns: [
       { label: '角色', panel: 'npc' },
       { label: '下行桥', panel: 'bridge', width: 560 },
@@ -74,7 +74,7 @@ export const WORKSPACES: WorkspaceDef[] = [
     id: 'schedule',
     name: '排程',
     icon: 'ri-calendar-schedule-line',
-    info: '手动给角色加历史帖、排未来帖、写剧本与旁白（时间轴加帖待建）。',
+    info: '手动给角色加历史帖、排未来帖、写旁白：点时间轴空白处加帖，早于现在=历史帖、晚于=排程帖。',
     columns: [
       { label: '时间轴', panel: 'timeline' },
       { label: '检视', panel: 'inspector', width: 340 },
@@ -84,11 +84,11 @@ export const WORKSPACES: WorkspaceDef[] = [
     id: 'observe',
     name: '观察',
     icon: 'ri-radar-line',
-    info: '看世界在干什么、为什么：时间线、人口册、库存、决策轨迹。',
+    info: '看世界在干什么、为什么：时间线、人口册、库存、数据统计、决策轨迹。',
     columns: [
       { label: '时间轴', panel: 'timeline' },
-      { label: '人口/库存', panel: 'roster', width: 360 },
-      { label: '检视', panel: 'inspector', width: 320 },
+      { label: '人口/库存', panel: 'roster', width: 320 },
+      { label: '数据统计', panel: 'stats', width: 320 },
     ],
   },
   {

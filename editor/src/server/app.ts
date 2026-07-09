@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import fastifySwagger from '@fastify/swagger';
 import fastifySwaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
-import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride, NarrativeEvent, AmbientAnchorDef } from '@socialsim/shared';
+import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride, NarrativeEvent, AmbientAnchorDef, ScheduledPost } from '@socialsim/shared';
 import { readLlmPolicy, writeLlmPolicy } from './llm-policy-files.js';
 import { readAgentPrompts, writeAgentPrompts, type AgentPromptLayer } from './agent-prompts-files.js';
 import { aggregateTimeline } from './timeline-aggregator.js';
@@ -11,6 +11,9 @@ import { TraceReader } from './trace-reader.js';
 import { TraceSseHub } from './trace-sse.js';
 import { NpcStateReader } from './npc-state-reader.js';
 import { readNarrative, writeNarrative } from './narrative-files.js';
+import { readScheduled, writeScheduled } from './scheduled-files.js';
+import { readFactions, writeFactions, type FactionRivals } from './faction-files.js';
+import { readTuning, writeTuning } from './tuning-files.js';
 import { readAmbientAnchors, readAmbientRoster, writeAmbientAnchors } from './ambient-files.js';
 import { listTopicDossiers, writeTopicDossier, deleteTopicDossier } from './topic-files.js';
 import {
@@ -282,6 +285,23 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
         return { error: 'social server unreachable' };
       }
     },
+  );
+
+  // 世界列表 / 创建 / 激活（代理社交站 admin）——供顶栏世界菜单与「创建世界」入口。
+  app.get(
+    '/api/worlds',
+    { schema: { tags: ['world'], summary: '列世界（代理 admin）', operationId: 'listWorlds' } },
+    (_req, reply) => adminFetch('/api/admin/worlds', { method: 'GET' }, reply),
+  );
+  app.post<{ Body: unknown }>(
+    '/api/worlds',
+    { schema: { tags: ['world'], summary: '创建世界（代理 admin）', operationId: 'createWorld' } },
+    (req, reply) => adminFetch('/api/admin/worlds', { method: 'POST', body: req.body ?? {} }, reply),
+  );
+  app.post<{ Params: { id: string } }>(
+    '/api/worlds/:id/activate',
+    { schema: { tags: ['world'], summary: '激活世界（代理 admin）', operationId: 'activateWorld' } },
+    (req, reply) => adminFetch(`/api/admin/worlds/${encodeURIComponent(req.params.id)}/activate`, { method: 'POST' }, reply),
   );
 
   app.get(
@@ -681,6 +701,118 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
       if (!id) return reply;
       try {
         return await writeNarrative(DATA_DIR, id, req.body?.events ?? []);
+      } catch (err) {
+        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+  );
+
+  // 时间轴「填过去」：以指定身份、回溯时间戳发一条历史帖（经社交站 admin 代理发帖，即时落库）。
+  // authorId 由面板从 roster 传（时间轴聚合已带各账号 id）；createdAt=世界模拟毫秒（不传=现在）。
+  app.post<{ Body: { authorId: number; content: string; createdAt?: number; replyToId?: number; quoteOfId?: number } }>(
+    '/api/timeline/post',
+    { schema: { tags: ['timeline'], summary: '以指定身份/时间戳发帖（代理 admin，建历史/回复/引用）', operationId: 'createTimelinePost' } },
+    (req, reply) => adminFetch('/api/admin/posts', { method: 'POST', body: req.body ?? {} }, reply),
+  );
+
+  // 时间轴「排未来」：待发帖存世界文件 scheduled-posts.json（编辑器直写、世界自包含）。
+  app.get(
+    '/api/timeline/scheduled',
+    { schema: { tags: ['timeline'], summary: '读排程帖（scheduled-posts.json）', operationId: 'getScheduledPosts' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readScheduled(DATA_DIR, id);
+    },
+  );
+
+  app.put<{ Body: { posts?: ScheduledPost[] } }>(
+    '/api/timeline/scheduled',
+    { schema: { tags: ['timeline'], summary: '写排程帖（整文件替换，按时间排序落盘）', operationId: 'putScheduledPosts' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      try {
+        return await writeScheduled(DATA_DIR, id, req.body?.posts ?? []);
+      } catch (err) {
+        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+  );
+
+  // 世界数据统计（观察面板）：代理社交站 admin 聚合端点。
+  app.get(
+    '/api/stats',
+    { schema: { tags: ['stats'], summary: '世界数据统计（代理 admin 聚合）', operationId: 'getStats' } },
+    (_req, reply) => adminFetch('/api/admin/stats', { method: 'GET' }, reply),
+  );
+
+  // 世界级媒体列表（媒体库面板）：代理 admin；文件流仍走既有 /api/media-file/:id 代理。
+  app.get<{ Querystring: { limit?: string; beforeId?: string; type?: string; ownerId?: string } }>(
+    '/api/world-media',
+    { schema: { tags: ['media'], summary: '世界级媒体列表（代理 admin，带所有者）', operationId: 'listWorldMedia' } },
+    (req, reply) => {
+      const qs = new URLSearchParams();
+      for (const k of ['limit', 'beforeId', 'type', 'ownerId'] as const) {
+        const v = req.query[k];
+        if (v !== undefined && v !== '') qs.set(k, String(v));
+      }
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return adminFetch(`/api/admin/media${suffix}`, { method: 'GET' }, reply);
+    },
+  );
+
+  // 社交图谱（图谱面板）：代理 admin（账号节点 + 关注边）。
+  app.get(
+    '/api/graph',
+    { schema: { tags: ['stats'], summary: '社交图谱（代理 admin）', operationId: 'getGraph' } },
+    (_req, reply) => adminFetch('/api/admin/graph', { method: 'GET' }, reply),
+  );
+
+  // 派系与对立表（rivals.json）：faction → 对家 faction 名列表，编辑器直写世界文件。
+  app.get(
+    '/api/factions',
+    { schema: { tags: ['factions'], summary: '读派系对立表（rivals.json）', operationId: 'getFactions' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readFactions(DATA_DIR, id);
+    },
+  );
+
+  app.put<{ Body: { rivals?: FactionRivals } }>(
+    '/api/factions',
+    { schema: { tags: ['factions'], summary: '写派系对立表（整文件替换，键排序落盘）', operationId: 'putFactions' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      try {
+        return await writeFactions(DATA_DIR, id, req.body?.rivals ?? {});
+      } catch (err) {
+        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+  );
+
+  // 确定性层调参：全局默认（只读）+ 世界覆盖（可写 tuning.json）。
+  app.get(
+    '/api/tuning',
+    { schema: { tags: ['tuning'], summary: '读确定性层调参（全局默认 + 世界覆盖）', operationId: 'getTuning' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readTuning(DATA_DIR, id);
+    },
+  );
+
+  app.put<{ Body: { overrides?: unknown } }>(
+    '/api/tuning',
+    { schema: { tags: ['tuning'], summary: '写世界级调参覆盖（整文件替换 tuning.json）', operationId: 'putTuning' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      try {
+        return await writeTuning(DATA_DIR, id, req.body?.overrides ?? {});
       } catch (err) {
         return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
       }

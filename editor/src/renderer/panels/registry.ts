@@ -13,6 +13,12 @@ import { AgentPromptsPanel } from './AgentPromptsPanel.js';
 import { InventoryPanel } from './InventoryPanel.js';
 import { RosterPanel } from './RosterPanel.js';
 import { TopicsPanel } from './TopicsPanel.js';
+import { FactionsPanel } from './FactionsPanel.js';
+import { TuningPanel } from './TuningPanel.js';
+import { StatsPanel } from './StatsPanel.js';
+import { ParamsPanel } from './ParamsPanel.js';
+import { MediaLibraryPanel } from './MediaLibraryPanel.js';
+import { GraphPanel } from './GraphPanel.js';
 import { LorePanel } from './LorePanel.js';
 import type { PanelComponent } from './types.js';
 
@@ -43,6 +49,12 @@ export const PANELS: PanelDef[] = [
   { id: 'inventory', title: '库存', component: InventoryPanel },
   { id: 'roster', title: '人口册', component: RosterPanel },
   { id: 'topics', title: '话题', component: TopicsPanel },
+  { id: 'factions', title: '派系与对立', component: FactionsPanel },
+  { id: 'tuning', title: '确定性调参', component: TuningPanel },
+  { id: 'stats', title: '数据统计', component: StatsPanel },
+  { id: 'params', title: '参数定义', component: ParamsPanel },
+  { id: 'media', title: '媒体库', component: MediaLibraryPanel },
+  { id: 'graph', title: '社交图谱', component: GraphPanel },
 ];
 
 export const panelById: Record<string, PanelDef> = Object.fromEntries(PANELS.map((p) => [p.id, p]));

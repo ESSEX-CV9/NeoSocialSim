@@ -369,6 +369,36 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRoutesDeps)
     }),
     controller.listUsers,
   );
+  app.get(
+    '/api/admin/stats',
+    admin('世界数据统计（账号/帖量/互动/话题/活跃度聚合）', 'getWorldStats', {
+      response: { 200: { type: 'object', additionalProperties: true } },
+    }),
+    controller.getStats,
+  );
+  app.get<{ Querystring: { limit?: number; beforeId?: number; type?: 'image' | 'video'; ownerId?: number } }>(
+    '/api/admin/media',
+    admin('世界级媒体列表（带所有者，beforeId 游标）', 'listWorldMedia', {
+      querystring: {
+        type: 'object',
+        properties: {
+          limit: { type: 'integer' },
+          beforeId: { type: 'integer' },
+          type: { type: 'string', enum: ['image', 'video'] },
+          ownerId: { type: 'integer' },
+        },
+      },
+      response: { 200: { type: 'object', additionalProperties: true } },
+    }),
+    controller.listMedia,
+  );
+  app.get(
+    '/api/admin/graph',
+    admin('社交图谱（账号节点 + 关注边）', 'getSocialGraph', {
+      response: { 200: { type: 'object', additionalProperties: true } },
+    }),
+    controller.getGraph,
+  );
   app.post<{ Body: { handle: string; displayName: string; password?: string } }>(
     '/api/admin/users',
     admin('代理建号（设 is_bot=1）', 'createAdminUser', {

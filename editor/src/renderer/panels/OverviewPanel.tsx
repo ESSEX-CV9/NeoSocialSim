@@ -45,7 +45,7 @@ async function detect(backend: string): Promise<{ worldName: string | null; chec
   const traceN = ((trace as { events?: unknown[] } | null)?.events ?? []).length;
 
   const checks: Check[] = [
-    { key: 'world', label: '创建世界', hint: '编辑器跟随当前活动世界。没有就先在社交站或脚本建一个世界并激活。', done: !!meta?.id },
+    { key: 'world', label: '创建世界', hint: '编辑器跟随当前活动世界。没有就点顶栏的世界菜单「新建世界」建一个并激活。', done: !!meta?.id },
     { key: 'lore', label: '写世界设定', hint: '世界观、规则、重要事件——大模型生成内容时按需查阅。', done: loreN > 0, go: 'world' },
     { key: 'npc', label: '建至少一个角色', hint: '身份、数值、人设，以及各状态下怎么说话。', done: npcN > 0, go: 'npc' },
     { key: 'pools', label: '备内容池底噪', hint: '最廉价的兜底内容——没有大模型内容时用模板拼句。', done: poolN > 0, go: 'world' },

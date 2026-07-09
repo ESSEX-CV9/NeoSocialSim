@@ -24,12 +24,13 @@ const KNOBS: Knob[] = [
   { key: 'lore', label: '设定文档', icon: 'ri-booklet-line', info: '世界观设定，大模型生成内容时按需查阅。', panel: 'lore' },
   { key: 'pools', label: '内容池', icon: 'ri-stack-line', info: '最廉价的兜底内容——模板碎片拼句，只在没有大模型内容时用。', panel: 'pools' },
   { key: 'roster', label: '人口·锚点', icon: 'ri-group-2-line', info: '氛围人口册与锚点氛围号声明（新闻号/机构号这类常驻面孔）。', panel: 'roster' },
+  { key: 'media', label: '媒体库', icon: 'ri-image-2-line', info: '全世界媒体的聚合总览——谁的号存了什么图/视频。单账号图库管理在建角色的媒体页签。', panel: 'media' },
   {
     key: 'params',
     label: '参数定义',
     icon: 'ri-sliders-line',
     info: '定义角色内心由哪些数字构成、怎么随时间变、大模型能不能动。',
-    coming: '参数定义待从「下行桥编辑」面板迁出为独立入口（第三期）。当前仍在下行桥面板里「+定义新参数」。',
+    panel: 'params',
   },
   {
     key: 'topics',
@@ -43,14 +44,14 @@ const KNOBS: Knob[] = [
     label: '派系与对立',
     icon: 'ri-sword-line',
     info: '角色属于哪些圈子、哪些圈子互为对家——决定兴趣与立场对立。',
-    coming: '派系与对立面板待建（第三期）：面板化编辑圈子与对立表。',
+    panel: 'factions',
   },
   {
     key: 'tuning',
     label: '确定性调参',
     icon: 'ri-equalizer-line',
     info: '心情回落速率、发帖概率、撕架门槛等世界旋钮。',
-    coming: '确定性层调参面板待建（第三期）：分组浏览 tuning 值 + 默认值对照 + 世界级覆盖。',
+    panel: 'tuning',
   },
 ];
 

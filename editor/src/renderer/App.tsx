@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Rail } from './shell/Rail.js';
 import { WorkspaceView } from './shell/WorkspaceView.js';
 import { InfoBar } from './shell/InfoBar.js';
+import { WorldMenu } from './shell/WorldMenu.js';
 import { useActiveWorld } from './hooks/useActiveWorld.js';
 import { loadShellLayout, useShellState } from './state/layout-store.js';
 import { workspaceById } from './workspaces/workspaces.js';
@@ -34,13 +35,7 @@ export function App() {
         <span className="font-bold">
           NewSocialSim <span className="text-(--blue)">Studio</span>
         </span>
-        {world.connected && (
-          <div className="flex items-center gap-2 bg-(--chip) border border-(--border) rounded-lg px-2.5 py-1">
-            <span className="w-1.5 h-1.5 rounded-full" style={{ background: world.paused ? 'var(--amber)' : 'var(--green)' }} />
-            <b className="text-xs">{world.id}</b>
-            <span className="text-(--dim) text-xs">{world.name}</span>
-          </div>
-        )}
+        <WorldMenu activeId={world.id} activeName={world.name} paused={world.paused} />
         {world.connected && (
           <div className="text-(--dim) text-xs tabular-nums">
             <i className="ri-time-line" /> <b className="text-(--text)">{formatTime(world.currentSimMs)}</b> ×{world.scale}
