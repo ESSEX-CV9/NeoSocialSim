@@ -107,6 +107,11 @@ export function InspectorPanel(_props: PanelProps) {
     );
   }
 
+  // 排程帖块不进检视器（在时间轴上直接点击编辑），此处仅为类型收敛兜底。
+  if (block.kind === 'scheduled') {
+    return <div className="p-4 text-sm text-(--dim)"><p>排程帖在时间轴上直接点击编辑。</p></div>;
+  }
+
   const pill = blockPill(block);
   const title = block.kind === 'follow' ? '关注' : `帖子 #${block.post.id}`;
   return (
@@ -294,6 +299,7 @@ function blockPill(b: TimelineBlock): { label: string; color: string } {
     case 'like': return { label: '点赞', color: '#3a3f46' };
     case 'repost': return { label: '转发', color: '#3a3f46' };
     case 'follow': return { label: '关注', color: '#3a3f46' };
+    case 'scheduled': return { label: '排程', color: '#3ba39a' };
     default:
       return b.action === 'reply'
         ? { label: '回复', color: 'var(--green)' }

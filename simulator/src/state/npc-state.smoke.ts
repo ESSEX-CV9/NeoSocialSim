@@ -73,12 +73,12 @@ try {
   store.flush([a, b], SIM0 + 600_000, true);
   store.close();
 
-  // 5) 直查库：2 行、user_version=9（…v7=+inventory 语言列；v8=+meta.attention_tier/injected_replies +cascade_reaction；v9=+inventory 归属列）。
+  // 5) 直查库：2 行、user_version=10（…v8=+meta.attention_tier/injected_replies +cascade_reaction；v9=+inventory 归属列；v10=+scheduled_published）。
   const db = new Database(path.join(worldDir, 'npc-state.db'));
   const rowCount = (db.prepare('SELECT COUNT(*) AS c FROM npc_state').get() as { c: number }).c;
   const uv = db.pragma('user_version', { simple: true }) as number;
   ok(rowCount === 2, `npc-state.db 有 2 行 (${rowCount})`);
-  ok(uv === 9, `user_version = 9 (${uv})`);
+  ok(uv === 10, `user_version = 10 (${uv})`);
   db.close();
 
   // 6) 重启往返（gap≈0）：新建实体 + 装载 → valence 还原到落盘值。

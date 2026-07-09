@@ -20,4 +20,5 @@ export * from './types/inventory.js';
 export * from './types/topic-dossier.js';
 export * from './types/ambient.js';
 export * from './types/agent-prompts.js';
+export * from './types/scheduled.js';
 export * from './handle-guard.js';

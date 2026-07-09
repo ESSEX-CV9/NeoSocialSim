@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PanelProps } from './types.js';
-import type { PostView, InteractionEvent, UserSummary, NarrativeEvent } from '@socialsim/shared';
+import type { PostView, InteractionEvent, UserSummary, NarrativeEvent, ScheduledPost } from '@socialsim/shared';
 import { useSelectedBlock, setSelectedBlock, setSelectedStory } from '../state/selection.js';
 import { ACTION_COLOR, formatSimTime } from './trace-meta.js';
 import { Avatar } from './Avatar.js';
 import { CheckGlyph } from '../ui.js';
-import { type TimelineBlock, interactionKey, interactionToBlock, postToBlock, blockLabel } from './timeline-model.js';
+import { type TimelineBlock, interactionKey, interactionToBlock, postToBlock, blockLabel, scheduledToBlock } from './timeline-model.js';
 import {
   NARRATIVE_LANE,
   NarrativeDialog,
@@ -88,13 +88,15 @@ function niceStepMin(pxPerMin: number): number {
   const target = 90 / pxPerMin;
   return NICE_STEPS.find((n) => n >= target) ?? NICE_STEPS[NICE_STEPS.length - 1]!;
 }
+const SCHED_COLOR = '#3ba39a'; // 排程帖（待发）signature 色，区别于真实帖的蓝/绿/琥珀
 function isActBlock(b: TimelineBlock): boolean {
-  return b.kind !== 'post'; // 赞/转/关注均为灰色小条（互动）
+  return b.kind === 'like' || b.kind === 'repost' || b.kind === 'follow'; // 赞/转/关注为灰色小条；帖/排程帖为大块
 }
 function estBlockWidth(b: TimelineBlock): number {
   return Math.min(230, blockLabel(b).length * 7 + 18);
 }
 function blockColor(b: TimelineBlock): string {
+  if (b.kind === 'scheduled') return SCHED_COLOR;
   return b.kind === 'post' ? ACTION_COLOR[b.action] : ACTION_COLOR[b.kind];
 }
 
@@ -145,6 +147,13 @@ export function TimelinePanel(_props: PanelProps) {
   const [dim, setDim] = useState<'account' | 'story'>('account');
   const [story, setStory] = useState<StoryData>({ narrative: [], lifelines: [], intents: [] });
   const [editingNarrative, setEditingNarrative] = useState<{ ev: NarrativeEvent | null } | null>(null);
+  // 排程帖（时间轴排未来帖）：作者排定、模拟器到点发出的待发帖，读自世界文件 scheduled-posts.json。
+  const [scheduled, setScheduled] = useState<ScheduledPost[]>([]);
+  // 加帖/编辑对话框：handle=作者轨道，atSim=时间（点击处或编辑值），editingId=编辑已有排程帖时其 id。
+  const [addForm, setAddForm] = useState<{ handle: string; atSim: number; editing?: ScheduledPost } | null>(null);
+  // 拖动排程帖改时间：记起点，实时偏移量落在 dragDx；|dragDx|<4 视作点击（开编辑）。
+  const dragRef = useRef<{ key: string; origTime: number; startClientX: number; moved: boolean } | null>(null);
+  const [dragDx, setDragDx] = useState(0);
   const [worldId, setWorldId] = useState<string | null>(null);
   const selected = useSelectedBlock();
   const [error, setError] = useState<string | null>(null);
@@ -237,6 +246,62 @@ export function TimelinePanel(_props: PanelProps) {
       /* 后端暂不可达，下个周期重试 */
     }
   }
+
+  /** 刷新排程帖（世界文件 scheduled-posts.json）。量小整取整换。 */
+  async function refreshScheduled(): Promise<void> {
+    try {
+      const r = await fetch(`${backend}/api/timeline/scheduled`);
+      if (!r.ok) return;
+      const d = (await r.json()) as { posts?: ScheduledPost[] };
+      setScheduled(d.posts ?? []);
+    } catch {
+      /* 后端暂不可达，下个周期重试 */
+    }
+  }
+
+  /** 整表写回排程帖（编辑器直写世界文件），成功后刷新。 */
+  async function saveScheduled(posts: ScheduledPost[]): Promise<boolean> {
+    try {
+      const r = await fetch(`${backend}/api/timeline/scheduled`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ posts }),
+      });
+      if (!r.ok) {
+        const j = (await r.json().catch(() => ({}))) as { error?: string };
+        setError(j.error ?? `写排程帖失败 ${r.status}`);
+        return false;
+      }
+      const d = (await r.json()) as { posts?: ScheduledPost[] };
+      setScheduled(d.posts ?? []);
+      setError(null);
+      return true;
+    } catch (e) {
+      setError(String(e));
+      return false;
+    }
+  }
+
+  /** 以指定身份、指定时间发一条帖（填过去=历史帖，经 admin 代理即时落库）。 */
+  async function postAsIdentity(authorId: number, content: string, createdAt: number, replyToId?: number, quoteOfId?: number): Promise<boolean> {
+    try {
+      const r = await fetch(`${backend}/api/timeline/post`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ authorId, content, createdAt, ...(replyToId ? { replyToId } : {}), ...(quoteOfId ? { quoteOfId } : {}) }),
+      });
+      if (!r.ok) {
+        const j = (await r.json().catch(() => ({}))) as { error?: string };
+        setError(j.error ?? `发帖失败 ${r.status}`);
+        return false;
+      }
+      setError(null);
+      return true;
+    } catch (e) {
+      setError(String(e));
+      return false;
+    }
+  }
   /** 加载以 center 为中轴的当前窗口 [center−左, center+右] 的内容。 */
   function loadAround(center: number): void {
     void loadWindow(center - leftMsOf(), center + rightMsOf());
@@ -301,6 +366,7 @@ export function TimelinePanel(_props: PanelProps) {
     setRoster([]);
     const now = simNow();
     void refreshStory();
+    void refreshScheduled();
     try {
       const r = await fetchTimeline(); // 非窗口：最新顶层帖 + roster + 近期互动
       if (r.accounts.length) setRoster(r.accounts.map((a) => ({ id: a.id, handle: a.handle, displayName: a.displayName })));
@@ -357,6 +423,7 @@ export function TimelinePanel(_props: PanelProps) {
             await loadWindow(from, now);
           }
           void refreshStory(); // 剧情数据（旁白/生活线/意向）随轮询整取整换
+          void refreshScheduled(); // 排程帖随轮询整取整换（模拟器发出后从待发列表消失）
         }
       } catch {
         /* 后端暂不可达，下个周期重试 */
@@ -392,8 +459,12 @@ export function TimelinePanel(_props: PanelProps) {
   const nameOf = (h: string): string => names[h] || h;
 
   const blocks = useMemo<TimelineBlock[]>(
-    () => [...vPosts.map(postToBlock), ...vActs.map((a) => interactionToBlock(a.actor, names[a.actor] || a.actor, a.ev))],
-    [vPosts, vActs, names],
+    () => [
+      ...vPosts.map(postToBlock),
+      ...vActs.map((a) => interactionToBlock(a.actor, names[a.actor] || a.actor, a.ev)),
+      ...scheduled.map(scheduledToBlock), // 排程帖（待发）——作者排定，渲染为虚线未来块
+    ],
+    [vPosts, vActs, names, scheduled],
   );
 
   const { allLanes, minTime, maxTime } = useMemo(() => {
@@ -679,6 +750,70 @@ export function TimelinePanel(_props: PanelProps) {
 
   const numInput = 'w-12 bg-(--chip) border border-(--border) rounded px-1 py-0.5 text-center tabular-nums outline-none focus:border-(--blue)';
 
+  // ── 加帖/排程交互（仅账号维度）──
+  /** 画布内点击 x（clientX）反解成世界模拟时间。 */
+  function timeFromCanvasX(clientX: number, canvasLeft: number): number {
+    return originSimRef.current + ((clientX - canvasLeft) / Math.max(0.0001, ppmRef.current)) * 60_000;
+  }
+  /** 点空白轨道 → 开加帖对话框（作者=该轨道，时间=点击处）。 */
+  function openAddAt(handle: string, e: React.MouseEvent): void {
+    const canvasLeft = e.currentTarget.getBoundingClientRect().left;
+    setAddForm({ handle, atSim: Math.round(timeFromCanvasX(e.clientX, canvasLeft)) });
+  }
+  /** 提交加帖：时间≤现在=历史帖（admin 代理即时发），未来=排程帖（写世界文件）；编辑态=改该条排程帖。 */
+  async function submitAddForm(content: string, atSim: number, replyToId?: number, quoteOfId?: number): Promise<void> {
+    if (!addForm) return;
+    const { handle, editing } = addForm;
+    const trimmed = content.trim();
+    if (!trimmed) return;
+    if (editing) {
+      const next = scheduled.map((p) =>
+        p.id === editing.id ? { ...p, content: trimmed, atSim, ...(replyToId ? { replyToId } : {}), ...(quoteOfId ? { quoteOfId } : {}) } : p,
+      );
+      if (await saveScheduled(next)) setAddForm(null);
+      return;
+    }
+    if (atSim <= simNow()) {
+      const acct = roster.find((r) => r.handle === handle);
+      if (!acct) { setError(`账号 @${handle} 不在名册`); return; }
+      if (await postAsIdentity(acct.id, trimmed, atSim, replyToId, quoteOfId)) {
+        setAddForm(null);
+        void loadInitial();
+      }
+    } else {
+      const sp: ScheduledPost = { id: crypto.randomUUID(), authorHandle: handle, content: trimmed, atSim, ...(replyToId ? { replyToId } : {}), ...(quoteOfId ? { quoteOfId } : {}) };
+      if (await saveScheduled([...scheduled, sp])) setAddForm(null);
+    }
+  }
+  async function removeScheduled(id: string): Promise<void> {
+    if (await saveScheduled(scheduled.filter((p) => p.id !== id))) setAddForm(null);
+  }
+  /** 拖动排程帖块改时间：mousedown 起、window 监听 move/up；几乎没动=点击（开编辑）。 */
+  function startDragScheduled(sp: ScheduledPost, e: React.MouseEvent): void {
+    e.preventDefault();
+    e.stopPropagation();
+    dragRef.current = { key: `sched:${sp.id}`, origTime: sp.atSim, startClientX: e.clientX, moved: false };
+    setDragDx(0);
+    const onMove = (ev: MouseEvent): void => {
+      const dx = ev.clientX - (dragRef.current?.startClientX ?? ev.clientX);
+      if (Math.abs(dx) > 3 && dragRef.current) dragRef.current.moved = true;
+      setDragDx(dx);
+    };
+    const onUp = (ev: MouseEvent): void => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      const d = dragRef.current;
+      dragRef.current = null;
+      setDragDx(0);
+      if (!d) return;
+      if (!d.moved) { setAddForm({ handle: sp.authorHandle, atSim: sp.atSim, editing: sp }); return; }
+      const dtMs = ((ev.clientX - d.startClientX) / Math.max(0.0001, ppmRef.current)) * 60_000;
+      void saveScheduled(scheduled.map((p) => (p.id === sp.id ? { ...p, atSim: Math.round(d.origTime + dtMs) } : p)));
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
+
   return (
     <div className="flex flex-col h-full text-(--text)">
       {/* 工具条 */}
@@ -912,7 +1047,13 @@ export function TimelinePanel(_props: PanelProps) {
 
                 <div style={{ height: RULER_H }} className="border-b border-(--border)" />
                 {lanesEff.map((l, i) => (
-                  <div key={l} style={{ height: layout.laneHeights[i], borderBottom: `1px solid ${LANE_DIV}` }} />
+                  <div
+                    key={l}
+                    onClick={dim === 'account' && l !== NARRATIVE_LANE ? (e) => openAddAt(l, e) : undefined}
+                    style={{ height: layout.laneHeights[i], borderBottom: `1px solid ${LANE_DIV}` }}
+                    className={dim === 'account' ? 'cursor-copy' : undefined}
+                    title={dim === 'account' ? '点空白处：在此账号此刻加帖（过去=历史帖 / 未来=排程帖）' : undefined}
+                  />
                 ))}
 
                 {showNow && (
@@ -934,6 +1075,31 @@ export function TimelinePanel(_props: PanelProps) {
                   const groupTop = (layout.laneHeights[pl.laneIdx]! - layout.laneRowCounts[pl.laneIdx]! * SUBROW_H) / 2;
                   const top = layout.laneTops[pl.laneIdx]! + groupTop + pl.subRow * SUBROW_H + (SUBROW_H - h) / 2;
                   const color = blockColor(b);
+                  // 排程帖块：始终虚线 signature 色、可拖动改时间、点击编辑（拖动偏移量实时叠上）。
+                  if (b.kind === 'scheduled') {
+                    const dragging = dragRef.current?.key === b.key;
+                    return (
+                      <button
+                        key={b.key}
+                        onMouseDown={(e) => startDragScheduled(b.sp, e)}
+                        title={`排程帖（待发）· ${nameOf(b.entity)} · ${formatSimTime(b.time)}\n点击编辑 · 拖动改时间`}
+                        style={{
+                          position: 'absolute',
+                          left: ax(b.time) + (dragging ? dragDx : 0),
+                          top,
+                          height: h,
+                          maxWidth: 230,
+                          background: 'transparent',
+                          border: `1px dashed ${SCHED_COLOR}`,
+                          color: SCHED_COLOR,
+                        }}
+                        className="rounded-md px-2 flex items-center gap-1 text-[11px] whitespace-nowrap overflow-hidden cursor-grab active:cursor-grabbing hover:brightness-125 z-10"
+                      >
+                        <i className="ri-time-line shrink-0" />
+                        {blockLabel(b)}
+                      </button>
+                    );
+                  }
                   const style: React.CSSProperties = {
                     position: 'absolute',
                     left: ax(b.time),
@@ -1027,6 +1193,18 @@ export function TimelinePanel(_props: PanelProps) {
           onClose={() => setEditingNarrative(null)}
         />
       )}
+
+      {/* 加帖/排程对话框（自绘浮层）：过去=历史帖即时发、未来=排程帖到点发 */}
+      {addForm && (
+        <AddPostDialog
+          form={addForm}
+          authorName={nameOf(addForm.handle)}
+          simNow={simNow()}
+          onSubmit={(content, atSim, replyToId, quoteOfId) => void submitAddForm(content, atSim, replyToId, quoteOfId)}
+          onDelete={addForm.editing ? () => void removeScheduled(addForm.editing!.id) : undefined}
+          onClose={() => setAddForm(null)}
+        />
+      )}
     </div>
   );
 }
@@ -1060,5 +1238,125 @@ function LaneRow({
         <div className="text-(--dim) text-[11px] truncate">@{handle}</div>
       </div>
     </button>
+  );
+}
+
+/**
+ * 加帖/排程对话框（自绘浮层，禁原生弹窗）：以某账号身份在某时刻加一条帖。
+ * 时间≤现在 = 历史帖（admin 代理即时落库、混进世界历史无标记）；时间>现在 = 排程帖（到点由模拟器发出）。
+ * editing 非空 = 编辑已有排程帖（可改正文/时间、可删除）。
+ */
+function AddPostDialog({
+  form,
+  authorName,
+  simNow,
+  onSubmit,
+  onDelete,
+  onClose,
+}: {
+  form: { handle: string; atSim: number; editing?: ScheduledPost };
+  authorName: string;
+  simNow: number;
+  onSubmit: (content: string, atSim: number, replyToId?: number, quoteOfId?: number) => void;
+  onDelete?: (() => void) | undefined;
+  onClose: () => void;
+}) {
+  const [content, setContent] = useState(form.editing?.content ?? '');
+  const [timeStr, setTimeStr] = useState(formatSimTime(form.atSim));
+  const [replyTo, setReplyTo] = useState(form.editing?.replyToId != null ? String(form.editing.replyToId) : '');
+  const [quoteOf, setQuoteOf] = useState(form.editing?.quoteOfId != null ? String(form.editing.quoteOfId) : '');
+
+  const atSim = parseSimTime(timeStr);
+  const timeValid = atSim != null;
+  const isFuture = timeValid && atSim > simNow;
+  const replyToId = replyTo.trim() ? Number(replyTo.trim()) : undefined;
+  const quoteOfId = quoteOf.trim() ? Number(quoteOf.trim()) : undefined;
+  const canSave = content.trim().length > 0 && timeValid && (replyTo.trim() === '' || Number.isInteger(replyToId)) && (quoteOf.trim() === '' || Number.isInteger(quoteOfId));
+
+  const field = 'w-full bg-(--chip) border border-(--border) rounded px-2 py-1 text-(--text) outline-none focus:border-(--blue)';
+
+  return (
+    <div onClick={onClose} className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 pt-16">
+      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg rounded-xl border border-(--border) bg-(--panel) shadow-xl text-xs">
+        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-(--border)">
+          <i className="ri-quill-pen-line text-(--blue)" />
+          <span className="font-semibold text-sm">
+            {form.editing ? '编辑排程帖' : isFuture ? '排一条未来帖' : '加一条历史帖'}
+          </span>
+          <button onClick={onClose} className="ml-auto text-(--dim) hover:text-(--text) cursor-pointer" title="关闭">
+            <i className="ri-close-line text-base" />
+          </button>
+        </div>
+
+        <div className="px-4 py-3 flex flex-col gap-2.5">
+          <div className="flex items-center gap-2 text-(--dim)">
+            <span>作者</span>
+            <Avatar handle={form.handle} name={authorName} size={20} />
+            <span className="text-(--text) font-semibold">{authorName}</span>
+            <span>@{form.handle}</span>
+          </div>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-(--dim)">正文</span>
+            <textarea
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              rows={4}
+              autoFocus
+              spellCheck={false}
+              placeholder="这个账号此刻会发什么…"
+              className={`${field} resize-y font-normal`}
+            />
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-(--dim)">时间（世界模拟时间，格式 2026-06-17 14:30:00）</span>
+            <input
+              type="text"
+              value={timeStr}
+              onChange={(e) => setTimeStr(e.target.value)}
+              spellCheck={false}
+              className={`${field} font-mono tabular-nums ${timeValid ? '' : 'border-(--pink)'}`}
+            />
+            <span className="text-(--dim) text-[11px]">
+              {!timeValid
+                ? '时间格式无效'
+                : isFuture
+                  ? '在“现在”之后 → 排程帖：到点由模拟器发出（模拟器没跑就先存着，起来即发）。'
+                  : '在“现在”之前/此刻 → 历史帖：立即以该时间戳落库，混进世界历史。'}
+            </span>
+          </label>
+
+          <div className="flex gap-2">
+            <label className="flex flex-col gap-1 flex-1">
+              <span className="text-(--dim)">回复帖 id（可选）</span>
+              <input type="text" value={replyTo} onChange={(e) => setReplyTo(e.target.value)} placeholder="留空=顶层帖" spellCheck={false} className={`${field} tabular-nums`} />
+            </label>
+            <label className="flex flex-col gap-1 flex-1">
+              <span className="text-(--dim)">引用帖 id（可选）</span>
+              <input type="text" value={quoteOf} onChange={(e) => setQuoteOf(e.target.value)} placeholder="留空=不引用" spellCheck={false} className={`${field} tabular-nums`} />
+            </label>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 px-4 py-2.5 border-t border-(--border)">
+          {onDelete && (
+            <button onClick={onDelete} className="px-2.5 py-1 rounded border border-(--pink) text-(--pink) cursor-pointer hover:bg-[#2a1820]" title="删除这条排程帖">
+              <i className="ri-delete-bin-line" /> 删除
+            </button>
+          )}
+          <button onClick={onClose} className="ml-auto px-2.5 py-1 rounded border border-(--border) text-(--dim) cursor-pointer hover:text-(--text)">
+            取消
+          </button>
+          <button
+            onClick={() => canSave && atSim != null && onSubmit(content, atSim, replyToId, quoteOfId)}
+            disabled={!canSave}
+            className={`px-3 py-1 rounded font-semibold ${canSave ? 'bg-(--blue) text-white cursor-pointer hover:brightness-110' : 'bg-(--chip) text-(--dim) cursor-not-allowed'}`}
+          >
+            {form.editing ? '保存' : isFuture ? '排程' : '发历史帖'}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

@@ -26,6 +26,7 @@ import { PackagePublisher } from './systems/package-publisher.js';
 import { AmbientOwnerPublisher } from './systems/ambient-owner-publisher.js';
 import { CascadeScheduler } from './systems/cascade-scheduler.js';
 import { CountsWriteback } from './systems/counts-writeback.js';
+import { ScheduledPublisher } from './systems/scheduled-publisher.js';
 import { seedSyntheticFollowers } from './systems/followers.js';
 import { TopicRegistry } from './systems/sm/topic-registry.js';
 import { AmbientRoster } from './ambient/ambient-roster.js';
@@ -414,6 +415,9 @@ export class Simulator {
       // 计数注水写回（L5-4）：周期性把顶层帖的浏览/赞/转注水量与合成粉丝盘子推进真站；
       // 注入的回复数由氛围号出面、模板拼装实体化为折叠回复（凑数填充位，点开折叠区真能看到）。
       new CountsWriteback(this.tuning, this.npcState, this.api, this.config.adminToken, topicRegistry, ambientRoster, runtime, ambientRoster.getDefaultLanguage(), () => this.loadedPools!),
+      // 排程帖发布器（时间轴排未来帖）：作者排在"现在之后"的待发帖（世界文件 scheduled-posts.json）到点用
+      // admin 代理发帖放出——发布端的又一个内容来源，与库存/模板并列。已发账本落 npc-state.db 防重、重启安全。
+      new ScheduledPublisher(this.api, this.config.adminToken, this.config.dataDir, this.tuning, this.npcState, this.traceSink),
     ];
     // 库存水位补水（v2 有主生成）：有 LLM 才补（batch 环节内部再判可用）；无则库存空着、消费端自然落模板。
     // 补货前组说话人名单（pure_sim 实体 + 人口册），产出带归属入库，新素描当场实体化入册。

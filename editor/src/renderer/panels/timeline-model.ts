@@ -1,4 +1,4 @@
-import type { PostView, UserSummary, InteractionEvent } from '@socialsim/shared';
+import type { PostView, UserSummary, InteractionEvent, ScheduledPost } from '@socialsim/shared';
 
 /**
  * 时间轴块模型：块 = 世界真实内容（按 m5-design.md，时间轴是查看/编辑全部帖子与互动的面板）。
@@ -39,7 +39,19 @@ export interface FollowBlock {
   actorName: string;
   target: UserSummary; // 被关注者
 }
-export type TimelineBlock = PostBlock | LikeBlock | RepostBlock | FollowBlock;
+/** 排程帖块（时间轴排未来帖）：作者排定、尚未由模拟器发出的待发帖。渲染为虚线未来块，可编辑/删除/拖动改时间。 */
+export interface ScheduledBlock {
+  kind: 'scheduled';
+  key: string; // `sched:${sp.id}`
+  entity: string; // authorHandle（轨道）
+  time: number; // sp.atSim
+  sp: ScheduledPost;
+}
+export type TimelineBlock = PostBlock | LikeBlock | RepostBlock | FollowBlock | ScheduledBlock;
+
+export function scheduledToBlock(sp: ScheduledPost): ScheduledBlock {
+  return { kind: 'scheduled', key: `sched:${sp.id}`, entity: sp.authorHandle, time: sp.atSim, sp };
+}
 
 export function postAction(p: PostView): 'post' | 'reply' | 'quote' {
   if (p.quoteOfId != null) return 'quote';
@@ -71,5 +83,6 @@ export function blockLabel(b: TimelineBlock): string {
     case 'like': return `赞 ${b.post.author.displayName}`;
     case 'repost': return `转 ${b.post.author.displayName}`;
     case 'follow': return `关注 ${b.target.displayName}`;
+    case 'scheduled': return b.sp.content?.trim() || '（无正文）';
   }
 }

@@ -450,6 +450,11 @@ export class NpcStateStore {
           language TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_cascade_due ON cascade_reaction (state, next_at_sim);
+        CREATE TABLE IF NOT EXISTS scheduled_published (
+          scheduled_id TEXT PRIMARY KEY,
+          post_id TEXT NOT NULL,
+          published_at_sim INTEGER NOT NULL
+        );
       `);
       // v5：sim_post_meta 加 source 列（旧库 ALTER，新库建表已含）+ inventory_publish 打包发布进度表。
       if ((db.pragma('user_version', { simple: true }) as number) < 5) {
@@ -487,6 +492,10 @@ export class NpcStateStore {
         if (!invCols.some((c) => c.name === 'owner_handle')) db.exec('ALTER TABLE inventory_item ADD COLUMN owner_handle TEXT');
         db.exec('CREATE INDEX IF NOT EXISTS idx_inventory_owner ON inventory_item (owner_user_id, retired)');
         db.pragma('user_version = 9'); // v9=+inventory 归属列
+      }
+      // v10：scheduled_published（排程帖已发账本，防重、重启安全）——表本身在上方建表块已建，此处仅记版本。
+      if ((db.pragma('user_version', { simple: true }) as number) < 10) {
+        db.pragma('user_version = 10'); // v10=+scheduled_published（时间轴排未来帖）
       }
       this.upsertStmt = db.prepare(`
         INSERT INTO npc_state
@@ -1050,6 +1059,31 @@ export class NpcStateStore {
         .run(JSON.stringify(progress), nextAtSim, state, id);
     } catch (err) {
       logger.error(`publish plan advance failed for #${id}:`, err);
+    }
+  }
+
+  // —— 排程帖已发账本（时间轴排未来帖）：世界文件存"计划"，本表存"发过了"，防重、重启安全 ——
+
+  /** 已发布过的排程帖 id 集（ScheduledPublisher 每 tick 据此跳过已发条目）。 */
+  publishedScheduledIds(): Set<string> {
+    if (!this.db) return new Set();
+    try {
+      const rows = this.db.prepare('SELECT scheduled_id FROM scheduled_published').all() as Array<{ scheduled_id: string }>;
+      return new Set(rows.map((r) => r.scheduled_id));
+    } catch {
+      return new Set();
+    }
+  }
+
+  /** 记一条排程帖已发出（scheduled_id → 真站 post id）。重复 id 忽略（幂等）。 */
+  markScheduledPublished(scheduledId: string, postId: string, atSim: number): void {
+    if (!this.db) return;
+    try {
+      this.db
+        .prepare('INSERT OR IGNORE INTO scheduled_published (scheduled_id, post_id, published_at_sim) VALUES (?, ?, ?)')
+        .run(scheduledId, postId, atSim);
+    } catch (err) {
+      logger.error(`mark scheduled published failed for ${scheduledId}:`, err);
     }
   }
 
