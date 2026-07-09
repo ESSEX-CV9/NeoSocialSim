@@ -14,6 +14,7 @@ import {
 } from '@socialsim/shared';
 import { reloadNpcProfiles } from '../../state/npc-bus.js';
 import { usePoolsView, reloadPools } from '../../state/pools-bus.js';
+import { infoOn } from '../../state/info-store.js';
 import { traitRange } from '../bridge/expr-utils.js';
 import { api } from './ui.js';
 import { btn, btnPrimary, Checkbox, Field, input } from '../../ui.js';
@@ -199,30 +200,36 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
   return (
     <div className="space-y-3 p-3 max-w-2xl">
       <div className="flex gap-3 flex-wrap">
-        <Field label="驱动模式">
-          <select className={`${input} w-40`} value={form.drivingMode} onChange={(e) => patch({ drivingMode: e.target.value as DrivingMode })}>
-            {DRIVING_MODES.map((m) => (
-              <option key={m.key} value={m.key}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="降级策略">
-          <select className={`${input} w-44`} value={form.degradePolicy} onChange={(e) => patch({ degradePolicy: e.target.value as DegradePolicy })}>
-            <option value="degrade">降档继续（资源不足时退到更低档照常产出）</option>
-            <option value="silent">宁缺勿滥（资源不足时跳过本次动作）</option>
-          </select>
-        </Field>
-        <Field label="发帖档位">
-          <select className={`${input} w-44`} value={form.postingArchetype} onChange={(e) => patch({ postingArchetype: e.target.value as PostingArchetype })}>
-            {ARCHETYPES.map((a) => (
-              <option key={a.value} value={a.value}>
-                {a.label}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <div {...infoOn('这个账号有多依赖大模型：纯模拟 = 状态机 + 预写内容，零调用；半 LLM = 引擎决定何时说什么、大模型现场写词；纯 LLM = 发不发、写什么全由大模型自主。')}>
+          <Field label="驱动模式">
+            <select className={`${input} w-40`} value={form.drivingMode} onChange={(e) => patch({ drivingMode: e.target.value as DrivingMode })}>
+              {DRIVING_MODES.map((m) => (
+                <option key={m.key} value={m.key}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <div {...infoOn('大模型忙不过来或没配模型时怎么办：降档继续 = 退到更便宜的产出方式照常发；宁缺勿滥 = 这次干脆不发。重要账号建议宁缺勿滥，免得掉出人设。')}>
+          <Field label="降级策略">
+            <select className={`${input} w-44`} value={form.degradePolicy} onChange={(e) => patch({ degradePolicy: e.target.value as DegradePolicy })}>
+              <option value="degrade">降档继续（资源不足时退到更低档照常产出）</option>
+              <option value="silent">宁缺勿滥（资源不足时跳过本次动作）</option>
+            </select>
+          </Field>
+        </div>
+        <div {...infoOn('这个号发帖有多勤：决定每天的基础发帖念头数，也决定合成粉丝的起步盘子（KOL 粉多、潜水粉少）。')}>
+          <Field label="发帖档位">
+            <select className={`${input} w-44`} value={form.postingArchetype} onChange={(e) => patch({ postingArchetype: e.target.value as PostingArchetype })}>
+              {ARCHETYPES.map((a) => (
+                <option key={a.value} value={a.value}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
       </div>
 
       <Field label="性格定位（右侧实时显示该数值对应的行为描述）">
@@ -257,12 +264,16 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
         <p className="text-(--dim) text-[11px] mt-1">输入框的灰字是当前双轴派生出的基线值（模拟器在跑时可见）。</p>
       </Field>
 
-      <Field label="兴趣标签（逗号分隔；选题与「帖子是否与我相关」用）">
-        <input className={`${input} w-full`} value={form.interests} onChange={(e) => patch({ interests: e.target.value })} placeholder="如 coser, 漫展, 摄影" />
-      </Field>
-      <Field label="圈子 / 派系（逗号分隔；选池资格 / 对家 / 站队同质性）">
-        <input className={`${input} w-full`} value={form.factions} onChange={(e) => patch({ factions: e.target.value })} placeholder="如 二次元, coser" />
-      </Field>
+      <div {...infoOn('它平时关注什么：与话题受众词有交集才会聊那个话题、刷到相关帖才觉得"与我有关"。词汇要和话题档案的受众词是同一套。')}>
+        <Field label="兴趣标签（逗号分隔；选题与「帖子是否与我相关」用）">
+          <input className={`${input} w-full`} value={form.interests} onChange={(e) => patch({ interests: e.target.value })} placeholder="如 coser, 漫展, 摄影" />
+        </Field>
+      </div>
+      <div {...infoOn('它属于哪些圈子：决定对自家话题只友好聊、对对家话题只来踩（对家关系在派系对立表里配）。比兴趣更强——兴趣是路过看看，圈子是身份。')}>
+        <Field label="圈子 / 派系（逗号分隔；选池资格 / 对家 / 站队同质性）">
+          <input className={`${input} w-full`} value={form.factions} onChange={(e) => patch({ factions: e.target.value })} placeholder="如 二次元, coser" />
+        </Field>
+      </div>
 
       <Field label="池亲和（键=池 id 或维度值；权重越大越常发，0=永不发）">
         <datalist id="npc-aff-opts">

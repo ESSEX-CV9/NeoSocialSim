@@ -367,7 +367,7 @@ function FileTree({ files, groups, sel, onSelect }: {
   onSelect: (f: string) => void;
 }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  if (!files.length) return <p className="text-(--dim) text-xs px-1 py-2">暂无设定文档，点「新建」。</p>;
+  if (!files.length) return <p className="text-(--dim) text-xs px-1 py-2">还没有设定文档——写世界背景、规则、重要事件，大模型生成内容时会按需来查。点「新建」开第一篇。</p>;
   return (
     <div className="space-y-1">
       {groups.map((g) => {

@@ -38,7 +38,7 @@ export function StoryInspector({ sel }: { sel: StorySelection }) {
       {(x.kind === 'line' || x.kind === 'archived') && x.entry && <LifelineEditor entry={x.entry} handle={x.lane} sel={sel} />}
       {x.kind === 'intent' && x.intent && (
         <div className="p-3 space-y-2">
-          <p className="text-(--dim)">角色自排的待发计划 · 预计 {formatSimTime(x.intent.dueAt)}{x.intent.lineId ? ` · 关于「${x.intent.lineId}」` : ''}</p>
+          <p className="text-(--dim)">角色自排的待发计划 · 预计 {formatSimTime(x.intent.dueAt)}{x.lineTitle ? ` · 关于「${x.lineTitle}」` : ''}</p>
           <p className="whitespace-pre-wrap leading-relaxed">{x.intent.note}</p>
           <p className="text-(--dim)">到点会唤起该角色的发帖回合；是否发、怎么发由角色当场决定。</p>
         </div>

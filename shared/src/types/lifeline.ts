@@ -17,9 +17,9 @@ export interface LifeMediaRef {
 
 /** 一条"进行中的事"。status 必须是写满写具体的一段叙述，不得一句话概括。 */
 export interface LifeLineEntry {
-  /** 条目稳定 id（推演工具与手改按它指认）。 */
+  /** 条目稳定 id（推演工具与手改按它指认；内部标识，不显示给作者/读者）。 */
   id: string;
-  /** 一句话指认这件事。 */
+  /** 短标题：这件事叫什么（角色语言的自然短语，如「薙刀委托」；界面显示用它、不用 id）。 */
   title: string;
   /** 当前状态叙述：进展到哪、她的感受、接下来预期（写满）。 */
   status: string;

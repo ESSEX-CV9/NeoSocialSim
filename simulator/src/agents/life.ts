@@ -186,8 +186,8 @@ export function lifeToolDefs(): ToolDefinition[] {
       input_schema: {
         type: 'object',
         properties: {
-          id: { type: 'string', description: 'new thread id (short latin identifier)' },
-          title: { type: 'string' },
+          id: { type: 'string', description: 'new thread id — a short latin identifier for tools to refer to; never shown to readers' },
+          title: { type: 'string', description: "what she'd call this affair — a natural short phrase in her own language (this is the name people see); not an identifier" },
           status: { type: 'string', description: 'full narration of where things stand' },
           visibility: { type: 'string', enum: ['public', 'private'] },
         },

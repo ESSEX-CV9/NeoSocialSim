@@ -170,9 +170,13 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
         {pending.length > 0 && (
           <div className="mt-2 border border-dashed border-(--blue) rounded-md p-2">
             <div className="text-(--blue) font-semibold mb-1"><i className="ri-alarm-line" /> 待发计划（角色自己排的）</div>
-            {pending.map((i) => (
-              <div key={i.id} className="text-(--dim)">· {formatSimTime(i.dueAt)}：{i.note}{i.lineId ? `（关于 ${i.lineId}）` : ''}</div>
-            ))}
+            {pending.map((i) => {
+              // 显示生活线标题而非内部 latin id。
+              const lineTitle = i.lineId ? [...active, ...archived].find((l) => l.id === i.lineId)?.title : undefined;
+              return (
+                <div key={i.id} className="text-(--dim)">· {formatSimTime(i.dueAt)}：{i.note}{lineTitle ? `（关于「${lineTitle}」）` : ''}</div>
+              );
+            })}
           </div>
         )}
 

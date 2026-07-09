@@ -172,7 +172,7 @@ function GroupedList({ items, layer, sel, onSelect, onMove }: {
           ))}
         </div>
       ))}
-      {!items.length && <p className="text-(--dim) text-xs px-1 py-2">暂无，点「新建」。</p>}
+      {!items.length && <p className="text-(--dim) text-xs px-1 py-2">这一层还没有条目——点「新建」建第一个。组件=可替换的词库，语法=句子骨架，池=按维度组合的成品袋。</p>}
     </div>
   );
 }

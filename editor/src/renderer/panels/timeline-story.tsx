@@ -38,6 +38,8 @@ export interface StoryItem {
   narrative?: NarrativeEvent;
   entry?: LifeLineEntry;
   intent?: LifeIntent;
+  /** 意向绑定的生活线标题（lineId 解析所得；界面显示标题、不露内部 id）。 */
+  lineTitle?: string;
 }
 
 /** 把三类数据摊成轴上条目。idToHandle：userId → handle（roster 映射；没映射上的用 userId 顶）。 */
@@ -68,6 +70,10 @@ export function buildStoryItems(data: StoryData, idToHandle: Map<string, string>
   }
   for (const { userId, intent } of data.intents) {
     const lane = idToHandle.get(userId) ?? userId;
+    // 绑定生活线的意向：解析出线的标题供显示（内部 latin id 不露给作者）。
+    const lineTitle = intent.lineId
+      ? data.lifelines.find((l) => l.userId === userId && l.entry.id === intent.lineId)?.entry.title
+      : undefined;
     items.push({
       key: `i:${userId}:${intent.id}`,
       lane,
@@ -76,6 +82,7 @@ export function buildStoryItems(data: StoryData, idToHandle: Map<string, string>
       kind: 'intent',
       label: intent.note,
       intent,
+      ...(lineTitle ? { lineTitle } : {}),
     });
   }
   return items;
