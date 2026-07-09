@@ -684,11 +684,11 @@ export function LlmConfigPanel(_props: PanelProps) {
                   const builtin = lookupPriceTable(priceTable, m.id);
                   const cur = m.pricing?.currency === 'USD' ? '$' : '¥';
                   const hasAuthorPrice = m.pricing !== undefined;
-                  // 价格一眼态：作者价 > 内置价（灰）> 未定价（粉）。
+                  // 价格一眼态：作者价 > 官方价（灰，来自随项目维护的资费表）> 未定价（粉）。
                   const priceState = hasAuthorPrice
                     ? { text: `${cur}${m.pricing!.inputPerM ?? 0}/${cur}${m.pricing!.outputPerM ?? 0}`, color: 'var(--green)' }
                     : builtin
-                      ? { text: `内置价 ${builtin.currency === 'USD' ? '$' : '¥'}${builtin.inputPerM}/${builtin.outputPerM}`, color: 'var(--dim)' }
+                      ? { text: `官方价 ${builtin.currency === 'USD' ? '$' : '¥'}${builtin.inputPerM}/${builtin.outputPerM}`, color: 'var(--dim)' }
                       : { text: '未定价', color: 'var(--pink)' };
                   const setPricing = (patch: { inputPerM?: number | undefined; outputPerM?: number | undefined; currency?: 'CNY' | 'USD' }): void => {
                     const merged = { ...(m.pricing ?? {}), ...patch };
@@ -703,7 +703,7 @@ export function LlmConfigPanel(_props: PanelProps) {
                       <div className="flex items-center gap-2">
                         <input className={`${input} flex-1 font-mono`} value={m.id} placeholder="模型 id" onChange={(e) => setModel(provider.id, i, { id: e.target.value })} />
                         <input className={`${input} w-28`} value={m.label ?? ''} placeholder="显示名" onChange={(e) => setModel(provider.id, i, { label: e.target.value || undefined })} />
-                        <span className="text-[10px] whitespace-nowrap tabular-nums" style={{ color: priceState.color }} title="每百万 token 的 输入价/输出价（资费估算与预算判断用）；展开「参数」填价">
+                        <span className="text-[10px] whitespace-nowrap tabular-nums" style={{ color: priceState.color }} title="每百万 token 的 输入价/输出价（资费估算与预算判断用）。灰色官方价=没填时按官方牌价估算；展开「参数」可填实际价（走网关/代理商时）">
                           {priceState.text}
                         </span>
                         <Checkbox
@@ -754,10 +754,10 @@ export function LlmConfigPanel(_props: PanelProps) {
                             {builtin && !hasAuthorPrice && (
                               <button
                                 className={btn}
-                                title={`采用内置资费表的牌价（${builtin.currency === 'USD' ? '$' : '¥'}${builtin.inputPerM}/${builtin.outputPerM}，截至 ${priceTable?.asOf ?? ''}）到这里再按需改`}
+                                title={`采用官方牌价（${builtin.currency === 'USD' ? '$' : '¥'}${builtin.inputPerM}/${builtin.outputPerM}，截至 ${priceTable?.asOf ?? ''}）到这里再按需改——走网关/代理商价格不同时自己填`}
                                 onClick={() => setModel(provider.id, i, { pricing: { inputPerM: builtin.inputPerM, outputPerM: builtin.outputPerM, currency: builtin.currency } })}
                               >
-                                采用内置价
+                                采用官方价
                               </button>
                             )}
                             {!builtin && !hasAuthorPrice && <span className="text-[10px] text-(--pink)">未定价：用量只显示 token 不显示钱，也进不了预算判断</span>}
