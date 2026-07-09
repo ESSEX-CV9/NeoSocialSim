@@ -6,7 +6,7 @@ import type { TraceSink } from '../trace/trace-sink.js';
 import type { NpcStateStore, CascadeReaction } from '../state/npc-state-store.js';
 import type { WorldRuntime } from './sm/world-runtime.js';
 import type { FactionRivals } from './sm/faction-rivals.js';
-import { TopicRegistry, allowedStancesFor, topicRelationOf } from './sm/topic-registry.js';
+import { TopicRegistry, pinFor, stancesForAccount } from './sm/topic-registry.js';
 import { decideReplyIntent } from './sm/intent.js';
 import { renderAndCommitReply } from './sm/reply.js';
 import { usesLlmContent } from './sm/activity.js';
@@ -139,7 +139,18 @@ export class CascadeScheduler implements System {
     }
     if (this.replyBatch?.hasLlm()) {
       if (reactor) {
-        const intent = decideReplyIntent(reactor, parent, rng, this.tuning, this.rivals);
+        let intent = decideReplyIntent(reactor, parent, rng, this.tuning, this.rivals);
+        // 作者指定看法的账号：态度钳进该看法允许的集合（docs/m5-topic-dossier.md，指定对非实时路径是硬性的）。
+        const topicInfo = r.topic ? this.topics.get(r.topic) : undefined;
+        const pin = topicInfo ? pinFor(topicInfo, reactor.profile.handle) : null;
+        if (pin && pin !== 'silent' && !pin.stances.includes(intent)) {
+          const clamped = pin.stances.filter((s): s is typeof intent => s !== 'neutral');
+          if (!clamped.length) {
+            this.store.advanceCascadeReaction(r.id, 'aborted'); // 该看法只许中立而回复意图需表态：作罢
+            return;
+          }
+          intent = clamped[Math.floor(rng() * clamped.length)]!;
+        }
         const accepted = this.replyBatch.collectSim(reactor, parent, intent, ctx, branchRef);
         this.store.advanceCascadeReaction(r.id, accepted ? 'done' : 'aborted'); // 超单批上限：这条作废（宁缺毋滥）
         return;
@@ -147,10 +158,17 @@ export class CascadeScheduler implements System {
       // ② 补位：册内氛围号（lease 兜冷却/防翻脸/低曝光/现造）。
       const topic = r.topic ? this.topics.get(r.topic) : undefined;
       if (topic) {
-        const stance = pickAmbientStance(this.tuning, rng);
+        let stance = pickAmbientStance(this.tuning, rng);
         const poster = await this.ambient.lease(topic, stance, threadUsed, ctx.simNow, rng, r.language);
         const entry = poster ? this.ambient.findByHandle(poster.profile.handle) : undefined;
         if (poster && entry) {
+          // 指定看法对氛围号同样硬性：指定不聊的不用；指定看法的把态度换进该看法允许的集合。
+          const pin = pinFor(topic, entry.handle);
+          if (pin === 'silent') {
+            this.store.advanceCascadeReaction(r.id, 'aborted');
+            return;
+          }
+          if (pin && !pin.stances.includes(stance)) stance = pin.stances[Math.floor(rng() * pin.stances.length)]!;
           const accepted = this.replyBatch.collectAmbient(entry, poster, parent, stance, r.topic!, ctx, branchRef);
           this.store.advanceCascadeReaction(r.id, accepted ? 'done' : 'aborted');
           return;
@@ -185,7 +203,8 @@ export class CascadeScheduler implements System {
 
   /**
    * 挑一个驱动的状态机号当反应者：pure_sim / half_llm、有 token、本串没用过、语言对、话题立场相容
-   * （allowedStancesFor 非空即相容——立场由 decideReplyIntent 决，不在此指定）。half_llm 占线的排除。
+   * （stancesForAccount 非空即相容——作者指定的看法优先于圈子推断，指定不聊的排除；
+   * 具体立场由 decideReplyIntent 决、被指定者随后钳进看法允许集）。half_llm 占线的排除。
    * simOnly=true 时只挑 pure_sim（poolOnly 填充位不值得动用半 LLM 的实时生成）。
    */
   private pickDrivenReactor(topicName: string | undefined, threadUsed: Set<string>, wantLang: string, rng: () => number, simOnly = false): Entity | null {
@@ -199,8 +218,7 @@ export class CascadeScheduler implements System {
       if (threadUsed.has(e.profile.userId)) return false;
       if (usesLlmContent(e) && e.flags.agentBusy) return false; // 半 LLM 占线不派活
       if ((e.profile.language ?? wantLang) !== wantLang) return false;
-      const rel = topicRelationOf(topic, e.profile.factions, e.profile.interests, this.rivals);
-      return allowedStancesFor(rel).length > 0;
+      return stancesForAccount(topic, e.profile.handle, e.profile.factions, e.profile.interests, this.rivals).stances.length > 0;
     });
     return cands.length ? cands[Math.floor(rng() * cands.length)] ?? null : null;
   }

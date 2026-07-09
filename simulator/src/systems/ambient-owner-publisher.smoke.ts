@@ -54,10 +54,13 @@ const WORLD = 'ownerpub-smoke';
 const worldDir = path.join(dataDir, 'worlds', WORLD);
 rmSync(worldDir, { recursive: true, force: true });
 mkdirSync(worldDir, { recursive: true });
-writeFileSync(path.join(worldDir, 'evergreen-topics.json'), JSON.stringify({
-  '出cos日常': { desc: 'coser 圈日常', audience: ['coser'] },
-  '通勤吐槽': { desc: '早晚高峰', audience: ['上班族'] },
-}), 'utf-8');
+function writeTopic(name: string, dossier: Record<string, unknown>): void {
+  const dir = path.join(worldDir, 'topics', name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'dossier.json'), JSON.stringify({ lifespan: 'evergreen', ...dossier }), 'utf-8');
+}
+writeTopic('出cos日常', { background: 'coser 圈日常', audience: ['coser'] });
+writeTopic('通勤吐槽', { background: '早晚高峰', audience: ['上班族'] });
 writeFileSync(path.join(worldDir, 'tuning.json'), JSON.stringify({
   inventory: { ownerPublish: { enabled: true, topicGapSimMin: { min: 60, max: 60 }, maxPerTickPerWorld: 1 } },
   ambient: { reuseIntervalSimMin: 180, anchorReuseIntervalSimMin: 30 },

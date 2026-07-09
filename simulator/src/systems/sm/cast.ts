@@ -6,7 +6,7 @@ import type { AmbientEntry } from '../../ambient/types.js';
 import type { FactionRivals } from './faction-rivals.js';
 import { isRivalScene } from './faction-rivals.js';
 import type { TopicInfo } from './topic-registry.js';
-import { allowedStancesFor, topicRelationOf, type TopicRelation } from './topic-registry.js';
+import { allowedStancesFor, pinFor, stancesForAccount, type TopicRelation } from './topic-registry.js';
 import { req } from './util.js';
 
 /**
@@ -25,8 +25,10 @@ export interface CastMember {
   sketch?: string;
   /** 最近发言摘录（仅 ambient 有账本；sim 暂不喂）。 */
   history: string[];
-  /** 该成员对本话题的允许立场（立场门：自家不骂/对家只踩/路人随意）。 */
+  /** 该成员对本话题的允许立场（作者指定的看法优先，否则立场门推断：自家不骂/对家只踩/路人随意）。 */
   stances: readonly InventoryStance[];
+  /** 作者指定的看法名（话题档案 pins；写手替这个人写时照此看法写）。 */
+  viewpoint?: string;
   source: 'sim' | 'ambient';
   needsSketch: boolean;
 }
@@ -74,7 +76,8 @@ export function renderSimSketch(entity: Entity): string {
 
 /**
  * 给一个话题组说话人名单。audience 空 = 作者没写受众 = 谁都不能领（显式列举先例），返回空名单
- * （调用方跳过该批生成）。sim 号优先（世界里"真正的人"），不够 castSize 由人口册低曝光补满。
+ * （调用方跳过该批生成）；例外：作者在话题档案里指定了看法的账号点名即资格（受众词对不上也算）。
+ * 被指定的账号优先排入；sim 号优先于人口册补位；不够 castSize 由人口册低曝光补满。
  */
 export function buildCast(opts: {
   topic: TopicInfo;
@@ -86,44 +89,51 @@ export function buildCast(opts: {
   simNow: number;
 }): CastMember[] {
   const { topic, language, roster, rivals, tuning, simNow } = opts;
-  if (!topic.audience.length) return [];
+  const hasSpeakingPins = !!topic.dossier?.pins?.some((p) => p.viewpoint !== null);
+  if (!topic.audience.length && !hasSpeakingPins) return [];
   const castSize = req<number>(tuning, 'inventory.castSize');
-  const out: CastMember[] = [];
+  const pinnedSim: CastMember[] = [];
+  const plainSim: CastMember[] = [];
 
+  // 不提前截断：被指定的账号可能在迭代靠后，先收全、收尾按优先级统一裁到 castSize。
   for (const e of opts.entities) {
-    if (out.length >= castSize) break;
     if (e.profile.drivingMode !== 'pure_sim' || !e.auth?.token) continue;
     if ((e.profile.language ?? language) !== language) continue;
-    const rel = topicRelationOf(topic, e.profile.factions, e.profile.interests, rivals);
-    const stances = allowedStancesFor(rel);
-    if (!stances.length) continue;
-    out.push({
+    const r = stancesForAccount(topic, e.profile.handle, e.profile.factions, e.profile.interests, rivals);
+    if (!r.stances.length) continue; // 指定不聊 / 推断无关：都不进名单
+    (r.pinned ? pinnedSim : plainSim).push({
       userId: e.profile.userId,
       handle: e.profile.handle,
       displayName: e.profile.displayName,
       sketch: renderSimSketch(e),
       history: [],
-      stances,
+      stances: r.stances,
+      ...(r.viewpoint ? { viewpoint: r.viewpoint } : {}),
       source: 'sim',
       needsSketch: false,
     });
   }
 
+  const pinnedAmb: CastMember[] = [];
+  const plainAmb: CastMember[] = [];
   for (const entry of roster.listForCast(language, simNow, castSize * 2)) {
-    if (out.length >= castSize) break;
     if (!isActiveAt(entry.activity, simNow, tuning)) continue;
-    const stances = allowedStancesFor(ambientRelation(entry, topic.audience, rivals));
+    const pin = pinFor(topic, entry.handle);
+    if (pin === 'silent') continue;
+    const stances = pin ? pin.stances : allowedStancesFor(ambientRelation(entry, topic.audience, rivals));
     if (!stances.length) continue;
-    out.push({
+    (pin ? pinnedAmb : plainAmb).push({
       userId: entry.userId,
       handle: entry.handle,
       displayName: entry.displayName,
       ...(entry.sketch ? { sketch: entry.sketch } : {}),
       history: entry.history ?? [],
       stances,
+      ...(pin ? { viewpoint: pin.viewpoint } : {}),
       source: 'ambient',
       needsSketch: !entry.sketch,
     });
   }
-  return out;
+  // 被指定的优先占位（sim 先于 ambient），超 castSize 从未指定的末尾裁。
+  return [...pinnedSim, ...plainSim, ...pinnedAmb, ...plainAmb].slice(0, castSize);
 }

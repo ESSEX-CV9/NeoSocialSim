@@ -103,10 +103,13 @@ const WORLD = 'inventory-smoke';
 const worldDir = path.join(dataDir, 'worlds', WORLD);
 rmSync(worldDir, { recursive: true, force: true });
 mkdirSync(worldDir, { recursive: true });
-writeFileSync(path.join(worldDir, 'evergreen-topics.json'), JSON.stringify({
-  '出cos日常': { desc: '出cos的日常分享与吐槽', audience: ['coser'], keywords: ['出cos'] },
-  '无受众话题': { desc: '作者没写受众——谁都不能领，不该产' },
-}), 'utf-8');
+function writeTopic(name: string, dossier: Record<string, unknown>): void {
+  const dir = path.join(worldDir, 'topics', name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'dossier.json'), JSON.stringify({ lifespan: 'evergreen', ...dossier }), 'utf-8');
+}
+writeTopic('出cos日常', { background: '出cos的日常分享与吐槽', audience: ['coser'], keywords: ['出cos'] });
+writeTopic('无受众话题', { background: '作者没写受众——谁都不能领，不该产' });
 writeFileSync(path.join(worldDir, 'tuning.json'), JSON.stringify({
   // 水位 1：一批产出即满，供 E 断言"满水位不再补"；castSize 4 容纳 sim+册内。
   inventory: { checkIntervalRealMs: 0, watermark: { standalone: 1 }, batchSize: { posts: 3 }, packageReplies: [2, 3], castSize: 4 },

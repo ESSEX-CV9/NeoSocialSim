@@ -1,4 +1,4 @@
-import type { AgentPromptOverride, InventoryPackageNode, InventoryStance } from '@socialsim/shared';
+import type { AgentPromptOverride, InventoryPackageNode, InventoryStance, TopicDossier, TopicFewshotRow } from '@socialsim/shared';
 import { INVENTORY_STANCES } from '@socialsim/shared';
 import type { ContentBlock, LLMProvider, ToolDefinition } from '../llm/types.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
@@ -60,13 +60,17 @@ export function buildBatchSystem(params: { contentLanguage: string }, ov?: Agent
 export interface BatchTopicInput {
   /** 话题名（进标记）。 */
   topic: string;
-  /** 写给写手的话题说明（大家一般聊什么、什么口吻）。 */
+  /** 写给写手的话题说明（有档案时 = 背景介绍全文；没有档案的话题只有这一段）。 */
   desc: string;
   keywords?: string[];
   /** 该话题库存的语言码（zh/en/ja/ko…）；写手按此语言书写，入库打此标记。 */
   language: string;
-  /** 说话人名单（引擎硬约束已筛，见 systems/sm/cast.ts）。 */
+  /** 说话人名单（引擎硬约束已筛，见 systems/sm/cast.ts；被指定看法的成员带 viewpoint）。 */
   cast: CastMember[];
+  /** 话题档案（docs/m5-topic-dossier.md；常聊角度/典型看法/说话习惯进资料块，看法占比取代全局态度比例）。 */
+  dossier?: TopicDossier;
+  /** 话题例帖库行（这个圈子聊这事的语言样板）。 */
+  topicFewshot?: TopicFewshotRow[];
 }
 
 export interface BatchLooseRequest extends BatchTopicInput {
@@ -286,28 +290,53 @@ export function parseSketches(content: ContentBlock[], cast: CastMember[]): Arra
   return out;
 }
 
-/** 名单渲染成 cast 数据块：一行一人——昵称 (@handle) + 立场范围（英文脚手架）+ 素描与近期发言（内容语言）。 */
+/** 名单渲染成 cast 数据块：一行一人——昵称 (@handle) + 立场范围/指定看法（英文脚手架）+ 素描与近期发言（内容语言）。 */
 function renderCastLines(cast: CastMember[]): string {
   return cast
     .map((m) => {
       const stanceLabel =
         m.stances.length >= INVENTORY_STANCES.length ? 'any stance' : `${m.stances.join('/')} only`;
+      const vpPart = m.viewpoint ? `; viewpoint: ${m.viewpoint}` : '';
       const sketchPart = m.sketch ? ` — ${m.sketch}` : ' — (no sketch yet: invent one and report it in sketches)';
       const historyPart = m.history.length ? ` — recent: ${m.history.map((h) => `"${h}"`).join(' / ')}` : '';
-      return `- ${m.displayName} (@${m.handle}) [${stanceLabel}]${sketchPart}${historyPart}`;
+      return `- ${m.displayName} (@${m.handle}) [${stanceLabel}${vpPart}]${sketchPart}${historyPart}`;
     })
     .join('\n');
 }
 
+/** 档案资料渲染（内容数据保持作者语言；比重换算成大致百分比）。 */
+function pct(items: Array<{ weight?: number }>, i: number): number {
+  const total = items.reduce((s, x) => s + (x.weight ?? 1), 0);
+  return Math.round(((items[i]?.weight ?? 1) / (total || 1)) * 100);
+}
+
 /** 组装批量任务的用户消息（导出供冒烟断言与审计）。语言指令在系统 rules 的 {{contentLanguage}}。 */
 export function buildBatchUserMessage(request: BatchRequest, tuning: TuningService, ov?: AgentPromptOverride): string {
-  const mix = req<Record<string, number>>(tuning, 'inventory.stanceMix');
-  const mixDesc = Object.entries(mix)
-    .map(([s, w]) => `${s} ≈ ${(w * 100).toFixed(0)}%`)
-    .join(', ');
+  const dz = request.dossier;
+  // 态度比例：有典型看法的话题按各看法占比出（写手从看法出发写、打该看法允许的态度）；没档案回落全局配比。
+  const mixDesc = dz?.viewpoints?.length
+    ? dz.viewpoints
+        .map((v, i) => `${v.name} ≈ ${pct(dz.viewpoints!, i)}% (stances: ${v.stances.join('/')})`)
+        .join(', ')
+    : Object.entries(req<Record<string, number>>(tuning, 'inventory.stanceMix'))
+        .map(([s, w]) => `${s} ≈ ${(w * 100).toFixed(0)}%`)
+        .join(', ');
   const blocks: PromptBlock[] = [];
   blocks.push(blk('topic', '话题', 'dynamic', `${request.topic}\n${request.desc}`, 'topic'));
   if (request.keywords?.length) blocks.push(blk('keywords', '常见说法/关键词', 'dynamic', request.keywords.join('、'), 'keywords'));
+  if (dz?.angles?.length) {
+    blocks.push(blk('angles', '常聊的角度', 'dynamic',
+      dz.angles.map((a, i) => `- ${a.name} (≈${pct(dz.angles!, i)}%): ${a.desc}`).join('\n'), 'angles'));
+  }
+  if (dz?.viewpoints?.length) {
+    blocks.push(blk('viewpoints', '典型看法', 'dynamic',
+      dz.viewpoints.map((v) => `- ${v.name} (stances: ${v.stances.join('/')}): ${v.desc}`).join('\n'), 'viewpoints'));
+  }
+  if (dz?.voice?.trim()) blocks.push(blk('voice', '圈子说话习惯', 'dynamic', dz.voice.trim(), 'voice'));
+  if (request.topicFewshot?.length) {
+    blocks.push(blk('topic_examples', '话题例帖', 'dynamic',
+      request.topicFewshot.map((r) => `【${r.group}】\n${r.examples.map((e) => `- ${e}`).join('\n')}`).join('\n'), 'topic_examples'));
+  }
   blocks.push(blk('cast', '说话人名单', 'dynamic', renderCastLines(request.cast), 'cast'));
   blocks.push(blk('stance_mix', '立场配比', 'dynamic', mixDesc, 'stance_mix'));
   const taskText =

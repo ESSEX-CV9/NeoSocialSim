@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
-import type { InventoryPackageNode, NpcProfile } from '@socialsim/shared';
+import type { InventoryPackageNode, NpcProfile, TopicDossier } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
 import { EntityRegistry } from '../ecs/entity-registry.js';
@@ -11,7 +11,10 @@ import { NpcStateStore } from '../state/npc-state-store.js';
 import { TraceSink } from '../trace/trace-sink.js';
 import { WorldRuntime } from './sm/world-runtime.js';
 import { DEFAULT_FACTION_RIVALS } from './sm/faction-rivals.js';
-import { TopicRegistry, allowedStancesFor, pickPostTopic, topicRelationOf } from './sm/topic-registry.js';
+import { TopicRegistry, allowedStancesFor, pickPostTopic, stancesForAccount, topicRelationOf, type TopicInfo } from './sm/topic-registry.js';
+import { buildCast } from './sm/cast.js';
+import { buildBatchUserMessage } from '../agents/batch.js';
+import { buildReplyBatchUserMessage } from '../agents/reply-batch.js';
 import { relevance } from './sm/intent.js';
 import type { WorldPost } from './sm/world-view.js';
 import type { EngineCtx } from './sm/engine-ctx.js';
@@ -80,11 +83,14 @@ const WORLD = 'consume-smoke';
 const worldDir = path.join(dataDir, 'worlds', WORLD);
 rmSync(worldDir, { recursive: true, force: true });
 mkdirSync(worldDir, { recursive: true });
-writeFileSync(path.join(worldDir, 'evergreen-topics.json'), JSON.stringify({
-  '出cos日常': { desc: 'coser 圈日常', audience: ['coser', '漫展'], keywords: ['出cos', '漫展'] },
-  '产品对线': { desc: '鸣潮玩家的阵地', audience: ['鸣潮'] },
-  '无主话题': { desc: '作者忘了写受众' },
-}), 'utf-8');
+function writeTopic(name: string, dossier: Record<string, unknown>): void {
+  const dir = path.join(worldDir, 'topics', name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'dossier.json'), JSON.stringify({ lifespan: 'evergreen', ...dossier }), 'utf-8');
+}
+writeTopic('出cos日常', { background: 'coser 圈日常', audience: ['coser', '漫展'], keywords: ['出cos', '漫展'] });
+writeTopic('产品对线', { background: '鸣潮玩家的阵地', audience: ['鸣潮'] });
+writeTopic('无主话题', { background: '作者忘了写受众' });
 writeFileSync(path.join(worldDir, 'tuning.json'), JSON.stringify({
   inventory: {
     checkIntervalRealMs: 0,
@@ -154,6 +160,64 @@ async function run(): Promise<void> {
   ok(pickPostTopic(topics, passerby.profile.factions, passerby.profile.interests, rivals, '出cos真开心') === '出cos日常', 'A11c 独有关键词按信号标');
   ok(pickPostTopic(topics, passerby.profile.factions, passerby.profile.interests, rivals, '随手发一条') === undefined, 'A12 路人无信号无 fan 话题→不硬标');
   ok(pickPostTopic(topics, outsider.profile.factions, outsider.profile.interests, rivals, '钓鱼真好玩') === undefined, 'A13 无资格话题→不标');
+
+  console.log('P. 话题档案：指定看法与资料块（docs/m5-topic-dossier.md）');
+  const dossier: TopicDossier = {
+    lifespan: 'evergreen',
+    background: '新机发布的圈子背景介绍正文',
+    voice: '圈内爱说真香',
+    angles: [
+      { name: '晒单', desc: '首发到手晒新机', weight: 3 },
+      { name: '吐槽', desc: '吐槽价格', weight: 1 },
+    ],
+    viewpoints: [
+      { name: '参数党', desc: '只看配置表', weight: 3, stances: ['earnest', 'support', 'neutral'] },
+      { name: '等等党', desc: '永远劝人等降价', weight: 1, stances: ['mock', 'neutral'] },
+    ],
+    audience: ['数码'],
+    pins: [
+      { handle: 'fan_s', viewpoint: '等等党' },
+      { handle: 'walker_s', viewpoint: null },
+      { handle: 'genshin_s', viewpoint: '不存在的看法' },
+    ],
+  };
+  const phone: TopicInfo = {
+    name: '新机发布', audience: ['数码'], keywords: ['新机'], lifespan: 'evergreen', heat: 0.5,
+    dossier, fewshot: [{ group: '晒单', examples: ['首发到手，真香'] }],
+  };
+  const p1 = stancesForAccount(phone, 'fan_s', fan.profile.factions, fan.profile.interests, rivals);
+  ok(p1.pinned && p1.viewpoint === '等等党' && p1.stances.join(',') === 'mock,neutral', 'P1 指定看法：态度集=该看法允许集');
+  const p2 = stancesForAccount(phone, 'walker_s', passerby.profile.factions, passerby.profile.interests, rivals);
+  ok(p2.pinned && p2.stances.length === 0, 'P2 指定不聊：一个字不发');
+  const p3 = stancesForAccount(phone, 'genshin_s', rivalFan.profile.factions, rivalFan.profile.interests, rivals);
+  ok(!p3.pinned && p3.stances.length === 0, 'P3 指定的看法名查不到：回落自动推断（无关=不发言）');
+  // P4 点名即资格 + 优先排入：fan_s 圈子与「数码」受众词无交集，仍进名单且带看法；walker_s 被指定不聊排除。
+  const emptyRoster = { listForCast: () => [] } as unknown as AmbientRoster;
+  const castP = buildCast({ topic: phone, language: 'zh', entities: [outsider, fan, passerby], roster: emptyRoster, rivals, tuning, simNow: NOW });
+  ok(castP.length === 1 && castP[0]!.handle === 'fan_s' && castP[0]!.viewpoint === '等等党', 'P4 点名即资格、指定不聊排除、名单带看法');
+  // P5 受众词空但有指定发言的账号：名单只含被指定者（谁都不能聊的例外=作者点名）。
+  const emptyAud: TopicInfo = { ...phone, audience: [], dossier: { ...dossier, audience: [] } };
+  const castP5 = buildCast({ topic: emptyAud, language: 'zh', entities: [outsider, fan], roster: emptyRoster, rivals, tuning, simNow: NOW });
+  ok(castP5.length === 1 && castP5[0]!.handle === 'fan_s', 'P5 受众空+有点名：只有被指定者进名单');
+  // P6 批量写手输入：档案资料块齐、态度比例按看法占比；话题例帖进块。
+  const msgWith = buildBatchUserMessage(
+    { mode: 'loose', topic: '新机发布', desc: dossier.background!, language: 'zh', posts: 3, cast: castP, dossier, topicFewshot: phone.fewshot! },
+    tuning,
+  );
+  ok(msgWith.includes('<angles>') && msgWith.includes('<viewpoints>') && msgWith.includes('<voice>') && msgWith.includes('<topic_examples>'), 'P6 资料块（角度/看法/说话习惯/话题例帖）进输入');
+  ok(msgWith.includes('参数党 ≈ 75%') && msgWith.includes('等等党 ≈ 25%'), 'P7 态度比例按看法占比出');
+  ok(msgWith.includes('viewpoint: 等等党'), 'P8 名单行标注被指定的看法');
+  // P9 无档案话题回落全局态度比例（inventory.stanceMix）。
+  const msgPlain = buildBatchUserMessage(
+    { mode: 'loose', topic: '出cos日常', desc: '日常', language: 'zh', posts: 3, cast: castP },
+    tuning,
+  );
+  ok(!msgPlain.includes('<angles>') && /attack ≈ \d+%/.test(msgPlain), 'P9 无档案：无资料块、回落全局配比');
+  // P10 现写批话题资料块：有档案给 <topics>，没有不给。
+  const job = { speakerLine: 'x (@x)', parentText: 'a：「b」', stance: 'neutral' as const, topic: '新机发布', language: 'Chinese' };
+  const rMsgWith = buildReplyBatchUserMessage([job], [{ topic: '新机发布', notes: '新机发布的圈子背景介绍正文' }]);
+  const rMsgWithout = buildReplyBatchUserMessage([job]);
+  ok(rMsgWith.includes('<topics>') && rMsgWith.includes('圈子背景介绍正文') && !rMsgWithout.includes('<topics>'), 'P10 现写批带话题资料块（有档案才给）');
 
   console.log('B. 一次性与货架');
   store.insertInventoryItems([

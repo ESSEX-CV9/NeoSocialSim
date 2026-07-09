@@ -109,9 +109,12 @@ const WORLD = 'cascade-smoke';
 const worldDir = path.join(dataDir, 'worlds', WORLD);
 rmSync(worldDir, { recursive: true, force: true });
 mkdirSync(worldDir, { recursive: true });
-writeFileSync(path.join(worldDir, 'evergreen-topics.json'), JSON.stringify({
-  '出cos日常': { desc: 'coser 圈日常', audience: ['coser', '漫展'], keywords: ['cos', '漫展'] },
-}), 'utf-8');
+mkdirSync(path.join(worldDir, 'topics', '出cos日常'), { recursive: true });
+writeFileSync(
+  path.join(worldDir, 'topics', '出cos日常', 'dossier.json'),
+  JSON.stringify({ lifespan: 'evergreen', background: 'coser 圈日常', audience: ['coser', '漫展'], keywords: ['cos', '漫展'] }),
+  'utf-8',
+);
 // 确定性 tuning：固定条数/延迟，便于断言。branchProb 默认 0（C/D/F/G 不受追串干扰）；E 组临时改 1。
 function baseTuning(branchProb: number): unknown {
   return {

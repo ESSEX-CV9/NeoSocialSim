@@ -72,31 +72,6 @@ export interface InventoryItemView {
   retired: boolean;
 }
 
-/**
- * 长青话题定义（作者写在 `data/worlds/<id>/evergreen-topics.json`，键 = 话题名）：
- * 这个世界的人经常聊、几乎不过期的题材。批量生成按它补水。
- */
-export interface EvergreenTopicDef {
-  /** 写给批量写手看的话题说明（人话，讲清这个话题下大家一般聊什么、什么口吻）。 */
-  desc: string;
-  /**
-   * 这个话题是哪群人聊的（词汇 = 账号 factions/interests 的同一套词，如 ["coser", "二次元"]）。
-   * 账号兴趣与之有交集才有资格领该话题的顶层帖库存；也供"帖子与我相关吗"的判定经它对上兴趣。
-   * 缺省/空 = 谁都不能领（同 Pool.allowedModes 先例：显式列举，不靠规则推断）。
-   */
-  audience?: string[];
-  /** 可选：参考关键词 / 常见说法，帮写手贴住世界口味。 */
-  keywords?: string[];
-  /**
-   * 可选：该话题库存的语言（语言码，如 zh/en/ja/ko）。缺省 = 世界默认语言。
-   * 生成时批量写手按此语言书写、入库打此标记、发布时挑同语言账号发出。
-   */
-  language?: string;
-  /** 可选：水位覆盖（缺省用 tuning inventory.watermark）。回复不入库存（v2 点火现写），故只有顶层帖水位。 */
-  watermark?: { standalone?: number };
-}
-export type EvergreenTopicsFile = Record<string, EvergreenTopicDef>;
-
 /** 控制口库存查询（编辑器库存观察面板经编辑器后端代理）。 */
 export interface InventoryListRequest {
   topic?: string;

@@ -17,6 +17,7 @@ export * from './types/param-refs.js';
 export * from './types/lifeline.js';
 export * from './types/npc-params.js';
 export * from './types/inventory.js';
+export * from './types/topic-dossier.js';
 export * from './types/ambient.js';
 export * from './types/agent-prompts.js';
 export * from './handle-guard.js';

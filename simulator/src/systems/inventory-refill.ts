@@ -1,6 +1,4 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import type { EvergreenTopicsFile, InventoryPackageNode } from '@socialsim/shared';
+import type { InventoryPackageNode } from '@socialsim/shared';
 import type { LlmResolver } from '../llm/registry.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
 import type { TuningService } from '../tuning/tuning-service.js';
@@ -12,6 +10,7 @@ import type { AmbientRoster } from '../ambient/ambient-roster.js';
 import type { WorldRuntime } from './sm/world-runtime.js';
 import type { FactionRivals } from './sm/faction-rivals.js';
 import type { TopicInfo } from './sm/topic-registry.js';
+import { loadTopicDossiers } from './sm/topic-dossier-files.js';
 import { buildCast, type CastMember } from './sm/cast.js';
 import { buildBatchUserMessage, runBatchGeneration, type BatchRequest, type BatchLooseItem } from '../agents/batch.js';
 import { loadIdentity } from '../ambient/identity/word-banks.js';
@@ -19,9 +18,9 @@ import { req } from './sm/util.js';
 import { logger } from '../logger.js';
 
 /**
- * 库存水位补水（v2 有主生成，设计 docs/llm-layer/m5-content-production.md §3）：
- * 两源——**长青话题**（世界文件 `data/worlds/<id>/evergreen-topics.json`，作者写）与
- * **活跃话题**（world.db topics 表 active 条目，作者/将来 GM 注入）。
+ * 库存水位补水（v2 有主生成，设计 docs/llm-layer/m5-content-production.md §3；话题资料见 docs/m5-topic-dossier.md）：
+ * 两源——**长期话题**（话题文件夹 `data/worlds/<id>/topics/<话题名>/`，作者经编辑器写）与
+ * **活跃话题**（world.db topics 表 active 条目，按标题关联同名话题文件夹取厚资料）。
  * 批次按话题组织、条目按说话人绑定：补货前引擎组说话人名单（cast，硬约束查表筛——
  * 见 sm/cast.ts），批量调用替名单各人写各的，产出带归属入库；名单外的新素描当场实体化
  * （生成器出皮 + 建号 + 入册），无素描老号的懒补素描回灌人口册。
@@ -90,14 +89,35 @@ export class InventoryRefill implements System {
     const wm = req<{ standalone: number }>(this.tuning, 'inventory.watermark');
     const batchSize = req<{ posts: number }>(this.tuning, 'inventory.batchSize');
 
-    // 长青话题：世界文件（作者写；无文件 = 该世界不用长青库存，静默跳过）
-    const evergreen = this.readEvergreenTopics(worldId);
-    for (const [name, def] of Object.entries(evergreen)) {
+    // 话题文件夹：长期话题直接补水；一时档案存表待与活跃行关联。
+    const dossiers = loadTopicDossiers(this.dataDir, worldId);
+    const dossierByName = new Map(dossiers.map((d) => [d.name, d]));
+    for (const { name, dossier: def, fewshot } of dossiers) {
+      if (def.lifespan === 'topical') continue; // 一时话题的档案：等下面按活跃行标题关联
       if (this.store.countInventory(name, 'standalone') < (def.watermark?.standalone ?? wm.standalone)) {
         const language = def.language ?? this.defaultLang(worldId);
-        const topic: TopicInfo = { name, audience: def.audience ?? [], keywords: def.keywords ?? [], lifespan: 'evergreen', heat: 0 };
+        const desc = def.background?.trim() || `关于「${name}」的日常讨论`;
+        const topic: TopicInfo = {
+          name,
+          audience: def.audience ?? [],
+          keywords: def.keywords ?? [],
+          lifespan: 'evergreen',
+          heat: 0,
+          dossier: def,
+          fewshot,
+        };
         this.fire(
-          { mode: 'loose', topic: name, desc: def.desc, ...(def.keywords ? { keywords: def.keywords } : {}), language, posts: batchSize.posts, cast: [] },
+          {
+            mode: 'loose',
+            topic: name,
+            desc,
+            ...(def.keywords ? { keywords: def.keywords } : {}),
+            language,
+            posts: batchSize.posts,
+            cast: [],
+            dossier: def,
+            ...(fewshot.length ? { topicFewshot: fewshot } : {}),
+          },
           topic,
           'evergreen',
           undefined,
@@ -116,14 +136,25 @@ export class InventoryRefill implements System {
     }
     const pkgTarget = req<number>(this.tuning, 'inventory.activeTopicPackages');
     const pkgReplies = req<[number, number]>(this.tuning, 'inventory.packageReplies');
-    const activeLang = this.defaultLang(worldId); // 活跃话题（world.db topics 表）暂无语言字段，用世界默认语言
     for (const t of active) {
-      const desc = t.description?.trim() || `平台上最近的活跃话题「${t.title}」`;
-      const keywords = Array.isArray(t.tags) && t.tags.length ? t.tags : undefined;
-      const topic: TopicInfo = { name: t.title, audience: t.tags ?? [], keywords: t.tags ?? [], lifespan: 'topical', heat: t.heat ?? 0, sourceTopicId: t.id };
-      if (this.store.countInventory(t.title, 'standalone') < wm.standalone) {
+      // 有同名档案的活跃话题带厚资料：背景/受众/关键词/语言档案优先，缺省回落 topics 行。
+      const dz = dossierByName.get(t.title);
+      const desc = dz?.dossier.background?.trim() || t.description?.trim() || `平台上最近的活跃话题「${t.title}」`;
+      const keywords = dz?.dossier.keywords?.length ? dz.dossier.keywords : Array.isArray(t.tags) && t.tags.length ? t.tags : undefined;
+      const activeLang = dz?.dossier.language ?? this.defaultLang(worldId);
+      const topic: TopicInfo = {
+        name: t.title,
+        audience: dz?.dossier.audience?.length ? dz.dossier.audience : t.tags ?? [],
+        keywords: keywords ?? t.tags ?? [],
+        lifespan: 'topical',
+        heat: t.heat ?? 0,
+        sourceTopicId: t.id,
+        ...(dz ? { dossier: dz.dossier, fewshot: dz.fewshot } : {}),
+      };
+      const dossierExtras = dz ? { dossier: dz.dossier, ...(dz.fewshot.length ? { topicFewshot: dz.fewshot } : {}) } : {};
+      if (this.store.countInventory(t.title, 'standalone') < (dz?.dossier.watermark?.standalone ?? wm.standalone)) {
         this.fire(
-          { mode: 'loose', topic: t.title, desc, ...(keywords ? { keywords } : {}), language: activeLang, posts: batchSize.posts, cast: [] },
+          { mode: 'loose', topic: t.title, desc, ...(keywords ? { keywords } : {}), language: activeLang, posts: batchSize.posts, cast: [], ...dossierExtras },
           topic,
           'topical',
           t.id,
@@ -133,24 +164,13 @@ export class InventoryRefill implements System {
       const pkgCount = this.store.listInventory({ topic: t.title, kind: 'package' }).items.length;
       if (pkgCount < pkgTarget) {
         this.fire(
-          { mode: 'package', topic: t.title, desc, ...(keywords ? { keywords } : {}), language: activeLang, replies: pkgReplies, cast: [] },
+          { mode: 'package', topic: t.title, desc, ...(keywords ? { keywords } : {}), language: activeLang, replies: pkgReplies, cast: [], ...dossierExtras },
           topic,
           'topical',
           t.id,
           simNow,
         );
       }
-    }
-  }
-
-  private readEvergreenTopics(worldId: string): EvergreenTopicsFile {
-    try {
-      let text = fs.readFileSync(path.join(this.dataDir, 'worlds', worldId, 'evergreen-topics.json'), 'utf-8');
-      if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
-      const parsed = JSON.parse(text) as EvergreenTopicsFile;
-      return parsed && typeof parsed === 'object' ? parsed : {};
-    } catch {
-      return {};
     }
   }
 

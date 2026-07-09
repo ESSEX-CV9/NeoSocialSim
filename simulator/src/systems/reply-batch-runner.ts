@@ -14,7 +14,7 @@ import { maybeBranchReaction } from './sm/cascade.js';
 import type { AttentionTier } from './sm/attention.js';
 import { renderSimSketch } from './sm/cast.js';
 import { modeForIntent } from './sm/content.js';
-import { runReplyBatch, type ReplyJob } from '../agents/reply-batch.js';
+import { runReplyBatch, type ReplyJob, type ReplyTopicNote } from '../agents/reply-batch.js';
 import { languageEnName } from '../prompt/content-language.js';
 import { req } from './sm/util.js';
 import { logger } from '../logger.js';
@@ -131,7 +131,18 @@ export class ReplyBatchRunner {
             language: languageEnName(lang),
           };
         });
-        const texts = await runReplyBatch(resolved.provider, resolved.model, this.scheduler, ctx.tuning, jobs);
+        // 话题资料：批内出现的话题若有档案，把背景与说话习惯给写手（回帖人跟发帖人是同一个圈子）。
+        const topicNotes: ReplyTopicNote[] = [];
+        const notedTopics = new Set<string>();
+        for (const jj of jobs) {
+          if (!jj.topic || jj.topic === '(none)' || notedTopics.has(jj.topic)) continue;
+          notedTopics.add(jj.topic);
+          const dz = ctx.topics?.get(jj.topic)?.dossier;
+          if (!dz) continue;
+          const parts = [dz.background?.trim(), dz.voice?.trim() ? `圈子说话习惯：${dz.voice.trim()}` : undefined].filter(Boolean);
+          if (parts.length) topicNotes.push({ topic: jj.topic, notes: parts.join('\n') });
+        }
+        const texts = await runReplyBatch(resolved.provider, resolved.model, this.scheduler, ctx.tuning, jobs, topicNotes);
         let committed = 0;
         for (let i = 0; i < batch.length; i++) {
           const text = texts[i];

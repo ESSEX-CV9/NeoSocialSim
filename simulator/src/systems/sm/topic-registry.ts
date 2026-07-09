@@ -1,7 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import type { EvergreenTopicsFile, InventoryStance } from '@socialsim/shared';
+import type { InventoryStance, TopicDossier, TopicFewshotRow } from '@socialsim/shared';
 import { INVENTORY_STANCES } from '@socialsim/shared';
+import { loadTopicDossiers } from './topic-dossier-files.js';
 import type { ApiClient } from '../../api-client.js';
 import type { TuningService } from '../../tuning/tuning-service.js';
 import { isRivalScene, type FactionRivals } from './faction-rivals.js';
@@ -16,7 +15,8 @@ import { logger } from '../../logger.js';
  *  ② 立场门（自家不骂 / 对家只踩 / 路人随意）；
  *  ③ 相关性（intent.relevance：库存帖的 scene=话题名，经受众词对上兴趣，否则没人刷得到它）。
  *
- * 两源：长青 = 世界文件 evergreen-topics.json 的 audience 字段；活跃 = world.db topics 表的 tags 列。
+ * 两源：长期 = 话题文件夹 topics/<话题名>/（档案声明 lifespan='evergreen'）；活跃 = world.db topics 表，
+ * 按标题关联同名档案文件夹（有档案的活跃话题带厚资料，audience/keywords 档案优先、缺省回落 tags）。
  * 受众缺省/空 = 谁都不能领（同 Pool.allowedModes 先例：显式列举，不靠规则推断）。
  * 刷新按真实时间节流（复用 inventory.checkIntervalRealMs）；活跃源拉取失败保留上次快照。
  */
@@ -33,6 +33,10 @@ export interface TopicInfo {
   stage?: string;
   /** 活跃话题来源（world.db topics 表 id）；长青无。 */
   sourceTopicId?: number;
+  /** 话题档案（有档案的话题带上；厚资料与指定看法在生成侧消费）。 */
+  dossier?: TopicDossier;
+  /** 话题例帖库行。 */
+  fewshot?: TopicFewshotRow[];
 }
 
 export class TopicRegistry {
@@ -74,34 +78,36 @@ export class TopicRegistry {
     // 长青话题的默认热度（暖档→氛围号发长青帖=mid，见 attention.classifyTier）。
     const evergreenHeat = this.tuning.get<number>('attention.evergreenHeat') ?? 0.5;
     const next = new Map<string, TopicInfo>();
-    try {
-      let text = fs.readFileSync(path.join(this.dataDir, 'worlds', worldId, 'evergreen-topics.json'), 'utf-8');
-      if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
-      const parsed = JSON.parse(text) as EvergreenTopicsFile;
-      for (const [name, def] of Object.entries(parsed ?? {})) {
-        next.set(name, {
-          name,
-          audience: Array.isArray(def.audience) ? def.audience : [],
-          keywords: Array.isArray(def.keywords) ? def.keywords : [],
+    // 话题文件夹：lifespan='evergreen' 的直接成条目；'topical' 的只作档案、等同名活跃行来关联。
+    const dossierByName = new Map<string, { dossier: TopicDossier; fewshot: TopicFewshotRow[] }>();
+    for (const d of loadTopicDossiers(this.dataDir, worldId)) {
+      dossierByName.set(d.name, { dossier: d.dossier, fewshot: d.fewshot });
+      if (d.dossier.lifespan !== 'topical') {
+        next.set(d.name, {
+          name: d.name,
+          audience: Array.isArray(d.dossier.audience) ? d.dossier.audience : [],
+          keywords: Array.isArray(d.dossier.keywords) ? d.dossier.keywords : [],
           lifespan: 'evergreen',
           heat: evergreenHeat,
+          dossier: d.dossier,
+          fewshot: d.fewshot,
         });
       }
-    } catch {
-      /* 无文件 = 该世界不用长青话题 */
     }
     try {
       const r = await this.api.getActiveTopics(this.adminToken);
       for (const t of (r.topics ?? []) as Array<{ id: number; title: string; tags?: string[]; heat?: number; stage?: string }>) {
         const tags = Array.isArray(t.tags) ? t.tags : [];
+        const dz = dossierByName.get(t.title);
         next.set(t.title, {
           name: t.title,
-          audience: tags,
-          keywords: tags,
+          audience: dz?.dossier.audience?.length ? dz.dossier.audience : tags,
+          keywords: dz?.dossier.keywords?.length ? dz.dossier.keywords : tags,
           lifespan: 'topical',
           heat: typeof t.heat === 'number' ? t.heat : evergreenHeat,
           ...(t.stage !== undefined ? { stage: t.stage } : {}),
           sourceTopicId: t.id,
+          ...(dz ? { dossier: dz.dossier, fewshot: dz.fewshot } : {}),
         });
       }
     } catch (err) {
@@ -123,6 +129,37 @@ export function topicRelationOf(topic: TopicInfo, factions: string[], interests:
   if (topic.audience.some((w) => isRivalScene(w, factions, rivals))) return 'rival';
   if (topic.audience.some((w) => interests.includes(w))) return 'passerby';
   return 'none';
+}
+
+/**
+ * 作者指定看法的查询（docs/m5-topic-dossier.md §二"谁会聊，以及作者指定谁怎么聊"）：
+ * 返回该账号在此话题下被指定的看法（含允许态度集），'silent' = 指定不聊，null = 没被指定。
+ * 指定的看法名在档案里查不到（作者改档后遗留）按没被指定处理，回落自动推断。
+ */
+export function pinFor(
+  topic: TopicInfo,
+  handle: string,
+): { viewpoint: string; stances: readonly InventoryStance[] } | 'silent' | null {
+  const h = handle.replace(/^@/, '').toLowerCase();
+  const pin = topic.dossier?.pins?.find((p) => p.handle.replace(/^@/, '').toLowerCase() === h);
+  if (!pin) return null;
+  if (pin.viewpoint === null) return 'silent';
+  const vp = topic.dossier?.viewpoints?.find((v) => v.name === pin.viewpoint);
+  return vp && vp.stances.length ? { viewpoint: vp.name, stances: vp.stances } : null;
+}
+
+/** 账号在该话题下的允许态度集与看法归属：先查作者指定，没指定走圈子推断。stances 空 = 不发言。 */
+export function stancesForAccount(
+  topic: TopicInfo,
+  handle: string,
+  factions: string[],
+  interests: string[],
+  rivals: FactionRivals,
+): { stances: readonly InventoryStance[]; viewpoint?: string; pinned: boolean } {
+  const pin = pinFor(topic, handle);
+  if (pin === 'silent') return { stances: [], pinned: true };
+  if (pin) return { stances: pin.stances, viewpoint: pin.viewpoint, pinned: true };
+  return { stances: allowedStancesFor(topicRelationOf(topic, factions, interests, rivals)), pinned: false };
 }
 
 /**

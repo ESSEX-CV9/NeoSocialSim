@@ -83,8 +83,15 @@ export function replyBatchToolDefs(): ToolDefinition[] {
   return [SUBMIT_REPLIES];
 }
 
+/** 某话题的背景资料（有话题档案时给：回帖的人跟发帖的人是同一个圈子，写手也该知道这圈子的事）。 */
+export interface ReplyTopicNote {
+  topic: string;
+  /** 背景介绍 + 圈子说话习惯（作者语言，渲染好的正文）。 */
+  notes: string;
+}
+
 /** 组装用户消息（导出供冒烟断言与审计）。 */
-export function buildReplyBatchUserMessage(jobs: ReplyJob[], ov?: AgentPromptOverride): string {
+export function buildReplyBatchUserMessage(jobs: ReplyJob[], topicNotes?: ReplyTopicNote[], ov?: AgentPromptOverride): string {
   const lines = jobs.map((j, i) => {
     const parts = [
       `[${i + 1}] speaker: ${j.speakerLine}`,
@@ -94,10 +101,13 @@ export function buildReplyBatchUserMessage(jobs: ReplyJob[], ov?: AgentPromptOve
     ];
     return parts.join('\n');
   });
-  const blocks: PromptBlock[] = [
-    blk('jobs', '任务清单', 'dynamic', lines.join('\n'), 'jobs'),
-    blk('task', '任务', 'static', 'Write the replies now. Submit them in one submit_replies call; skip any job that does not work.', 'task'),
-  ];
+  const blocks: PromptBlock[] = [];
+  if (topicNotes?.length) {
+    blocks.push(blk('topics', '话题资料', 'dynamic',
+      topicNotes.map((t) => `## ${t.topic}\n${t.notes}`).join('\n\n'), 'topics'));
+  }
+  blocks.push(blk('jobs', '任务清单', 'dynamic', lines.join('\n'), 'jobs'));
+  blocks.push(blk('task', '任务', 'static', 'Write the replies now. Submit them in one submit_replies call; skip any job that does not work.', 'task'));
   return renderXml(applyPromptOverrides('user', blocks, ov));
 }
 
@@ -126,6 +136,7 @@ export async function runReplyBatch(
   scheduler: LLMScheduler,
   tuning: TuningService,
   jobs: ReplyJob[],
+  topicNotes?: ReplyTopicNote[],
   ov?: AgentPromptOverride,
 ): Promise<(string | null)[]> {
   const eff = ov ?? (tuning.worldId ? resolveAgentOverride(tuning.root, tuning.worldId, 'reply_batch') : undefined);
@@ -133,7 +144,7 @@ export async function runReplyBatch(
   const res = await scheduler.enqueue('low', `ReplyBatch:${jobs.length}`, () =>
     provider.chat({
       system: buildReplyBatchSystem(eff),
-      messages: [{ role: 'user', content: buildReplyBatchUserMessage(jobs, eff) }],
+      messages: [{ role: 'user', content: buildReplyBatchUserMessage(jobs, topicNotes, eff) }],
       tools: applyToolOverrides([SUBMIT_REPLIES], eff),
       model,
       maxTokens,
