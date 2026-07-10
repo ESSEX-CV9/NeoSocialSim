@@ -21,6 +21,8 @@ export interface PostFormCategory {
   mediaProb: number;
   /** 配图张数区间 [min, max]（命中配图时在区间内均匀取整）。 */
   mediaCount: [number, number];
+  /** 媒体形态（缺省=图片；'video' = 视频帖，命中时措辞方拿到的是视频搜索工具）。 */
+  mediaKind?: 'video';
 }
 
 /** 全局注册表：类别名 → 定义。 */

@@ -18,10 +18,11 @@ export function getOrCreateEdge(entity: Entity, otherId: string, simTime: number
   return e;
 }
 
-type ImpactKind = 'liked' | 'replied_friendly' | 'replied_neutral' | 'replied_hostile';
+type ImpactKind = 'liked' | 'reposted' | 'replied_friendly' | 'replied_neutral' | 'replied_hostile';
 
-function impactKey(kind: 'liked' | 'replied', sentiment?: Sentiment): ImpactKind {
+function impactKey(kind: 'liked' | 'replied' | 'reposted', sentiment?: Sentiment): ImpactKind {
   if (kind === 'liked') return 'liked';
+  if (kind === 'reposted') return 'reposted';
   return sentiment === 'friendly'
     ? 'replied_friendly'
     : sentiment === 'hostile'
@@ -33,7 +34,7 @@ function impactKey(kind: 'liked' | 'replied', sentiment?: Sentiment): ImpactKind
 export function applyInteraction(
   entity: Entity,
   otherId: string,
-  kind: 'liked' | 'replied',
+  kind: 'liked' | 'replied' | 'reposted',
   simTime: number,
   tuning: TuningService,
   sentiment?: Sentiment,

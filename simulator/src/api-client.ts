@@ -118,6 +118,23 @@ export class ApiClient {
     await this.delete(`/api/users/${encodeURIComponent(handle)}/follow`, token);
   }
 
+  /** 视频关键字搜索（GET /api/video/search → { results }：url/title/thumbnail/durationMs/source）。yt-dlp 未装等不可用时抛错。 */
+  async videoSearch(token: string, q: string, source?: string): Promise<{ results: any[] }> {
+    const params = new URLSearchParams({ q });
+    if (source) params.set('source', source);
+    return await this.get(`/api/video/search?${params}`, token);
+  }
+
+  /** 引入外站视频（POST /api/video/ingest）。嵌入站回 { embed: { embedUrl } }（无任务）；其余回 { task }（异步，轮询 videoTask）。 */
+  async videoIngest(token: string, url: string, mode: 'auto' | 'download' | 'stream' = 'auto'): Promise<{ embed?: { embedUrl: string }; task?: { id: string } }> {
+    return (await this.post('/api/video/ingest', { url, mode }, token)) as { embed?: { embedUrl: string }; task?: { id: string } };
+  }
+
+  /** 查一个视频引入任务（GET /api/video/tasks/:id → { task }：status done 时带 media.id）。 */
+  async videoTask(token: string, id: string): Promise<{ task: { status: string; media?: { id: number | string }; errorMessage?: string } }> {
+    return await this.get(`/api/video/tasks/${encodeURIComponent(id)}`, token);
+  }
+
   /** 某用户的关注列表（GET /api/users/:handle/following，游标分页 { items, nextCursor }，UserSummary 带 id/handle）。 */
   async getFollowing(handle: string, limit = 50, cursor?: string, token?: string): Promise<{ items: any[]; nextCursor: string | null }> {
     const params = new URLSearchParams({ limit: String(limit) });

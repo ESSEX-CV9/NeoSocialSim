@@ -27,6 +27,8 @@ export interface SampledForm {
   lengthTier: string;
   /** 0 = 本帖不配图（不注入媒体工具）。 */
   mediaCount: number;
+  /** 媒体形态（缺省=图；'video' = 抽中视频帖，注入闸带 kind、措辞方拿到 search_video）。 */
+  mediaKind?: 'video';
 }
 
 function readJsonFile<T>(filePath: string, fallback: T): T {
@@ -92,7 +94,7 @@ export function samplePostForm(
     const [lo, hi] = picked.mediaCount;
     mediaCount = Math.max(1, lo + Math.floor(rng() * Math.max(1, hi - lo + 1)));
   }
-  return { category: picked.name, desc: picked.desc, lengthTier, mediaCount };
+  return { category: picked.name, desc: picked.desc, lengthTier, mediaCount, ...(mediaCount > 0 && picked.mediaKind === 'video' ? { mediaKind: 'video' as const } : {}) };
 }
 
 /** 发帖成功后记一笔形态使用（近期降权的数据源；随内态持久化，上限 forms.recentWindow）。 */

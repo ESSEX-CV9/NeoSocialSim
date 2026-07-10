@@ -6,7 +6,7 @@ import { clamp, req } from './util.js';
 import { rivalTopicFor } from './content.js';
 import { decideReplyIntent, relevance, sentimentOfIntent } from './intent.js';
 import { addMemory, repliedToRecently } from './memory.js';
-import { applyInteraction, relationshipPull } from './relationship.js';
+import { affinityTo, applyInteraction, relationshipPull } from './relationship.js';
 import { applyMoodEvent, energyCosts, spendEnergy } from './mood.js';
 import { isOnline, setState, usesLlmContent } from './activity.js';
 import { noteSceneSeen, topicSaturationMult } from './topic.js';
@@ -87,6 +87,58 @@ export async function doLike(entity: Entity, post: WorldPost, ctx: EngineCtx): P
     targetPostId: post.id,
   });
   ctx.log(`👍 ${entity.profile.displayName} 赞了 ${author?.profile.displayName ?? post.authorId} 的帖`);
+}
+
+/**
+ * 转发：写真站（幂等开关）→ 被转作者（若被驱动）心情 +、涨粉、关系刷新、进近身事件流水。
+ * 转发在真实平台是高频行为（m5-behavior-parity §2）——量感由调用方的概率/占比管，这里只管执行与后果。
+ */
+export async function doRepost(entity: Entity, post: WorldPost, ctx: EngineCtx): Promise<boolean> {
+  if (entity.flags.reposted.has(post.id) || post.authorId === entity.profile.userId) return false;
+  const token = entity.auth?.token;
+  if (!token) return false;
+  try {
+    await ctx.api.repost(token, post.id);
+  } catch (err) {
+    ctx.log(`转发失败 @${entity.profile.handle}: ${String(err)}`);
+    return false;
+  }
+  entity.flags.reposted.add(post.id);
+  applyInteraction(entity, post.authorId, 'reposted', ctx.simNow, ctx.tuning);
+  await maybeFollowAfterInteraction(entity, post, ctx);
+  const author = ctx.entityMap.get(post.authorId);
+  if (author) {
+    applyMoodEvent(author, 'ownPostReposted', ctx.tuning);
+    gainFollowers(author, 'repost', ctx.tuning); // 被转发是最强的传播信号，涨粉比被赞多
+    recordNpcEvent(author, {
+      kind: 'repost_received',
+      simTime: ctx.simNow,
+      description: `${entity.profile.displayName} (@${entity.profile.handle}) 转发了你那条「${post.text}」`,
+      fromUserId: entity.profile.userId,
+      fromHandle: entity.profile.handle,
+      postId: post.id,
+    }, ctx.statusQueue, ctx.tuning, false);
+  }
+  ctx.trace.emit({
+    at: Date.now(),
+    simTime: ctx.simNow,
+    entity: entity.profile.handle,
+    action: 'repost',
+    activityState: entity.activity.state,
+    targetPostId: post.id,
+  });
+  ctx.log(`🔁 ${entity.profile.displayName} 转发了 ${author?.profile.displayName ?? post.authorId} 的帖`);
+  return true;
+}
+
+/**
+ * 级联位的转发尝试（cascade-scheduler 按 cascade.repostShare 混入）：转发≈背书，
+ * 对家场景的帖或对作者好感为负不转（把反应位还给回复路径），其余直接转。
+ */
+export async function tryCascadeRepost(entity: Entity, post: WorldPost, ctx: EngineCtx): Promise<boolean> {
+  if (isRivalScene(post.scene, entity.profile.factions, ctx.rivals)) return false;
+  if (affinityTo(entity, post.authorId) < 0) return false;
+  return doRepost(entity, post, ctx);
 }
 
 /**
@@ -293,6 +345,24 @@ export async function browseAndReact(entity: Entity, ctx: EngineCtx, rng: () => 
   const likeCand = candidates.find((x) => !entity.flags.liked.has(x.post.id));
   if (likeCand && rng() < likeBase * Math.min(1, likeCand.rel) * likeCand.vis * likeCand.sat) {
     await doLike(entity, likeCand.post, ctx);
+  }
+
+  // 顺手转（至多一转）：转发≈背书，门槛比赞高（更相关、非对家、对作者好感非负），
+  // 概率=基准 × 好感加成——同圈子熟人互转的常态从加成里涌现（m5-behavior-parity §2，不人为压罕见）。
+  const repostMin = req<number>(ctx.tuning, 'reaction.repostMinRelevance');
+  const repostCand = candidates.find(
+    (x) =>
+      x.rel >= repostMin &&
+      !entity.flags.reposted.has(x.post.id) &&
+      !isRivalScene(x.post.scene, entity.profile.factions, ctx.rivals) &&
+      affinityTo(entity, x.post.authorId) >= 0,
+  );
+  if (repostCand) {
+    const boost = req<number>(ctx.tuning, 'reaction.repostAffinityBoost');
+    const aff = Math.max(0, affinityTo(entity, repostCand.post.authorId));
+    const p = req<number>(ctx.tuning, 'reaction.repostBaseProb')
+      * Math.min(1, repostCand.rel) * repostCand.vis * repostCand.sat * (1 + (aff / 100) * boost);
+    if (rng() < p) await doRepost(entity, repostCand.post, ctx);
   }
 }
 

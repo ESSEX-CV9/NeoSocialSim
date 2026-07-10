@@ -58,11 +58,14 @@ export function buildTask(request: ContentRequest, target?: PromptTarget): strin
     const bound = Object.values(request.topic.bindings);
     parts.push(`Topic: ${request.topic.scene}${bound.length ? `, around ${bound.join('、')}` : ''}.`);
   }
-  // 配图张数是引擎的形态决定（§6.2）；执行靠注入的媒体工具，任务块只交代要求。不配图时无此行也无工具。
+  // 配图/配视频是引擎的形态决定（§6.2）；执行靠注入的媒体工具，任务块只交代要求。不配时无此行也无工具。
   if (request.media) {
     parts.push(
-      `Attach about ${request.media.count} image(s): pick them with the media tools first (attach_media by candidate number), then write the text. ` +
-        'Fewer is fine if nothing fits — but an image you did not attach does not exist, so never reference it in the text.',
+      request.media.kind === 'video'
+        ? 'Attach one video: search with search_video, pick with attach_media by candidate number (embeddable sites become a link card appended to your text automatically), then write the text. ' +
+            'If nothing fits or ingest fails, post without video — never reference a video you did not attach.'
+        : `Attach about ${request.media.count} image(s): pick them with the media tools first (attach_media by candidate number), then write the text. ` +
+            'Fewer is fine if nothing fits — but an image you did not attach does not exist, so never reference it in the text.',
     );
   }
   return parts.join('\n');
@@ -148,6 +151,8 @@ export class LlmContentSource implements ContentSource {
             vision: new MediaVision(this.llm, this.api, ctx.tuning),
             // 直接看图（§6.4 第 4 层）：作者开关 + 本次写手模型带能看图标记
             directVision: this.llm.media().directVision && rp.vision === true,
+            // 视频工具（m5-behavior-parity §3）：纯 LLM 恒有；半 LLM 只在形态抽中"视频帖"时递进去
+            includeVideo: entity.profile.drivingMode === 'pure_llm' || request.media?.kind === 'video',
           }),
           session,
           toolContext: { token: entity.auth.token, adminToken: this.adminToken, userId: entity.profile.userId, handle: entity.profile.handle },

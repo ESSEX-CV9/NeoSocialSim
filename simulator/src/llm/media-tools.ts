@@ -4,7 +4,7 @@ import type { ToolExecutor, ToolContext, ToolResult } from './tools.js';
 import type { ApiClient } from '../api-client.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { NpcStateStore } from '../state/npc-state-store.js';
-import { searchMedia, readLineMedia, attachMedia } from './tool-defs.js';
+import { searchMedia, searchVideo, readLineMedia, attachMedia } from './tool-defs.js';
 import { fetchThumbImages, type MediaVision } from './vision.js';
 import { req } from '../systems/sm/util.js';
 
@@ -26,6 +26,10 @@ import { req } from '../systems/sm/util.js';
 /** 一个媒体候选。lineId 存在时表示来自生活线素材：入库后把 mediaId 回写到该条目的引用上。 */
 export interface MediaCandidate {
   n: number;
+  /** 视频候选（search_video 产）：url 是视频页面地址，attach 时经 /api/video/ingest 引入（嵌入卡或下载入库）。缺省=图片。 */
+  kind?: 'video';
+  /** 视频时长展示串（如 03:25）。 */
+  duration?: string;
   /** 展示名（搜图结果的 title / 生活线素材的 note）。 */
   label: string;
   /** 来源（图源名，或「生活线素材」）。 */
@@ -54,6 +58,8 @@ export class MediaSession {
   private candidates = new Map<number, MediaCandidate>();
   private nextN = 1;
   readonly attachments: { mediaId: string; label: string }[] = [];
+  /** 已选定的嵌入视频链接（发出时附在正文末尾，网站渲染成播放卡片；一帖至多一段）。 */
+  readonly embedUrls: string[] = [];
 
   register(c: Omit<MediaCandidate, 'n'>): MediaCandidate {
     const cand: MediaCandidate = { ...c, n: this.nextN++ };
@@ -111,9 +117,25 @@ export function shapeSearchResults(
   }));
 }
 
-export function mediaToolDefs(): ToolDefinition[] {
-  return [searchMedia, readLineMedia, attachMedia];
+export function mediaToolDefs(includeVideo = false): ToolDefinition[] {
+  return includeVideo ? [searchMedia, searchVideo, readLineMedia, attachMedia] : [searchMedia, readLineMedia, attachMedia];
 }
+
+/** 把已选的嵌入视频链接附到正文末尾（链接卡由网站渲染；正文里已出现的不重复附）。提交链单点调用。 */
+export function withEmbeds(text: string, session: MediaSession): string {
+  const extra = session.embedUrls.filter((u) => !text.includes(u));
+  return extra.length ? `${text}\n${extra.join('\n')}` : text;
+}
+
+function fmtDuration(ms: number): string {
+  const s = Math.round(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 export interface MediaToolOptions {
   /** 生活线素材读写（read_line_media 与入库回写引用）。 */
@@ -123,6 +145,8 @@ export interface MediaToolOptions {
   vision?: MediaVision;
   /** 直接看图（§6.4 第 4 层）：调用方按 media().directVision + 写手模型能看图 决定；开着时工具结果携带候选缩略图。 */
   directVision?: boolean;
+  /** 视频工具（m5-behavior-parity §3）：纯 LLM 恒开；半 LLM 仅当本次形态抽中"视频帖"（注入闸 media.kind='video'）。 */
+  includeVideo?: boolean;
 }
 
 /**
@@ -186,6 +210,36 @@ export function createMediaToolExecutor(
           await captionCandidates(cands);
           const tagLimit = req<number>(tuning, 'media.tagsPerCandidate');
           return withThumbs(JSON.stringify(cands.map((c) => shapeRow(c, tagLimit))), cands);
+        }
+        case 'search_video': {
+          const query = String(input.query ?? '').trim();
+          if (!query) return JSON.stringify({ error: 'query 必填' });
+          let results: Array<{ url?: string; title?: string; thumbnail?: string | null; durationMs?: number | null; source?: string; uploader?: string }>;
+          try {
+            results = ((await api.videoSearch(ctx.token, query, typeof input.source === 'string' && input.source ? input.source : undefined)).results ?? []);
+          } catch (err) {
+            // yt-dlp 未装等：老实报不可用，不阻塞发帖（工具在面上但诚实报状态）
+            return JSON.stringify({ error: `视频搜索当前不可用（${String(err)}）——可换关键词再试，或不带视频发` });
+          }
+          const limit = req<number>(tuning, 'media.searchLimit');
+          if (!results.length) return JSON.stringify({ results: [], note: '没搜到，可换关键词或换源再试' });
+          const cands = results.slice(0, limit).filter((r) => r.url).map((r) =>
+            session.register({
+              kind: 'video',
+              label: r.title || '（无题）',
+              source: r.source ?? '?',
+              url: r.url!,
+              ...(r.thumbnail ? { preview: r.thumbnail } : {}),
+              ...(typeof r.durationMs === 'number' && r.durationMs > 0 ? { duration: fmtDuration(r.durationMs) } : {}),
+            }),
+          );
+          return JSON.stringify(cands.map((c) => ({
+            n: c.n,
+            kind: 'video',
+            title: c.label,
+            source: c.source,
+            ...(c.duration ? { duration: c.duration } : {}),
+          })));
         }
         case 'read_line_media': {
           if (!opts.store || !opts.uid) return JSON.stringify({ note: '当前没有生活线素材可读' });
@@ -261,6 +315,48 @@ export function createMediaToolExecutor(
               failed.push({ n, error: '没有这个编号——先用 search_media / read_line_media 拿候选' });
               continue;
             }
+            // 视频候选（m5-behavior-parity §3）：选中即引入——嵌入站回链接卡（附正文末尾）、其余下载入库（异步任务，等到点或放弃）。
+            if (cand.kind === 'video' && !cand.mediaId) {
+              try {
+                const r = await api.videoIngest(ctx.token, cand.url ?? '', 'auto');
+                if (r.embed?.embedUrl) {
+                  if (session.embedUrls.includes(r.embed.embedUrl)) {
+                    failed.push({ n, error: '已经选过这段视频了' });
+                  } else if (session.embedUrls.length >= 1) {
+                    failed.push({ n, error: '视频链接卡一帖一段就够——正文里已有一段' });
+                  } else {
+                    session.embedUrls.push(r.embed.embedUrl);
+                    attached.push({ n, title: `${cand.label}（链接卡，发出时附在正文末尾）` });
+                  }
+                  continue;
+                }
+                if (!r.task?.id) throw new Error('引入未建任务');
+                const deadline = Date.now() + req<number>(tuning, 'media.videoIngestTimeoutMs');
+                const pollMs = req<number>(tuning, 'media.videoPollIntervalMs');
+                let mediaId: string | undefined;
+                let lastErr = '';
+                while (Date.now() < deadline) {
+                  await sleep(pollMs);
+                  const { task } = await api.videoTask(ctx.token, r.task.id);
+                  if (task.status === 'done' && task.media) { mediaId = String(task.media.id); break; }
+                  if (task.status === 'error' || task.status === 'canceled') { lastErr = task.errorMessage ?? task.status; break; }
+                }
+                if (!mediaId) {
+                  failed.push({ n, error: lastErr ? `视频下载失败：${lastErr}` : '视频下载超时——换一段或不带视频发' });
+                  continue;
+                }
+                cand.mediaId = mediaId;
+                if (session.attachments.some((a) => a.mediaId === mediaId)) {
+                  failed.push({ n, error: '已经选过这个素材了' });
+                  continue;
+                }
+                session.attachments.push({ mediaId, label: cand.label });
+                attached.push({ n, title: cand.label });
+              } catch (err) {
+                failed.push({ n, error: String(err) });
+              }
+              continue;
+            }
             try {
               let mediaId = cand.mediaId;
               if (!mediaId) {
@@ -305,7 +401,7 @@ export function createMediaToolExecutor(
     }
   }
 
-  return { definitions: mediaToolDefs(), execute };
+  return { definitions: mediaToolDefs(opts.includeVideo === true), execute };
 }
 
 /** 把入库得到的 mediaId 回写到生活线条目里匹配该 url 的素材引用上。 */

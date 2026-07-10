@@ -133,12 +133,13 @@ function AnchorsSection({ backend, anchors, simOnline, onChanged }: { backend: s
   const rows = draft ?? anchors;
   const dirty = draft !== null;
 
-  function edit(i: number, patch: { handle?: string; displayName?: string; sketch?: string; language?: string | undefined; activity?: AmbientActivity | undefined }): void {
+  function edit(i: number, patch: { handle?: string; displayName?: string; sketch?: string; language?: string | undefined; activity?: AmbientActivity | undefined; follows?: string[] | undefined }): void {
     const next = rows.map((a, j) => {
       if (j !== i) return a;
       const merged: Record<string, unknown> = { ...a, ...patch };
       if (merged.language === undefined) delete merged.language; // 清空即删键（exactOptionalPropertyTypes 口径）
       if (merged.activity === undefined) delete merged.activity;
+      if (merged.follows === undefined) delete merged.follows;
       return merged as unknown as AmbientAnchorDef;
     });
     setDraft(next);

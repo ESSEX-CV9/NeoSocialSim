@@ -49,6 +49,9 @@
     "replyBaseProb": 0.5,
     "replyEnergyFactor": 0.01,
     "likeBaseProb": 0.6,
+    "repostBaseProb": 0.25,
+    "repostMinRelevance": 0.55,
+    "repostAffinityBoost": 2.0,
     "visibility": { "base": 0.2, "logSlope": 0.34, "clampLo": 0.5, "clampHi": 2.2, "hostileCap": 1.0 },
     "followUpOnReplyProb": 0.55,
     "deadPostAfterMin": 45,
@@ -66,6 +69,7 @@
   "cascade": {
     "_note": "推送式级联回复配给（设计 m5-content-production.md §5，v2 §5.4 点火现写）：顶层帖按注意力档位(见 attention)往队列里排若干条「延迟反应」，引擎每 tick 到点点火——配好说话人与立场攒进当 tick 现写批，tick 末一次批量调用看着父帖集体写出。reactionsByTier=各档排的反应条数区间(高档多、低档少或零)；firstDelaySimMin=首条反应距发帖的错峰模拟分钟；delaySimMin=相邻反应之间的错峰模拟分钟(陆续到达不扎堆)；maxDepth=楼中楼最大深度(0=只回根帖)；branchProb=一条反应发出后再往下追一条楼中楼的概率、branchDecay=每深一层概率乘的衰减；deepPoolOnlyDepth=到此深度起只用模板(深层没人细看)；lowTierPoolOnly=低档帖只用模板不进现写批；maxDrainPerTick=单 tick 最多点火的反应条数(超出顺延下 tick)；batchMaxJobs=现写批单批任务上限(超出的反应作废，宁缺毋滥)。",
     "reactionsByTier": { "high": [3, 6], "mid": [1, 2], "low": [0, 1] },
+    "repostShare": 0.15,
     "firstDelaySimMin": { "min": 1, "max": 15 },
     "delaySimMin": { "min": 3, "max": 40 },
     "maxDepth": 2,
@@ -95,6 +99,7 @@
   },
   "events": {
     "ownPostLiked":            { "valence": 4, "energy": 1, "confidence": 3 },
+    "ownPostReposted":         { "valence": 6, "energy": 2, "confidence": 5 },
     "ownPostReplied_friendly": { "valence": 8, "energy": 3, "confidence": 6 },
     "ownPostReplied_hostile":  { "valence": -6, "volatility": 12, "energy": 2 },
     "ownPostReplied_neutral":  { "valence": 3, "energy": 1, "confidence": 2 },
@@ -200,6 +205,7 @@
     "salienceDecayPerHour": 0.04,
     "interactionImpact": {
       "liked":           { "affinity": 0.3, "salience": 0.05 },
+      "reposted":        { "affinity": 0.8, "salience": 0.08 },
       "replied_friendly":{ "affinity": 1.5, "salience": 0.12 },
       "replied_neutral": { "affinity": 0.3, "salience": 0.1 },
       "replied_hostile": { "affinity": -2.0, "salience": 0.18 }
@@ -221,7 +227,7 @@
       "regular": [300, 2000],
       "lurker":  [50, 500]
     },
-    "followerGain": { "perLike": 0.05, "perFriendlyReply": 0.2 },
+    "followerGain": { "perLike": 0.05, "perFriendlyReply": 0.2, "perRepost": 0.5 },
     "reachCap": 0.6,
     "jitterFrac": 0.25,
     "topicHeatWeight": 0.18,
@@ -300,7 +306,9 @@
     "maxAttachments": 9,
     "searchRating": "all",
     "tagsPerCandidate": 12,
-    "captionMaxTokens": 2000
+    "captionMaxTokens": 2000,
+    "videoIngestTimeoutMs": 90000,
+    "videoPollIntervalMs": 2000
   },
   "signals": {
     "_note": "计数信号（作者公式可引用的世界读数，见 shared SIGNAL_NAMES）。minsSinceLastPostCap=距上帖分钟的封顶（从未发帖/太久没发按此值，防天文数字炸公式）。",

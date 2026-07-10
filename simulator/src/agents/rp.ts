@@ -2,7 +2,7 @@ import type { AgentPromptOverride } from '@socialsim/shared';
 import type { ContentBlock, LLMProvider } from '../llm/types.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
 import type { ToolExecutor, ToolContext } from '../llm/tools.js';
-import type { MediaSession } from '../llm/media-tools.js';
+import { withEmbeds, type MediaSession } from '../llm/media-tools.js';
 import { blk, renderXml, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
 import { AgentRuntime } from '../llm/agent-runtime.js';
 
@@ -76,5 +76,6 @@ export async function runRpGeneration(
     }),
   );
   const text = res.finalText.trim();
-  return text ? { text, mediaIds: media.session.attachedIds() } : null;
+  // 嵌入视频（m5-behavior-parity §3）：选中的链接卡附在正文末尾，网站渲染成播放卡片（单点在此，两档共用）。
+  return text ? { text: withEmbeds(text, media.session), mediaIds: media.session.attachedIds() } : null;
 }

@@ -54,8 +54,8 @@ export function describeAgentPrompts(): AgentPromptSchema {
       {
         id: 'rp',
         label: 'RP·半 LLM 生成',
-        note: '系统提示词由角色人设/数值/上下文动态拼；可整块覆盖的静态块只有「框架前言」和「输出规则」，其余为动态块（只能前后插入）。媒体工具仅在配图注入闸开时给。',
-        tools: toolMetas(mediaToolDefs()),
+        note: '系统提示词由角色人设/数值/上下文动态拼；可整块覆盖的静态块只有「框架前言」和「输出规则」，其余为动态块（只能前后插入）。媒体工具仅在配图/配视频注入闸开时给（search_video 只在抽中视频帖时进面）。',
+        tools: toolMetas(mediaToolDefs(true)),
         blocks: [
           staticBlock('sys.preamble', '框架前言', 'system', ''),
           staticBlock('rp.identity', '身份', 'system', RP_IDENTITY),
@@ -69,7 +69,7 @@ export function describeAgentPrompts(): AgentPromptSchema {
         id: 'rp_round',
         label: 'RP·纯 LLM 回合',
         note: '系统提示词与「RP·半 LLM 生成」共用 rp 覆盖，此处只列回合独有的用户块。',
-        tools: toolMetas([...roundToolDefs(), ...mediaToolDefs()]),
+        tools: toolMetas([...roundToolDefs(), ...mediaToolDefs(true)]),
         blocks: [
           anchor('context_material', '备料', 'user'),
           staticBlock('mechanics', '回合玩法', 'user', ROUND_MECHANICS),

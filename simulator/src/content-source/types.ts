@@ -38,7 +38,7 @@ export interface ContentRequest {
    * 无此字段不注入，措辞方无从配图（能力边界=工具边界，不靠"不要配图"式叮嘱）。
    * 纯 LLM 不看此字段（媒体工具恒注入，配不配归她）。取值由形态抽样产出（sm/forms.ts），也可经剧本/控制口指定。
    */
-  media?: { count: number };
+  media?: { count: number; kind?: 'video' };
   /**
    * 强制只用模板池（级联的低档帖 / 深层楼中楼填充位，设计 §5.1）：跳过 LLM/库存直接组装。
    * 由级联调度器按档位/深度置位；常规发帖路径不置（走 drivingMode 正常路由）。

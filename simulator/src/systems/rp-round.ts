@@ -11,7 +11,7 @@ import type { ToolExecutor } from '../llm/tools.js';
 import { AgentRuntime } from '../llm/agent-runtime.js';
 import { blk, renderXml, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
 import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
-import { MediaSession, createMediaToolExecutor, mediaToolDefs } from '../llm/media-tools.js';
+import { MediaSession, createMediaToolExecutor, mediaToolDefs, withEmbeds } from '../llm/media-tools.js';
 import { MediaVision } from '../llm/vision.js';
 import { assembleLiveContext } from '../prompt/live-context.js';
 import { buildPersonaPrompt, readCharacterProfile, type PromptTarget } from '../prompt/persona-prompt.js';
@@ -19,7 +19,7 @@ import { runContextAssembly } from '../agents/ca.js';
 import { commitPost } from './sm/commit.js';
 import { pickPostTopic } from './sm/topic-registry.js';
 import { resolveTopPostTier, scheduleCascadeForPost } from './sm/cascade.js';
-import { doLike } from './sm/reply.js';
+import { doLike, doRepost } from './sm/reply.js';
 import { doFollow } from './sm/follow.js';
 import { energyCosts, resetBoredom, spendEnergy } from './sm/mood.js';
 import { recordNpcEvent } from './status-writeback-queue.js';
@@ -50,6 +50,7 @@ interface RoundOutcome {
   postId?: string;
   declined?: string;
   likes: number;
+  reposts: number;
   follows: number;
   intentsAdded: number;
   /** 实际随帖发出的附件数（她自己选的；挂载失败降级后为 0）。 */
@@ -75,6 +76,8 @@ A tool call is you tapping 发布 on your phone — text outside tool calls
 is never seen by anyone. Every post in the context is labeled [帖 N];
 that N is the id you use to reply, quote or like.
 You may also, any number of times: like_post to like something,
+repost_post to reshare a post onto your feed as-is (when you have your
+own words to add, use submit_quote instead),
 follow_user to follow an account you want more of in your feed,
 add_intent to note something you want to post later, and decline to end
 the round without posting — a real person scrolls past most things, so
@@ -147,6 +150,12 @@ export function roundToolDefs(): ToolDefinition[] {
     {
       name: 'like_post',
       description: 'Like a post. postId is the N from the [帖 N] label.',
+      input_schema: { type: 'object', properties: { postId: { type: 'string' } }, required: ['postId'] },
+    },
+    {
+      name: 'repost_post',
+      description:
+        'Reshare a post onto your feed exactly as it is — all your followers see it, credited to its author. Use it when the post speaks for itself; when you want to add your own words, use submit_quote instead. postId is the N from [帖 N].',
       input_schema: { type: 'object', properties: { postId: { type: 'string' } }, required: ['postId'] },
     },
     {
@@ -261,15 +270,17 @@ export class RpRoundRunner {
         store: this.store,
         uid,
         vision: this.vision,
+        includeVideo: true, // 纯 LLM 恒有视频工具（用不用归她）
+
         // 直接看图（§6.4 第 4 层）：作者开关 + 本回合写手模型带能看图标记
         directVision: this.llm.media().directVision && rp.vision === true,
       });
       // 作者覆盖 'rp_round'（回合玩法块 + 回合/媒体工具说明）；系统提示词侧共用 'rp'（buildPersonaPrompt 内解析）。
       const ovRound = resolveAgentOverride(this.dataDir, worldId, 'rp_round');
-      const outcome: RoundOutcome = { likes: 0, follows: 0, intentsAdded: 0, mediaCount: 0 };
+      const outcome: RoundOutcome = { likes: 0, reposts: 0, follows: 0, intentsAdded: 0, mediaCount: 0 };
       let replyRootId: string | undefined; // submit_reply 校验时顺手取父帖串根，供 commit 落 meta
       const executor: ToolExecutor = {
-        definitions: applyToolOverrides([...roundToolDefs(), ...mediaToolDefs()], ovRound),
+        definitions: applyToolOverrides([...roundToolDefs(), ...mediaToolDefs(true)], ovRound),
         execute: async (name, input, toolCtx) => {
           try {
             switch (name) {
@@ -318,6 +329,14 @@ export class RpRoundRunner {
                 outcome.likes++;
                 return JSON.stringify({ ok: true });
               }
+              case 'repost_post': {
+                const post = await ctx.view.postById(normalizePostRef(input.postId));
+                if (!post) return JSON.stringify({ error: '找不到该帖——上下文里 [帖 N] 的 N 就是 id，只填 N 本身' });
+                if (post.authorId === entity.profile.userId) return JSON.stringify({ error: '不能转发自己的帖（想补充用 submit_post 接着说）' });
+                const done = await doRepost(entity, post, ctx);
+                if (done) outcome.reposts++;
+                return JSON.stringify(done ? { ok: true } : { ok: true, note: '这条你已经转发过了' });
+              }
               case 'follow_user': {
                 const handle = String(input.handle ?? '').replace(/^@/, '').trim();
                 if (!handle) return JSON.stringify({ error: 'handle 必填（@后面的名字）' });
@@ -339,6 +358,7 @@ export class RpRoundRunner {
                 return JSON.stringify(ok ? { ok: true } : { error: '这次没关注成（今天关注的人有点多了）' });
               }
               case 'search_media':
+              case 'search_video':
               case 'read_line_media':
               case 'attach_media':
                 return mediaExec.execute(name, input, toolCtx);
@@ -386,7 +406,8 @@ export class RpRoundRunner {
               })
             : undefined;
         const r = await commitPost(entity, {
-          text: outcome.submitted,
+          // 嵌入视频：她选定的链接卡附在正文末尾（网站渲染成播放卡片）
+          text: withEmbeds(outcome.submitted, mediaSession),
           shape,
           ...(shape === 'reply' && targetId ? { replyToId: targetId, rootId: replyRootId ?? targetId } : {}),
           ...(shape === 'quote' && targetId ? { quoteOfId: targetId } : {}),

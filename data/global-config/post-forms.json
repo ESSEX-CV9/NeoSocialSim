@@ -20,6 +20,14 @@
     "mediaProb": 1,
     "mediaCount": [1, 4]
   },
+  "视频帖": {
+    "weight": 0.7,
+    "desc": "转贴或安利一段视频，文字给视频作陪衬——说清这段视频哪里值得看",
+    "length": { "一句话": 0.6, "短段": 0.4 },
+    "mediaProb": 1,
+    "mediaCount": [1, 1],
+    "mediaKind": "video"
+  },
   "吐槽": {
     "weight": 2.5,
     "desc": "对某件事的不满或调侃，情绪明确、点到即止",

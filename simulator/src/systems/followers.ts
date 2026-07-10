@@ -19,8 +19,8 @@ export function seedSyntheticFollowers(entity: Entity, tuning: TuningService): v
   entity.flags.syntheticFollowers = Math.round(min + r * (max - min));
 }
 
-/** 动态涨粉：驱动账号被真实赞 / 被友好回复时盘子小幅上涨（粉丝量在模拟中是活的，不只是静态盘子）。 */
-export function gainFollowers(entity: Entity, kind: 'like' | 'friendlyReply', tuning: TuningService): void {
-  const g = req<{ perLike: number; perFriendlyReply: number }>(tuning, 'counts.followerGain');
-  entity.flags.syntheticFollowers += kind === 'like' ? g.perLike : g.perFriendlyReply;
+/** 动态涨粉：驱动账号被真实赞 / 被友好回复 / 被转发时盘子小幅上涨（粉丝量在模拟中是活的，不只是静态盘子）。 */
+export function gainFollowers(entity: Entity, kind: 'like' | 'friendlyReply' | 'repost', tuning: TuningService): void {
+  const g = req<{ perLike: number; perFriendlyReply: number; perRepost: number }>(tuning, 'counts.followerGain');
+  entity.flags.syntheticFollowers += kind === 'like' ? g.perLike : kind === 'repost' ? g.perRepost : g.perFriendlyReply;
 }

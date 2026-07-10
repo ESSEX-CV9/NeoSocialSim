@@ -47,6 +47,17 @@ export const searchMedia: ToolDefinition = {
   },
 };
 
+export const searchVideo: ToolDefinition = {
+  name: 'search_video',
+  description:
+    'Search for videos by keyword across the video sites; returns numbered candidates with title/duration/site. Pick with attach_media by number, same as images — ingest happens on attach: embeddable sites (YouTube, bilibili…) become a link card appended to your post text automatically, other sites download into the library first (may take a while). If this tool reports unavailable or ingest fails, post without video.',
+  input_schema: {
+    type: 'object',
+    properties: { query: { type: 'string' }, source: { type: 'string', description: 'video site (optional)' } },
+    required: ['query'],
+  },
+};
+
 /** RP 媒体工具（设计 m5-context-assembly §6.1：一套实现两档共用，注入与否由驱动模式/注入闸定）。 */
 export const readLineMedia: ToolDefinition = {
   name: 'read_line_media',

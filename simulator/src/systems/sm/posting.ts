@@ -23,7 +23,7 @@ export async function composeTopPost(entity: Entity, ctx: EngineCtx, rng: () => 
       request = {
         ...request,
         form: { category: form.category, desc: form.desc, lengthTier: form.lengthTier },
-        ...(form.mediaCount > 0 ? { media: { count: form.mediaCount } } : {}),
+        ...(form.mediaCount > 0 ? { media: { count: form.mediaCount, ...(form.mediaKind === 'video' ? { kind: 'video' as const } : {}) } } : {}),
       };
     }
   }

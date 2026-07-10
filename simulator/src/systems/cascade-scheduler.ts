@@ -8,7 +8,7 @@ import type { WorldRuntime } from './sm/world-runtime.js';
 import type { FactionRivals } from './sm/faction-rivals.js';
 import { TopicRegistry, pinFor, stancesForAccount } from './sm/topic-registry.js';
 import { decideReplyIntent } from './sm/intent.js';
-import { renderAndCommitReply } from './sm/reply.js';
+import { renderAndCommitReply, tryCascadeRepost } from './sm/reply.js';
 import { usesLlmContent } from './sm/activity.js';
 import { maybeBranchReaction } from './sm/cascade.js';
 import { pickAmbientStance } from './sm/cast.js';
@@ -111,6 +111,16 @@ export class CascadeScheduler implements System {
     }
     const threadUsed = await this.threadUsedAuthors(r.rootPostId);
     const branchRef = { rootPostId: r.rootPostId, ...(r.topic ? { topic: r.topic } : {}), tier: r.tier, depth: r.depth, poolOnly: r.poolOnly, ...(r.language ? { language: r.language } : {}) };
+
+    // 转发混入（m5-behavior-parity §2）：热帖的延迟反应按比例出转发——零成本的"在传播"信号。
+    // 只在顶层反应位（depth 0）出，楼中楼照旧回复；挑不出合适的转发人就落回回复路径，不浪费反应位。
+    if (r.depth === 0 && rng() < req<number>(this.tuning, 'cascade.repostShare')) {
+      const reposter = this.pickDrivenReactor(r.topic, threadUsed, r.language ?? this.worldLanguage, rng);
+      if (reposter && (await tryCascadeRepost(reposter, parent, ctx))) {
+        this.store.advanceCascadeReaction(r.id, 'done');
+        return;
+      }
+    }
 
     // 低档/深层填充位：只用模板，不进现写批（零成本位就该零成本）。
     if (r.poolOnly) {

@@ -127,6 +127,8 @@ export interface RuntimeFlags {
   seen: Set<string>;
   /** 本 NPC 已赞过的帖子 id（避免重复赞；赞幂等故瞬态、重启重建无害）。 */
   liked: Set<string>;
+  /** 本 NPC 已转发过的帖子 id（避免重复转；服务端幂等开关故瞬态无害）。 */
+  reposted: Set<string>;
   /** 我已关注的账号 id（会话建立时从服务端真值加载——服务端是唯一事实源；瞬态）。 */
   following: Set<string>;
   /** 当模拟日已主动关注次数（防一天关四十个；day=模拟日序号，瞬态）。 */
@@ -147,7 +149,7 @@ export interface RuntimeFlags {
 }
 
 export function emptyRuntimeFlags(): RuntimeFlags {
-  return { lastPostAt: 0, lastLifeRunAt: 0, lastBeefEndAt: 0, syntheticFollowers: 0, seen: new Set(), liked: new Set(), following: new Set(), followsToday: { day: -1, count: 0 }, agentBusy: false, lastStatusWritebackAt: 0, lastRpReactAt: 0, pendingStatusEvents: [], lastSeenNotificationId: -1 };
+  return { lastPostAt: 0, lastLifeRunAt: 0, lastBeefEndAt: 0, syntheticFollowers: 0, seen: new Set(), liked: new Set(), reposted: new Set(), following: new Set(), followsToday: { day: -1, count: 0 }, agentBusy: false, lastStatusWritebackAt: 0, lastRpReactAt: 0, pendingStatusEvents: [], lastSeenNotificationId: -1 };
 }
 
 export function initActivity(simTime: number): Activity {
