@@ -1,4 +1,4 @@
-import type { AgentPromptOverride, LifeIntent, LifeLineEntry, LifeMediaRef, NarrativeEvent } from '@socialsim/shared';
+import type { AgentPromptOverride, ConcernEntry, LifeIntent, LifeLineEntry, LifeMediaRef, NarrativeEvent } from '@socialsim/shared';
 import type { LLMProvider, ToolDefinition } from '../llm/types.js';
 import type { LLMScheduler } from '../llm/scheduler.js';
 import type { TuningService } from '../tuning/tuning-service.js';
@@ -57,9 +57,11 @@ time that has passed, and lay out her upcoming posting plan.`, 'role'),
       `Each request contains, in XML sections: who she is (persona), the
 author's story guidance, her ongoing threads (active_lines, each with an
 id your tools refer to), her archived past, world events currently
-unfolding, her recent posts and what recently happened to her, her
-currently pending posting plan, and the current in-world time with how
-long has passed since the last run.`, 'environment'),
+unfolding, things weighing on her mind about specific people (concerns —
+let them surface naturally: mostly they just color her days, sometimes
+they grow into a thread), her recent posts and what recently happened to
+her, her currently pending posting plan, and the current in-world time
+with how long has passed since the last run.`, 'environment'),
     blk('how_to_work', '工作方式', 'static',
       `- Advance each ongoing thread with concrete, filled-in narration — what
   happened, how it felt, what comes next. A one-line update is not
@@ -119,6 +121,8 @@ export interface LifeBriefing {
   archivedSummaries: string[];
   /** 波及她、已进入公开阶段的旁白事件。 */
   narrative: NarrativeEvent[];
+  /** 她心里惦记的事（心事档案 open 条目；剧情 agent 与作者维护，推演只消费）。 */
+  concerns?: ConcernEntry[];
   /** 她现有的待发意向（让推演知道已排了什么）。 */
   pendingIntents: LifeIntent[];
   reason: LifeRunReason;
@@ -137,6 +141,10 @@ export function buildLifeUserMessage(entity: Entity, tuning: TuningService, brie
   if (briefing.archivedSummaries.length) blocks.push(blk('archived', '已完结的过去', 'dynamic', briefing.archivedSummaries.map((s) => `- ${s}`).join('\n'), 'archived'));
   if (briefing.narrative.length) {
     blocks.push(blk('world_events', '世界正在发生的事', 'dynamic', briefing.narrative.map((n) => `- ${n.title}：${n.text}`).join('\n'), 'world_events'));
+  }
+  if (briefing.concerns?.length) {
+    blocks.push(blk('concerns', '她心里惦记的事', 'dynamic',
+      briefing.concerns.map((c) => `- [关于 ${c.target}${c.targetHandle ? `（@${c.targetHandle}）` : ''}]【${c.title}】${c.text}`).join('\n'), 'concerns'));
   }
   const selfText = renderSelfTimeline(briefing.live.selfPosts);
   if (selfText) blocks.push(blk('recent_posts', 'ta 最近发过的', 'dynamic', selfText, 'recent_posts'));

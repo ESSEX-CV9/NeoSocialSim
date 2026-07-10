@@ -5,7 +5,7 @@ import type { LlmResolver } from '../llm/registry.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { TraceSink } from '../trace/trace-sink.js';
 import type { NpcStateStore } from '../state/npc-state-store.js';
-import { readNarrative } from '../state/lifeline-baseline.js';
+import { readNarrative, readConcerns } from '../state/lifeline-baseline.js';
 import { loadTopicDossiers } from './sm/topic-dossier-files.js';
 import { resolveContentLanguage } from '../prompt/content-language.js';
 import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
@@ -25,7 +25,7 @@ const KV_LAST_STORY_RUN = 'story.lastRunAtSim';
 const RETIRED_IN_CONTEXT = 8;
 
 /**
- * 剧情推演运行器（设计 docs/m5-story-agent.md）：只有编辑器手动触发一条路（控制口 /story/run）。
+ * 剧情推演运行器（设计 docs/llm-layer/m5-story-agent.md）：只有编辑器手动触发一条路（控制口 /story/run）。
  * 备料（世界概况/旁白全量/话题现状/角色近况/lore 索引）→ 跑 story agent → 审计落 gm_agent_log（kind='story'，
  * 含 request_research 各趟子循环的完整过程）。照 LifeRunner 的姿势：inflight 守卫防并发重入。
  */
@@ -77,6 +77,7 @@ export class StoryRunner {
           worldId,
           nowSim: simNow,
           topicsByTitle,
+          knownHandles: new Set(entities.map((e) => e.profile.handle)),
           applied,
           research: async (instruction) => {
             const r = await runStoryResearch(
@@ -171,13 +172,18 @@ export class StoryRunner {
       logger.warn(`story 备料：话题列表获取失败（按无话题继续）：${String(err)}`);
     }
 
-    // 角色近况：被驱动账号的进行中生活线（含私密——导演侧全知）
-    const characters: StoryCharacterState[] = this.getEntities().map((e) => ({
+    // 角色近况：被驱动账号的进行中生活线（含私密——导演侧全知）+ 各自的心事档案
+    const entities = this.getEntities();
+    const characters: StoryCharacterState[] = entities.map((e) => ({
       handle: e.profile.handle,
       displayName: e.profile.displayName,
       lines: this.store
         .listLifeLines(e.profile.userId)
         .map((l) => ({ title: l.title, status: l.status, visibility: l.visibility })),
+    }));
+    const concerns = entities.map((e) => ({
+      handle: e.profile.handle,
+      entries: readConcerns(this.dataDir, worldId, e.profile.handle),
     }));
 
     // lore 索引卡（失败容错为空，照 CA 姿势）
@@ -199,6 +205,7 @@ export class StoryRunner {
       narrative: readNarrative(this.dataDir, worldId),
       topics,
       characters,
+      concerns,
       loreIndex,
       nowSim: simNow,
       sinceLastRunH: Number.isFinite(last) ? (simNow - last) / 3_600_000 : null,

@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import fastifySwagger from '@fastify/swagger';
 import fastifySwaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
-import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride, NarrativeEvent, AmbientAnchorDef, ScheduledPost } from '@socialsim/shared';
+import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride, NarrativeEvent, ConcernEntry, AmbientAnchorDef, ScheduledPost } from '@socialsim/shared';
 import { readLlmPolicy, writeLlmPolicy } from './llm-policy-files.js';
 import { readAgentPrompts, writeAgentPrompts, type AgentPromptLayer } from './agent-prompts-files.js';
 import { aggregateTimeline } from './timeline-aggregator.js';
@@ -11,6 +11,7 @@ import { TraceReader } from './trace-reader.js';
 import { TraceSseHub } from './trace-sse.js';
 import { NpcStateReader } from './npc-state-reader.js';
 import { readNarrative, writeNarrative } from './narrative-files.js';
+import { readConcerns, writeConcerns } from './concern-files.js';
 import { readScheduled, writeScheduled } from './scheduled-files.js';
 import { readFactions, writeFactions, type FactionRivals } from './faction-files.js';
 import { readTuning, writeTuning } from './tuning-files.js';
@@ -702,6 +703,30 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
       if (!id) return reply;
       try {
         return await writeNarrative(DATA_DIR, id, req.body?.events ?? []);
+      } catch (err) {
+        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+  );
+
+  app.get<{ Params: { handle: string } }>(
+    '/api/npc-concerns/:handle',
+    { schema: { tags: ['narrative'], summary: '读某角色的心事档案（concerns.yaml，时间为模拟毫秒）', operationId: 'getNpcConcerns' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readConcerns(DATA_DIR, id, req.params.handle);
+    },
+  );
+
+  app.put<{ Params: { handle: string }; Body: { concerns?: ConcernEntry[] } }>(
+    '/api/npc-concerns/:handle',
+    { schema: { tags: ['narrative'], summary: '写某角色的心事档案（整表替换，规范化落盘）', operationId: 'putNpcConcerns' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      try {
+        return await writeConcerns(DATA_DIR, id, req.params.handle, req.body?.concerns ?? []);
       } catch (err) {
         return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
       }

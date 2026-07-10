@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import Editor from 'react-simple-code-editor';
 import Prism from 'prismjs';
 import 'prismjs/components/prism-yaml';
-import type { LifeIntent, LifeLineEntry } from '@socialsim/shared';
+import type { ConcernEntry, LifeIntent, LifeLineEntry } from '@socialsim/shared';
 import { api } from './ui.js';
 import { btn, btnPrimary, Checkbox, input } from '../../ui.js';
 import { formatSimTime } from '../trace-meta.js';
+import { useActiveWorld } from '../../hooks/useActiveWorld.js';
 
 /**
  * 生活线页（设计 docs/llm-layer/m5-context-assembly.md §7/§9）：她"现实里正在忙什么"。
@@ -190,6 +191,8 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
         )}
       </section>
 
+      <ConcernsSection handle={handle} />
+
       {/* 手改运行态（就地小表单） */}
       {editing && (
         <section className="border border-(--blue) rounded-md p-2 space-y-2 bg-(--panel)">
@@ -245,6 +248,159 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
         </section>
       )}
     </div>
+  );
+}
+
+/**
+ * 心事档案区（设计 docs/llm-layer/m5-story-agent.md §7）：她对具体某人惦记的事（concerns.yaml，文件即数据、
+ * 不经模拟器）。写者=剧情推演与作者；只喂生活线推演，由推演决定何时长进她的日子。
+ */
+function ConcernsSection({ handle }: { handle: string }) {
+  const world = useActiveWorld();
+  const [concerns, setConcerns] = useState<ConcernEntry[]>([]);
+  const [editing, setEditing] = useState<{ entry: ConcernEntry; isNew: boolean } | null>(null);
+  const [showClosed, setShowClosed] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function load(): Promise<void> {
+    try {
+      const d = (await (await api(`/api/npc-concerns/${encodeURIComponent(handle)}`, 'GET')).json()) as { concerns?: ConcernEntry[] };
+      setConcerns(d.concerns ?? []);
+    } catch { /* 后端不可达时区块留空 */ }
+  }
+  useEffect(() => {
+    setEditing(null);
+    setMsg(null);
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handle]);
+
+  async function putAll(next: ConcernEntry[]): Promise<void> {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await api(`/api/npc-concerns/${encodeURIComponent(handle)}`, 'PUT', { concerns: next });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { error?: string };
+        setMsg(j.error ?? `保存失败 ${res.status}`);
+        return;
+      }
+      setEditing(null);
+      await load();
+    } catch (e) {
+      setMsg(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startNew(): void {
+    const now = world.currentSimMs || Date.now();
+    setEditing({ isNew: true, entry: { id: '', target: '', title: '', text: '', startedAt: now, updatedAt: now, status: 'open' } });
+  }
+
+  function save(): void {
+    if (!editing) return;
+    const e = editing.entry;
+    if (!e.target.trim() || !e.title.trim() || !e.text.trim()) { setMsg('关于谁 / 标题 / 叙述都要填'); return; }
+    const now = world.currentSimMs || Date.now();
+    let id = e.id.trim() || e.title.trim();
+    if (editing.isNew) for (let n = 2; concerns.some((c) => c.id === id); n++) id = `${e.title.trim()}-${n}`;
+    const next: ConcernEntry = {
+      ...e,
+      id,
+      target: e.target.trim(),
+      ...(e.targetHandle?.trim() ? { targetHandle: e.targetHandle.trim().replace(/^@/, '') } : {}),
+      title: e.title.trim(),
+      text: e.text.trim(),
+      updatedAt: now,
+    };
+    if (next.targetHandle === undefined) delete (next as Partial<ConcernEntry>).targetHandle;
+    void putAll([...concerns.filter((c) => c.id !== id), next]);
+  }
+
+  const open = concerns.filter((c) => c.status === 'open');
+  const closed = concerns.filter((c) => c.status === 'closed');
+
+  return (
+    <section>
+      <div className="flex items-center gap-2 mb-1.5">
+        <span className="text-sm font-semibold">心事</span>
+        <span className="text-(--dim)">她对具体某人惦记的事——剧情推演与你都能写；只喂生活线推演，由推演决定何时冒进她的日子</span>
+        <button className={`${btn} ml-auto`} disabled={busy} onClick={startNew}>
+          <i className="ri-add-line" /> 记一桩
+        </button>
+      </div>
+      {msg && <p className="text-(--pink) mb-1.5">{msg}</p>}
+      {open.length === 0 && !editing && <p className="text-(--dim)">现在没有惦记的事。</p>}
+      {open.map((c) => (
+        <div key={c.id} className="border border-(--border) rounded-md p-2 mb-1.5 bg-(--panel)">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold">{c.title}</span>
+            <span className="text-(--dim) text-[10px] border border-(--border) rounded px-1">关于 {c.target}{c.targetHandle ? `（@${c.targetHandle}）` : ''}</span>
+            <span className="text-(--dim) ml-auto">{formatSimTime(c.startedAt)} → {formatSimTime(c.updatedAt)}</span>
+            <button className="text-(--blue) hover:underline cursor-pointer" onClick={() => setEditing({ entry: { ...c }, isNew: false })}>改</button>
+            <button
+              className="text-(--dim) hover:underline cursor-pointer"
+              title="标记这桩事已了结（归档保留，不再进推演）"
+              onClick={() => void putAll(concerns.map((x) => (x.id === c.id ? { ...x, status: 'closed' as const, updatedAt: world.currentSimMs || Date.now() } : x)))}
+            >
+              了结
+            </button>
+          </div>
+          <p className="text-(--dim) mt-1 whitespace-pre-wrap leading-relaxed">{c.text}</p>
+        </div>
+      ))}
+      {closed.length > 0 && (
+        <div className="mt-1">
+          <button className="text-(--dim) hover:text-(--text) cursor-pointer" onClick={() => setShowClosed((v) => !v)}>
+            <i className={showClosed ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} /> 已了结 {closed.length} 桩
+          </button>
+          {showClosed && closed.map((c) => (
+            <div key={c.id} className="border border-(--border) rounded-md p-2 mb-1.5 bg-(--panel) opacity-70">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold">{c.title}</span>
+                <span className="text-(--dim) text-[10px]">关于 {c.target} · 已了结</span>
+                <span className="text-(--dim) ml-auto">{formatSimTime(c.startedAt)} → {formatSimTime(c.updatedAt)}</span>
+                <button className="text-(--pink) hover:underline cursor-pointer" onClick={() => void putAll(concerns.filter((x) => x.id !== c.id))}>删除</button>
+              </div>
+              <p className="text-(--dim) mt-1 whitespace-pre-wrap leading-relaxed">{c.text}</p>
+            </div>
+          ))}
+        </div>
+      )}
+      {editing && (
+        <div className="border border-(--blue) rounded-md p-2 space-y-2 bg-(--panel) mt-1.5">
+          <div className="font-semibold text-(--blue)">{editing.isNew ? '记一桩心事' : `改「${editing.entry.title}」`}</div>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">
+              <div className="text-(--dim) mb-0.5">关于谁（人名，可以是站外人物）</div>
+              <input className={`${input} w-full`} value={editing.entry.target} onChange={(e) => setEditing({ ...editing, entry: { ...editing.entry, target: e.target.value } })} />
+            </label>
+            <label className="block">
+              <div className="text-(--dim) mb-0.5">站内账号（有则填 handle，可空）</div>
+              <input className={`${input} w-full`} value={editing.entry.targetHandle ?? ''} onChange={(e) => setEditing({ ...editing, entry: { ...editing.entry, targetHandle: e.target.value } })} spellCheck={false} />
+            </label>
+          </div>
+          <label className="block">
+            <div className="text-(--dim) mb-0.5">一句话标题</div>
+            <input className={`${input} w-full`} value={editing.entry.title} onChange={(e) => setEditing({ ...editing, entry: { ...editing.entry, title: e.target.value } })} />
+          </label>
+          <label className="block">
+            <div className="text-(--dim) mb-0.5">叙述（写满：因为什么起的、她现在怎么想、悬着的是什么）</div>
+            <textarea className={`${input} w-full h-20 resize-y`} value={editing.entry.text} onChange={(e) => setEditing({ ...editing, entry: { ...editing.entry, text: e.target.value } })} />
+          </label>
+          <div className="flex gap-2">
+            <button className={btnPrimary} disabled={busy} onClick={save}>保存</button>
+            <button className={btn} onClick={() => setEditing(null)}>取消</button>
+            {!editing.isNew && (
+              <button className={`${btn} ml-auto text-(--pink)`} disabled={busy} onClick={() => void putAll(concerns.filter((x) => x.id !== editing.entry.id))}>删除</button>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 

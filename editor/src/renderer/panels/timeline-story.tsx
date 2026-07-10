@@ -284,7 +284,7 @@ interface StoryRunResult {
 
 /**
  * 「排一段剧情」对话框：作者给一段引导语（可空），让剧情 agent 读世界近况写旁白事件、
- * 建/调一时话题（设计 docs/m5-story-agent.md）。跑在模拟器进程里（控制口），模拟器没跑给离线提示；
+ * 建/调一时话题（设计 docs/llm-layer/m5-story-agent.md）。跑在模拟器进程里（控制口），模拟器没跑给离线提示；
  * 一次运行可能要几分钟（含研究助理翻旧帖），完整过程记进「Agent 记录」可回放。
  */
 export function StoryRunDialog({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {

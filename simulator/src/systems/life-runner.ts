@@ -5,7 +5,7 @@ import type { LLMScheduler } from '../llm/scheduler.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { TraceSink } from '../trace/trace-sink.js';
 import type { NpcStateStore } from '../state/npc-state-store.js';
-import { readLifelineBaseline, readNarrative, narrativeEventsFor } from '../state/lifeline-baseline.js';
+import { readLifelineBaseline, readNarrative, narrativeEventsFor, readConcerns } from '../state/lifeline-baseline.js';
 import { readCharacterProfile } from '../prompt/persona-prompt.js';
 import { assembleLiveContext } from '../prompt/live-context.js';
 import { runLifeSimulation, type LifeRunReason, type LifeRunResult } from '../agents/life.js';
@@ -90,6 +90,8 @@ export class LifeRunner {
     live.lifeLines = all.filter((l) => !l.archived);
     const baseline = readLifelineBaseline(this.dataDir, worldId, handle, simNow);
     const narrative = narrativeEventsFor(readNarrative(this.dataDir, worldId), handle, simNow);
+    // 心事档案（剧情 agent / 作者维护）：只喂还惦记着的（open），了结的不再进推演。
+    const concerns = readConcerns(this.dataDir, worldId, handle).filter((c) => c.status === 'open');
 
     const result = await runLifeSimulation(
       resolved.provider, resolved.model, this.scheduler, this.tuning, this.store, this.api, entity,
@@ -99,6 +101,7 @@ export class LifeRunner {
         live,
         archivedSummaries: all.filter((l) => l.archived).map((l) => l.archiveSummary ?? l.title),
         narrative,
+        ...(concerns.length ? { concerns } : {}),
         pendingIntents: this.store.listIntents(entity.profile.userId),
         reason,
       },

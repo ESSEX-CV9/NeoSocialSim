@@ -35,7 +35,7 @@ export function assertTopicDirName(name: string): string {
 }
 
 /**
- * 写一个话题的档案（剧情 agent 建一时话题连档案一起落，设计 docs/m5-story-agent.md §6.1）。
+ * 写一个话题的档案（剧情 agent 建一时话题连档案一起落，设计 docs/llm-layer/m5-story-agent.md §6.1）。
  * JSON 形态与编辑器 topic-files.ts 一致（无 BOM、2 空格缩进）；已有同名档案整替（agent 只在建话题时写，
  * 作者后改经编辑器话题面板，谁后改听谁的）。字段校验由调用方（story 工具执行器）做完再进来。
  */

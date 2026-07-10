@@ -1,10 +1,13 @@
 import path from 'node:path';
 import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import type { NarrativeEvent } from '@socialsim/shared';
+import type { NpcProfile } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
 import { NpcStateStore } from '../state/npc-state-store.js';
-import { readNarrative, appendNarrativeEvents, narrativeEventsFor } from '../state/lifeline-baseline.js';
+import { EntityRegistry } from '../ecs/entity-registry.js';
+import { readNarrative, appendNarrativeEvents, narrativeEventsFor, readConcerns, writeConcerns } from '../state/lifeline-baseline.js';
+import { buildLifeUserMessage } from './life.js';
 import { loadTopicDossiers } from '../systems/sm/topic-dossier-files.js';
 import { describeAgentPrompts } from '../prompt/agent-prompt-schema.js';
 import { TopicLifecycle } from '../systems/topic-lifecycle.js';
@@ -84,6 +87,12 @@ async function run(): Promise<void> {
         { title: '家里催相亲', status: '烦。', visibility: 'private' },
       ] },
     ],
+    concerns: [
+      { handle: 'benchlab_mai', entries: [
+        { id: 'kuka', target: '库卡', title: '送测机还发不发', text: '发布会翻车后不知道对方还按不按约寄机器。', startedAt: NOW - 24 * H, updatedAt: NOW - 24 * H, status: 'open' },
+        { id: 'old', target: '旧事', title: '早就过去了', text: '不提了。', startedAt: NOW - 240 * H, updatedAt: NOW - 200 * H, status: 'closed' },
+      ] },
+    ],
     loreIndex: [{ filename: 'platform.md', summary: '平台世界观' }],
     nowSim: NOW,
     sinceLastRunH: 12.5,
@@ -100,7 +109,8 @@ async function run(): Promise<void> {
   const schema = describeAgentPrompts();
   const storyCtx = schema.agents.find((a) => a.id === 'story');
   ok(!!storyCtx && storyCtx.blocks.some((b) => b.key === 'research.role'), 'A8 story 上下文注册进 schema（含研究助理块）');
-  ok(!!storyCtx && storyCtx.tools.some((t) => t.name === 'request_research') && storyCtx.tools.length === 8, 'A9 工具面 8 件含 request_research');
+  ok(!!storyCtx && storyCtx.tools.some((t) => t.name === 'request_research') && storyCtx.tools.length === 10, 'A9 工具面 10 件含 request_research 与心事两件');
+  ok(msg.includes('<concerns_state>') && msg.includes('送测机还发不发') && msg.includes('另有 1 桩已了结') && !msg.includes('早就过去了'), 'A10 心事现状渲染（open 全文/closed 只计数）');
 
   console.log('B. 工具执行器');
   const topicCalls: Array<{ kind: string; payload: unknown }> = [];
@@ -119,6 +129,7 @@ async function run(): Promise<void> {
       ['送测机风波', { id: 3, stage: 'peak' }],
       ['旧梗', { id: 4, stage: 'retired' }],
     ]),
+    knownHandles: new Set(['benchlab_mai']),
     research: (instruction) => Promise.resolve(`简报：关于「${instruction}」查到两条`),
     applied,
   };
@@ -196,6 +207,60 @@ async function run(): Promise<void> {
   ok(res.summary === '排了一件事。' && res.applied.length === 1 && res.toolCalls === 1, 'C1 全流程跑通（summary/applied/toolCalls）');
   ok(readNarrative(dataDir, WORLD).some((e) => e.title === '全流程事件' && e.source === 'agent'), 'C2 全流程事件真落文件');
   ok(res.userMessage.includes('潮汐'), 'C3 结果带可回放的 userMessage');
+
+  console.log('F. 心事档案');
+  const HANDLE = 'benchlab_mai';
+  // 作者手写基线（断言 agent 写入并存不覆盖）
+  mkdirSync(path.join(worldDir, 'npcs', HANDLE), { recursive: true });
+  writeFileSync(path.join(worldDir, 'npcs', HANDLE, 'concerns.yaml'), [
+    'concerns:',
+    '  - id: author-one',
+    '    target: 妈妈',
+    '    title: 家里在催相亲',
+    '    text: 妈妈这周又打了两个电话，他烦但没跟任何网友提过。',
+    `    startedAt: ${fmt(NOW - 72 * H)}`,
+    '    status: open',
+  ].join('\n'), 'utf-8');
+  ok(!JSON.parse(String(await exec.execute('write_concern', { handle: 'nobody', target: 'x', title: 'y', text: 'z' }, ctx))).ok, 'F1 未被驱动的 handle 拒写');
+  const w1 = JSON.parse(String(await exec.execute('write_concern', {
+    handle: HANDLE, target: '库卡', targetHandle: '@kuka_pr', title: '送测机还发不发', text: '发布会翻车后拿不准对方还按不按约寄机器，问也不好问。',
+  }, ctx))) as { ok: boolean; id: string };
+  ok(w1.ok === true, 'F2 write_concern 落盘');
+  let cs = readConcerns(dataDir, WORLD, HANDLE);
+  ok(cs.length === 2 && cs.some((c) => c.id === 'author-one' && c.text.includes('两个电话')), 'F3 作者条目与 agent 条目并存互不覆盖');
+  const mine = cs.find((c) => c.id === w1.id)!;
+  ok(mine.target === '库卡' && mine.targetHandle === 'kuka_pr' && mine.status === 'open' && mine.startedAt === NOW, 'F4 字段落盘（targetHandle 剥 @/startedAt=now）');
+  ok(!JSON.parse(String(await exec.execute('write_concern', { handle: HANDLE, id: '不存在', target: 'x', title: 'y', text: 'z' }, ctx))).ok, 'F5 更新不存在的 id 被拒');
+  const w2 = JSON.parse(String(await exec.execute('write_concern', {
+    handle: HANDLE, id: w1.id, target: '库卡', title: '送测机还发不发', text: '对方主动来消息说照寄，他松了口气但又怕测出问题不好写。',
+  }, ctx))) as { ok: boolean; id: string };
+  ok(w2.id === w1.id, 'F6 带 id 为更新不新建');
+  cs = readConcerns(dataDir, WORLD, HANDLE);
+  const upd = cs.find((c) => c.id === w1.id)!;
+  ok(cs.length === 2 && upd.text.includes('松了口气') && upd.startedAt === NOW, 'F7 更新改文不改开始时间');
+  ok(JSON.parse(String(await exec.execute('close_concern', { handle: HANDLE, id: w1.id }, ctx))).ok === true, 'F8 close_concern 成功');
+  cs = readConcerns(dataDir, WORLD, HANDLE);
+  ok(cs.find((c) => c.id === w1.id)?.status === 'closed', 'F9 了结落盘为 closed');
+  // 消费端：open 进推演提示词、closed 不进
+  const profile: NpcProfile = {
+    userId: 9301, handle: HANDLE, drivingMode: 'pure_llm', degradePolicy: 'silent',
+    alignment: { lawfulness: 0, morality: 0 }, interests: ['数码'], factions: ['数码'],
+    chronotype: 'balanced', postingArchetype: 'kol',
+  };
+  const reg = new EntityRegistry();
+  const ent = reg.register({ userId: '9301', displayName: '老麦', profile }, tuning);
+  const openOnly = readConcerns(dataDir, WORLD, HANDLE).filter((c) => c.status === 'open');
+  const lifeMsg = buildLifeUserMessage(ent, tuning, {
+    personaText: '数码测评博主', live: { nowSim: NOW, selfPosts: [], lifeLines: [] },
+    archivedSummaries: [], narrative: [], concerns: openOnly, pendingIntents: [], reason: 'manual',
+  }, NOW);
+  ok(lifeMsg.includes('<concerns>') && lifeMsg.includes('家里在催相亲') && !lifeMsg.includes('送测机还发不发'), 'F10 推演输入只带 open 心事（closed 不进）');
+  const lifeMsgNone = buildLifeUserMessage(ent, tuning, {
+    personaText: '数码测评博主', live: { nowSim: NOW, selfPosts: [], lifeLines: [] },
+    archivedSummaries: [], narrative: [], pendingIntents: [], reason: 'manual',
+  }, NOW);
+  ok(!lifeMsgNone.includes('<concerns>'), 'F11 无心事不渲染空块');
+  ok(applied.some((a) => a.includes('记心事')) && applied.some((a) => a.includes('了结心事')), 'F12 心事操作进 applied 摘要');
 
   console.log('D. TopicLifecycle 衰减');
   // fake：一张内存话题表 + 与真 server 同构的 stage 打点

@@ -1,7 +1,7 @@
 import { readFileSync, existsSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import type { LifelineBaseline, LifeLineEntry, LifeMediaRef, NarrativeEvent } from '@socialsim/shared';
+import type { ConcernEntry, LifelineBaseline, LifeLineEntry, LifeMediaRef, NarrativeEvent } from '@socialsim/shared';
 import { logger } from '../logger.js';
 
 /**
@@ -143,6 +143,64 @@ export function appendNarrativeEvents(dataDir: string, worldId: string, newEvent
   writeFileSync(tmp, YAML.stringify(doc, { lineWidth: 0 }), 'utf-8');
   renameSync(tmp, file);
   return appended;
+}
+
+// ─── 心事档案（docs/llm-layer/m5-story-agent.md §7：npcs/<handle>/concerns.yaml，写者=剧情 agent 与作者）───
+
+function concernsFile(dataDir: string, worldId: string, handle: string): string {
+  return path.join(dataDir, 'worlds', worldId, 'npcs', handle, 'concerns.yaml');
+}
+
+/** 读某角色的心事档案（含 closed；消费端自己筛）。无文件返回空。 */
+export function readConcerns(dataDir: string, worldId: string, handle: string): ConcernEntry[] {
+  const raw = readYamlFile(concernsFile(dataDir, worldId, handle)) as { concerns?: Array<Record<string, unknown>> } | null;
+  if (!raw) return [];
+  const out: ConcernEntry[] = [];
+  for (const c of raw.concerns ?? []) {
+    const target = typeof c.target === 'string' ? c.target.trim() : '';
+    const title = typeof c.title === 'string' ? c.title.trim() : '';
+    const text = typeof c.text === 'string' ? c.text.trim() : '';
+    if (!target || !title || !text) {
+      logger.warn(`lifeline-baseline: @${handle} 的一条心事缺 target/title/text，跳过`);
+      continue;
+    }
+    const id = typeof c.id === 'string' && c.id.trim() ? c.id.trim() : title;
+    const startedAt = parseSimTime(c.startedAt, 0, `@${handle}/concerns/${id}.startedAt`);
+    out.push({
+      id,
+      target,
+      ...(typeof c.targetHandle === 'string' && c.targetHandle.trim() ? { targetHandle: c.targetHandle.trim().replace(/^@/, '') } : {}),
+      title,
+      text,
+      startedAt,
+      updatedAt: parseSimTime(c.updatedAt, startedAt, `@${handle}/concerns/${id}.updatedAt`),
+      status: c.status === 'closed' ? 'closed' : 'open',
+    });
+  }
+  return out;
+}
+
+/** 整表写回某角色的心事档案（原子写；时间序列化为可读字符串，与旁白同口径）。 */
+export function writeConcerns(dataDir: string, worldId: string, handle: string, concerns: ConcernEntry[]): void {
+  const file = concernsFile(dataDir, worldId, handle);
+  const doc = {
+    concerns: [...concerns]
+      .sort((a, b) => a.startedAt - b.startedAt)
+      .map((c) => ({
+        id: c.id,
+        target: c.target,
+        ...(c.targetHandle ? { targetHandle: c.targetHandle } : {}),
+        title: c.title,
+        text: c.text,
+        startedAt: fmtNarrativeTime(c.startedAt),
+        updatedAt: fmtNarrativeTime(c.updatedAt),
+        status: c.status,
+      })),
+  };
+  const tmp = `${file}.tmp`;
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(tmp, YAML.stringify(doc, { lineWidth: 0 }), 'utf-8');
+  renameSync(tmp, file);
 }
 
 /**

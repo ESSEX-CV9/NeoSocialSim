@@ -414,7 +414,7 @@ export class Simulator {
       ? new LifeRunner(this.llmFacade, this.llmScheduler, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir)
       : null;
     this.lifeRunner = lifeRunner;
-    // 剧情推演运行器（第六类 agent，docs/m5-story-agent.md）：写旁白/建调一时话题；只有控制口手动触发。
+    // 剧情推演运行器（第六类 agent，docs/llm-layer/m5-story-agent.md）：写旁白/建调一时话题；只有控制口手动触发。
     this.storyRunner = this.llm
       ? new StoryRunner(this.llmFacade, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir, this.config.adminToken, () => registry.getAll())
       : null;
@@ -446,7 +446,7 @@ export class Simulator {
       // 排程帖发布器（时间轴排未来帖）：作者排在"现在之后"的待发帖（世界文件 scheduled-posts.json）到点用
       // admin 代理发帖放出——发布端的又一个内容来源，与库存/模板并列。已发账本落 npc-state.db 防重、重启安全。
       new ScheduledPublisher(this.api, this.config.adminToken, this.config.dataDir, this.tuning, this.npcState, this.traceSink),
-      // 一时话题生命周期（docs/m5-story-agent.md §6.2）：升阶/热度衰减/退潮自动化——确定性机制，无 LLM 也跑。
+      // 一时话题生命周期（docs/llm-layer/m5-story-agent.md §6.2）：升阶/热度衰减/退潮自动化——确定性机制，无 LLM 也跑。
       new TopicLifecycle(this.tuning, this.npcState, this.api, this.config.adminToken),
     ];
     // 库存水位补水（v2 有主生成）：有 LLM 才补（batch 环节内部再判可用）；无则库存空着、消费端自然落模板。

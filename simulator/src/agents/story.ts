@@ -1,4 +1,4 @@
-import type { AgentPromptOverride, NarrativeEvent, TopicDossier, TopicViewpoint, TopicAngle, InventoryStance } from '@socialsim/shared';
+import type { AgentPromptOverride, ConcernEntry, NarrativeEvent, TopicDossier, TopicViewpoint, TopicAngle, InventoryStance } from '@socialsim/shared';
 import { INVENTORY_STANCES } from '@socialsim/shared';
 import type { LLMProvider, ToolDefinition } from '../llm/types.js';
 import type { ApiClient } from '../api-client.js';
@@ -8,7 +8,7 @@ import { blk, renderXml, applyPromptOverrides, applyToolOverrides, fillPlacehold
 import { AgentRuntime, type AgentLogEntry } from '../llm/agent-runtime.js';
 import { createReadToolExecutor, fmtSimDateTime, parseSimDate, type ToolExecutor } from '../llm/tools.js';
 import { browseTimeline, getTrendingTopics, readLore, listLore } from '../llm/tool-defs.js';
-import { appendNarrativeEvents } from '../state/lifeline-baseline.js';
+import { appendNarrativeEvents, readConcerns, writeConcerns } from '../state/lifeline-baseline.js';
 import { writeTopicDossierFile } from '../systems/sm/topic-dossier-files.js';
 import { req } from '../systems/sm/util.js';
 import { logger } from '../logger.js';
@@ -49,6 +49,9 @@ each character's own viewpoint.`, 'role'),
   and recently retired ones (candidates for revival).
 - characters: the driven characters and what each is currently busy with
   (their private threads included — you are on the director's side).
+- concerns_state: each character's standing concerns — what they keep
+  thinking about regarding specific people. Maintained by you: update a
+  concern when events move it, close it when events settle it.
 - lore_index: table of contents of the world-lore files; read the full
   text with read_lore before building on anything it mentions.
 - now: the current in-world time, and how long since the last story run.`, 'environment'),
@@ -66,6 +69,10 @@ each character's own viewpoint.`, 'role'),
 - Steer the topic pool: heat decays on its own and topics retire when it
   runs out. Pull heat back up (or revive a retired topic) only when
   something in the world genuinely reignites it.
+- Tend the characters' concerns: when an event you arrange would weigh
+  on someone's mind about a specific person, write it as a concern
+  (write_concern); when events settle an existing one, close it. Their
+  life simulation decides when a concern actually surfaces in their days.
 - Prefer a few events written full over many written thin. A quiet
   stretch is a legitimate reading: writing nothing, or only nudging a
   topic's heat, is a valid outcome — never invent drama to fill a quota.
@@ -277,9 +284,41 @@ const adjustTopic: ToolDefinition = {
   },
 };
 
+const writeConcern: ToolDefinition = {
+  name: 'write_concern',
+  description:
+    'Write or update one concern of a character — a specific matter they keep thinking about regarding someone (on or off the platform). It reaches them only through their life simulation, which decides when it surfaces in their days. Write text full: how it started, how they currently feel, what hangs unresolved. Pass the id from concerns_state to update an existing concern; omit id to open a new one.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      handle: { type: 'string', description: 'whose concern (@handle of a driven character)' },
+      id: { type: 'string', description: 'existing concern id to update; omit to create' },
+      target: { type: 'string', description: 'who it is about — a name; may be someone off the platform ("妈妈")' },
+      targetHandle: { type: 'string', description: 'optional: the @handle if the person is on the platform' },
+      title: { type: 'string', description: 'one line naming the matter' },
+      text: { type: 'string', description: 'the full account: how it started, how they feel now, what hangs unresolved' },
+    },
+    required: ['handle', 'target', 'title', 'text'],
+  },
+};
+
+const closeConcern: ToolDefinition = {
+  name: 'close_concern',
+  description:
+    "Mark a concern settled — it stays archived but stops feeding the character's life simulation. Use it when events have resolved the matter (they talked it out, the wait ended). handle + the id from concerns_state.",
+  input_schema: {
+    type: 'object',
+    properties: {
+      handle: { type: 'string', description: 'whose concern' },
+      id: { type: 'string', description: 'concern id from concerns_state' },
+    },
+    required: ['handle', 'id'],
+  },
+};
+
 /** story 工具集定义（导出供覆盖面板列默认说明）。 */
 export function storyToolDefs(): ToolDefinition[] {
-  return [getTrendingTopics, browseTimeline, readLore, listLore, requestResearch, addNarrativeEvent, createTopic, adjustTopic];
+  return [getTrendingTopics, browseTimeline, readLore, listLore, requestResearch, addNarrativeEvent, createTopic, adjustTopic, writeConcern, closeConcern];
 }
 
 // ─── 简报与用户消息 ───
@@ -310,6 +349,8 @@ export interface StoryBriefing {
   /** 一时话题现状（活跃 + 近期退潮）。 */
   topics: StoryTopicState[];
   characters: StoryCharacterState[];
+  /** 各角色的心事档案（open 全量 + closed 条数由渲染折算）。 */
+  concerns: Array<{ handle: string; entries: ConcernEntry[] }>;
   loreIndex: { filename: string; summary: string }[];
   nowSim: number;
   /** 距上次剧情运行的模拟小时数；null = 首次。 */
@@ -354,6 +395,16 @@ export function buildStoryUserMessage(tuning: TuningService, briefing: StoryBrie
         .join('\n')
     : '（没有被驱动的角色）';
   blocks.push(blk('characters', '角色近况', 'dynamic', chars, 'characters'));
+  const concernRows = briefing.concerns
+    .filter((c) => c.entries.length)
+    .map((c) => {
+      const open = c.entries.filter((e) => e.status === 'open');
+      const closed = c.entries.length - open.length;
+      const lines = open.map((e) => `  - [id=${e.id}，关于 ${e.target}${e.targetHandle ? `（@${e.targetHandle}）` : ''}]【${e.title}】${e.text}`);
+      if (closed > 0) lines.push(`  （另有 ${closed} 桩已了结）`);
+      return `@${c.handle}\n${lines.join('\n') || '  （没有惦记的事）'}`;
+    });
+  if (concernRows.length) blocks.push(blk('concerns_state', '心事现状', 'dynamic', concernRows.join('\n'), 'concerns_state'));
   if (briefing.loreIndex.length) {
     blocks.push(blk('lore_index', '世界设定索引', 'dynamic', briefing.loreIndex.map((f) => `- ${f.filename}${f.summary ? ` — ${f.summary}` : ''}`).join('\n'), 'lore_index'));
   }
@@ -380,6 +431,8 @@ export interface StoryExecutorDeps {
   nowSim: number;
   /** 已知话题（title → {id, stage}），执行期建/调后就地更新（防重建同名话题）。 */
   topicsByTitle: Map<string, { id: number; stage: string }>;
+  /** 被驱动角色的 handle 集（write_concern 只许写给它们——档案文件在 npcs/<handle>/ 下）。 */
+  knownHandles: Set<string>;
   /** research 子循环（story-runner 注入，含 provider/model/token 等闭包）。 */
   research: (instruction: string) => Promise<string>;
   /** 操作摘要累积（审计与控制口回显）。 */
@@ -487,6 +540,43 @@ export function createStoryExecutor(deps: StoryExecutorDeps, tuning: TuningServi
           deps.topicsByTitle.set(title, { id: t.id, stage: updated.stage });
           deps.applied.push(`调话题「${title}」（${[fields.heat !== undefined ? `heat→${fields.heat}` : '', fields.stage ? `stage→${fields.stage}` : ''].filter(Boolean).join('，')}）`);
           return JSON.stringify({ ok: true, heat: updated.heat, stage: updated.stage });
+        }
+        case 'write_concern': {
+          const handle = String(input.handle ?? '').replace(/^@/, '').trim();
+          if (!deps.knownHandles.has(handle)) return JSON.stringify({ error: `@${handle} 不是被驱动的角色，写不了心事` });
+          const target = String(input.target ?? '').trim();
+          const title = String(input.title ?? '').trim();
+          const text = String(input.text ?? '').trim();
+          if (!target || !title || !text) return JSON.stringify({ error: 'target/title/text 必填' });
+          const targetHandle = String(input.targetHandle ?? '').replace(/^@/, '').trim();
+          const all = readConcerns(deps.dataDir, deps.worldId, handle);
+          const id = String(input.id ?? '').trim();
+          const existing = id ? all.find((c) => c.id === id) : undefined;
+          if (id && !existing) return JSON.stringify({ error: `@${handle} 没有 id=${id} 的心事——要开新的就不填 id` });
+          const entry: ConcernEntry = existing
+            ? { ...existing, target, ...(targetHandle ? { targetHandle } : {}), title, text, updatedAt: deps.nowSim, status: 'open' }
+            : {
+                id: title, target, ...(targetHandle ? { targetHandle } : {}), title, text,
+                startedAt: deps.nowSim, updatedAt: deps.nowSim, status: 'open',
+              };
+          if (!existing) for (let n = 2; all.some((c) => c.id === entry.id); n++) entry.id = `${title}-${n}`;
+          writeConcerns(deps.dataDir, deps.worldId, handle, [...all.filter((c) => c.id !== entry.id), entry]);
+          deps.applied.push(`${existing ? '更新' : '记'}心事 @${handle}「${title}」`);
+          return JSON.stringify({ ok: true, id: entry.id });
+        }
+        case 'close_concern': {
+          const handle = String(input.handle ?? '').replace(/^@/, '').trim();
+          if (!deps.knownHandles.has(handle)) return JSON.stringify({ error: `@${handle} 不是被驱动的角色` });
+          const id = String(input.id ?? '').trim();
+          const all = readConcerns(deps.dataDir, deps.worldId, handle);
+          const cur = all.find((c) => c.id === id);
+          if (!cur) return JSON.stringify({ error: `@${handle} 没有 id=${id} 的心事` });
+          writeConcerns(deps.dataDir, deps.worldId, handle, [
+            ...all.filter((c) => c.id !== id),
+            { ...cur, status: 'closed', updatedAt: deps.nowSim },
+          ]);
+          deps.applied.push(`了结心事 @${handle}「${cur.title}」`);
+          return JSON.stringify({ ok: true });
         }
         default:
           if (passthrough.has(name)) return String(await base.execute(name, input, ctx));

@@ -11,7 +11,7 @@ const KV_LAST_DECAY = 'topicLifecycle.lastDecayAtSim';
 const MIN_HEAT_DELTA = 0.005;
 
 /**
- * 一时话题生命周期（设计 docs/m5-story-agent.md §6.2）：作者/剧情 agent 拨的热度是衰减的新起点——
+ * 一时话题生命周期（设计 docs/llm-layer/m5-story-agent.md §6.2）：作者/剧情 agent 拨的热度是衰减的新起点——
  * - 升阶：emerging 且建立超过 topicLifecycle.riseSimHours → 自动拨 peak（server 打点 peakAt）；
  * - 衰减：heat 按模拟时间指数衰减（半衰期 topicLifecycle.halfLifeSimHours）；
  * - 退潮：heat 低于 topicLifecycle.retireThreshold → 自动拨 retired（既有清理链随注册表刷新触发：

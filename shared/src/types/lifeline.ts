@@ -68,6 +68,27 @@ export interface NarrativeEvent {
   source?: 'author' | 'agent';
 }
 
+/**
+ * 一条心事（npcs/<handle>/concerns.yaml）：角色对某个对象具体在惦记的事——比好感/熟悉度数值厚的叙事材料
+ * （数值说"降温了"，心事说清"因为尾款那档子事"）。写者=剧情 agent 与作者；只进生活线推演的输入，
+ * 由推演决定何时长进生活线（公开条目或影响情绪的私密条目），不直接进 RP / CA / Status。
+ */
+export interface ConcernEntry {
+  id: string;
+  /** 心事关于谁：自由文本人名（可以是平台外人物，如"妈妈"）。 */
+  target: string;
+  /** 关联的站内账号 handle（有则填）。 */
+  targetHandle?: string;
+  /** 一句话指认这桩心事。 */
+  title: string;
+  /** 写满写具体：因为什么起的、她现在怎么想、悬着的是什么。 */
+  text: string;
+  startedAt: number;
+  updatedAt: number;
+  /** open=还惦记着；closed=了结（归档保留，不再进推演）。 */
+  status: 'open' | 'closed';
+}
+
 /** 生活线作者基线（npcs/<handle>/lifeline.yaml 解析后的形态）。 */
 export interface LifelineBaseline {
   /** 剧情引导：作者给这个角色的走向约束（如「月底有 CP 展，这个月主线是备展」）。 */
