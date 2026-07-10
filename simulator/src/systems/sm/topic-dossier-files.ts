@@ -26,6 +26,25 @@ function readJson<T>(file: string): T | null {
   }
 }
 
+/** 话题名即文件夹名：拒绝路径穿越与非法文件名字符（与编辑器 topic-files.ts 同口径）。 */
+export function assertTopicDirName(name: string): string {
+  const n = name.trim();
+  if (!n) throw new Error('话题名不能为空');
+  if (/[\\/:*?"<>|]/.test(n) || n === '.' || n === '..') throw new Error('话题名含不能作文件夹名的字符');
+  return n;
+}
+
+/**
+ * 写一个话题的档案（剧情 agent 建一时话题连档案一起落，设计 docs/m5-story-agent.md §6.1）。
+ * JSON 形态与编辑器 topic-files.ts 一致（无 BOM、2 空格缩进）；已有同名档案整替（agent 只在建话题时写，
+ * 作者后改经编辑器话题面板，谁后改听谁的）。字段校验由调用方（story 工具执行器）做完再进来。
+ */
+export function writeTopicDossierFile(dataDir: string, worldId: string, name: string, dossier: TopicDossier): void {
+  const dir = path.join(dataDir, 'worlds', worldId, 'topics', assertTopicDirName(name));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'dossier.json'), JSON.stringify(dossier, null, 2), 'utf-8');
+}
+
 /** 读世界的全部话题档案；无 topics/ 目录 = 该世界不用话题档案，返回空。 */
 export function loadTopicDossiers(dataDir: string, worldId: string): LoadedTopicDossier[] {
   const root = path.join(dataDir, 'worlds', worldId, 'topics');

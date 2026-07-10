@@ -43,6 +43,10 @@ offhand.`, 'role'),
   could plausibly be by the same person, rewrite one.
 - Write like real people post, not like copy — fragments and strong
   opinions are fine; no numbering, no commentary around the text.
+- Talk about the topic's subjects by their concrete names — the material
+  names brands, products and people; blurring them into "那个厂" /
+  "some brand" reads fake. Do not invent new insider facts the material
+  does not give: many mouths inventing details contradict each other.
 - A member listed without a sketch: invent a fitting one-line persona
   from their name, write them in that voice, and report it in sketches
   so it sticks for next time.

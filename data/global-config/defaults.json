@@ -326,5 +326,19 @@
     "maxPendingEvents": 10,
     "maxQueueSize": 20,
     "concurrency": 2
+  },
+  "story": {
+    "_note": "剧情推演 agent（docs/m5-story-agent.md）：编辑器手动触发，写旁白/建调一时话题。maxSteps=主循环安全阀；researchMaxSteps=研究助理子循环安全阀；contextCharCap/maxOutputTokens=两类上限。",
+    "maxSteps": 16,
+    "researchMaxSteps": 10,
+    "maxOutputTokens": 8192,
+    "contextCharCap": 80000
+  },
+  "topicLifecycle": {
+    "_note": "一时话题生命周期自动化（docs/m5-story-agent.md §6.2）：heat 按模拟时间指数衰减（halfLifeSimHours=半衰期），emerging 建立满 riseSimHours 自动升 peak，heat 低于 retireThreshold 自动退潮（联动库存/打包清理）。作者或剧情 agent 拨的热度是衰减的新起点。checkIntervalRealMs=轮询节流（真实时间）。",
+    "halfLifeSimHours": 36,
+    "riseSimHours": 12,
+    "retireThreshold": 0.05,
+    "checkIntervalRealMs": 60000
   }
 }

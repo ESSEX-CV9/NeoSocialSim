@@ -46,6 +46,8 @@ reacting to what the post actually says.`, 'role'),
 - Keep replies short and offhand — one or two casual lines, the way
   people type on their phones; no numbering, no commentary around the
   text.
+- Use the concrete names the post and its topic material use — blurring
+  them into "那个厂" / vague references reads fake.
 - Write each reply in the language noted on its job.`, 'rules'),
   ];
 }

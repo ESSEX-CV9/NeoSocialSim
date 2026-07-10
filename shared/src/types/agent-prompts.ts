@@ -6,7 +6,7 @@
  * data/worlds/<id>/agent-prompts.json，合并粒度到每块每字段 / 每工具。
  *
  * agent 上下文 id（RP 两条代码路径各算一个；系统提示词侧 rp 与 rp_round 共用 'rp' 键）：
- *   'ca' | 'rp' | 'rp_round' | 'status' | 'life' | 'batch' | 'reply_batch'
+ *   'ca' | 'rp' | 'rp_round' | 'status' | 'life' | 'batch' | 'reply_batch' | 'story'
  */
 
 /** 一块的覆盖：override 仅静态块生效（动态块只能前后插入）。 */
@@ -45,7 +45,7 @@ export interface AgentPromptsFile {
 }
 
 /** agent 上下文 id 闭集。 */
-export const AGENT_PROMPT_IDS = ['ca', 'rp', 'rp_round', 'status', 'life', 'batch', 'reply_batch'] as const;
+export const AGENT_PROMPT_IDS = ['ca', 'rp', 'rp_round', 'status', 'life', 'batch', 'reply_batch', 'story'] as const;
 export type AgentPromptId = (typeof AGENT_PROMPT_IDS)[number];
 
 // ─── 覆盖面板用的块结构 schema（模拟器按内置默认块产出，编辑器面板列「默认」列）───
@@ -76,7 +76,7 @@ export interface AgentPromptContextSchema {
   tools: AgentPromptToolMeta[];
 }
 
-/** 六个 agent 上下文的完整结构（控制口回传，编辑器面板消费）。 */
+/** 全部 agent 上下文的完整结构（控制口回传，编辑器面板消费）。 */
 export interface AgentPromptSchema {
   agents: AgentPromptContextSchema[];
 }

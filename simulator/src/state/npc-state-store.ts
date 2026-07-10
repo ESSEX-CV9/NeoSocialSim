@@ -450,6 +450,10 @@ export class NpcStateStore {
           language TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_cascade_due ON cascade_reaction (state, next_at_sim);
+        CREATE TABLE IF NOT EXISTS world_kv (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS scheduled_published (
           scheduled_id TEXT PRIMARY KEY,
           post_id TEXT NOT NULL,
@@ -496,6 +500,10 @@ export class NpcStateStore {
       // v10：scheduled_published（排程帖已发账本，防重、重启安全）——表本身在上方建表块已建，此处仅记版本。
       if ((db.pragma('user_version', { simple: true }) as number) < 10) {
         db.pragma('user_version = 10'); // v10=+scheduled_published（时间轴排未来帖）
+      }
+      // v11：world_kv（世界级键值——剧情推演水位 / 话题衰减时间戳等单值状态）——表在上方建表块已建，此处仅记版本。
+      if ((db.pragma('user_version', { simple: true }) as number) < 11) {
+        db.pragma('user_version = 11'); // v11=+world_kv（剧情 agent / 话题生命周期）
       }
       this.upsertStmt = db.prepare(`
         INSERT INTO npc_state
@@ -1084,6 +1092,27 @@ export class NpcStateStore {
         .run(scheduledId, postId, atSim);
     } catch (err) {
       logger.error(`mark scheduled published failed for ${scheduledId}:`, err);
+    }
+  }
+
+  // —— 世界级键值（v11：剧情推演水位 / 话题衰减时间戳等单值状态）——
+
+  getWorldKv(key: string): string | null {
+    if (!this.db) return null;
+    try {
+      const row = this.db.prepare('SELECT value FROM world_kv WHERE key = ?').get(key) as { value: string } | undefined;
+      return row?.value ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  setWorldKv(key: string, value: string): void {
+    if (!this.db) return;
+    try {
+      this.db.prepare('INSERT INTO world_kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+    } catch (err) {
+      logger.error(`world_kv set failed for ${key}:`, err);
     }
   }
 

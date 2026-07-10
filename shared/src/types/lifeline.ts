@@ -53,17 +53,19 @@ export interface LifeIntent {
   createdAt: number;
 }
 
-/** 一条旁白事件（作者手写的世界级"正在发生什么"）。只进生活线推演的上下文。 */
+/** 一条旁白事件（世界级"正在发生什么"，作者手写或剧情 agent 产出）。只进生活线推演的上下文。 */
 export interface NarrativeEvent {
   id: string;
   title: string;
   /** 写满的叙述（这件事是什么、进展如何、公众怎么议论）。 */
   text: string;
-  /** 发生时段（模拟时间 ms）。startsAt 未到 = 作者预埋的将来，对一切 NPC 不可见。 */
+  /** 发生时段（模拟时间 ms）。startsAt 未到 = 预埋的将来，对一切 NPC 不可见。 */
   startsAt: number;
   endsAt?: number;
   /** 波及哪些角色（handle）。缺省 = 全员可闻的公共事件。 */
   involves?: string[];
+  /** 来源：作者手写 / 剧情 agent 产出（缺省 author；时间轴按来源区分显示）。 */
+  source?: 'author' | 'agent';
 }
 
 /** 生活线作者基线（npcs/<handle>/lifeline.yaml 解析后的形态）。 */
@@ -90,6 +92,21 @@ export interface LifelineRunRequest {
 export interface LifelineRunResponse {
   ok: boolean;
   /** 推演摘要（工具调用数与结果概述）。 */
+  summary?: string;
+  error?: string;
+}
+
+/** 手动触发一次剧情推演（编辑器「排一段剧情」按钮）。 */
+export interface StoryRunRequest {
+  /** 作者引导语（可空 = 自由推演"接下来几天世界上发生什么"）。 */
+  guidance?: string;
+}
+
+export interface StoryRunResponse {
+  ok: boolean;
+  /** 已落库操作的逐条摘要（写事件/建话题/调话题）。 */
+  applied?: string[];
+  /** agent 的收尾总结。 */
   summary?: string;
   error?: string;
 }

@@ -9,7 +9,7 @@
  */
 
 /** 调用环节 id。将来 GM 调度等环节加入即在此扩展。 */
-export type LlmRoleId = 'ca' | 'rp' | 'status' | 'life' | 'vision' | 'batch';
+export type LlmRoleId = 'ca' | 'rp' | 'status' | 'life' | 'vision' | 'batch' | 'story';
 
 export interface LlmRoleMeta {
   id: LlmRoleId;
@@ -29,6 +29,7 @@ export const LLM_ROLES: LlmRoleMeta[] = [
   { id: 'life', name: '生活线推演', description: '按模拟时间推进角色的线下生活叙事，并排当天的发帖意向', defaultChoice: 'high' },
   { id: 'vision', name: '图片描述', description: '给不能看图的模型描述候选图、给入库媒体沉淀替代文字（须选带「能看图」标记的模型）', defaultChoice: 'low' },
   { id: 'batch', name: '批量生成', description: '按话题批量预写库存内容（氛围帖/回复与打包讨论串），一次调用产多条、走低优先级队列', defaultChoice: 'low' },
+  { id: 'story', name: '剧情推演', description: '读世界近况编排世界事件：写旁白、建与调度一时话题（编辑器手动触发，是世界剧情连续性的源头）', defaultChoice: 'high' },
 ];
 
 /**

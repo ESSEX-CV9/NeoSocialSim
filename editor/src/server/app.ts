@@ -868,6 +868,12 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     (req, reply) => proxySim('/lifeline/edit', req.body, reply),
   );
 
+  app.post<{ Body: unknown }>(
+    '/api/story/run',
+    { schema: { tags: ['narrative'], summary: '手动触发一次剧情推演——写旁白事件/建调一时话题（经模拟器控制口，可带作者引导语）', operationId: 'runStory' } },
+    (req, reply) => proxySim('/story/run', req.body, reply),
+  );
+
   /** 轨迹实时推流（SSE）。 */
   app.get(
     '/api/trace/stream',

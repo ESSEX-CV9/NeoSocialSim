@@ -1,4 +1,4 @@
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import type { LifelineBaseline, LifeLineEntry, LifeMediaRef, NarrativeEvent } from '@socialsim/shared';
@@ -8,8 +8,9 @@ import { logger } from '../logger.js';
  * 叙事层作者基线文件（设计 docs/llm-layer/m5-context-assembly.md §7.5/§8）：
  * - `data/worlds/<id>/npcs/<handle>/lifeline.yaml` —— 该角色的初始生活线 + 剧情引导（照 character.yaml 的作者手写 YAML 先例）。
  *   开世界灌进 npc-state.db（仅该角色无任何生活线行时灌——文件为准只作初始，运行态以库为准）。
- * - `data/worlds/<id>/narrative.yaml` —— 世界旁白剧情（含已发生与作者预埋的将来；照 rivals.json 的"世界级文件、缺失用空"先例）。
+ * - `data/worlds/<id>/narrative.yaml` —— 世界旁白剧情（含已发生与预埋的将来；照 rivals.json 的"世界级文件、缺失用空"先例）。
  *   只在生活线推演时读（每次现读，编辑器存盘即热生效）；绝不进 CA / RP / Status 的上下文。
+ *   两个写者：编辑器后端（作者手写）与剧情 agent（appendNarrativeEvents，source='agent'）。
  *
  * 时间字段作者可写日期字符串（如 "2026-06-28 20:00"）或模拟时间毫秒数；解析失败按缺省处理并告警。
  */
@@ -96,9 +97,52 @@ export function readNarrative(dataDir: string, worldId: string): NarrativeEvent[
       startsAt,
       ...(ev.endsAt !== undefined ? { endsAt: parseSimTime(ev.endsAt, startsAt, `narrative/${id}.endsAt`) } : {}),
       ...(Array.isArray(ev.involves) ? { involves: (ev.involves as unknown[]).filter((x): x is string => typeof x === 'string') } : {}),
+      ...(ev.source === 'agent' ? { source: 'agent' as const } : {}),
     });
   }
   return events;
+}
+
+function fmtNarrativeTime(ms: number): string {
+  const d = new Date(ms);
+  const p = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/**
+ * 剧情 agent 往 narrative.yaml 追加旁白事件（设计 docs/llm-layer/m5-story-agent.md §5）：
+ * 读-改-写整文件、按 startsAt 排序、时间序列化为可读字符串（与编辑器 narrative-files.ts 同口径）、
+ * 原子写（tmp+rename，防写一半被生活线推演现读到坏文件）。id 与既有事件撞号时自动加序号后缀。
+ * 返回实际落盘的事件（含改后的 id）。
+ */
+export function appendNarrativeEvents(dataDir: string, worldId: string, newEvents: NarrativeEvent[]): NarrativeEvent[] {
+  const file = path.join(dataDir, 'worlds', worldId, 'narrative.yaml');
+  const existing = readNarrative(dataDir, worldId);
+  const used = new Set(existing.map((e) => e.id));
+  const appended: NarrativeEvent[] = [];
+  for (const ev of newEvents) {
+    let id = ev.id.trim() || ev.title;
+    for (let n = 2; used.has(id); n++) id = `${ev.id.trim() || ev.title}-${n}`;
+    used.add(id);
+    appended.push({ ...ev, id });
+  }
+  const all = [...existing, ...appended].sort((a, b) => a.startsAt - b.startsAt);
+  const doc = {
+    events: all.map((ev) => ({
+      id: ev.id,
+      title: ev.title,
+      text: ev.text,
+      startsAt: fmtNarrativeTime(ev.startsAt),
+      ...(ev.endsAt !== undefined ? { endsAt: fmtNarrativeTime(ev.endsAt) } : {}),
+      ...(ev.involves?.length ? { involves: ev.involves } : {}),
+      ...(ev.source === 'agent' ? { source: 'agent' } : {}),
+    })),
+  };
+  const tmp = `${file}.tmp`;
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(tmp, YAML.stringify(doc, { lineWidth: 0 }), 'utf-8');
+  renameSync(tmp, file);
+  return appended;
 }
 
 /**

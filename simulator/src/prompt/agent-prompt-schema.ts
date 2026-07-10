@@ -4,6 +4,7 @@ import { statusSystemBlocks, statusToolDefs } from '../agents/status.js';
 import { lifeSystemBlocks, lifeToolDefs } from '../agents/life.js';
 import { batchSystemBlocks, batchToolDefs } from '../agents/batch.js';
 import { replyBatchSystemBlocks, replyBatchToolDefs } from '../agents/reply-batch.js';
+import { storySystemBlocks, storyResearchBlocks, storyToolDefs } from '../agents/story.js';
 import { RP_INSTRUCTION } from '../agents/rp.js';
 import { ROUND_MECHANICS, roundToolDefs } from '../systems/rp-round.js';
 import { mediaToolDefs } from '../llm/media-tools.js';
@@ -12,7 +13,7 @@ import type { ToolDefinition } from '../llm/types.js';
 import type { PromptBlock } from './blocks.js';
 
 /**
- * 六个 agent 上下文的块结构（设计 docs/llm-layer/m5-agent-prompt-authoring.md §5）：
+ * 全部 agent 上下文的块结构（设计 docs/llm-layer/m5-agent-prompt-authoring.md §5）：
  * 供作者覆盖面板列「默认」列与知道有哪些键可覆盖/前后插入。功能 agent（ca/status/life/batch）的系统块
  * 取自各 agent 的真块函数（唯一真源、不漂）；RP 系统提示词多为数值/上下文动态拼、仅框架前言与输出规则可整块覆盖、
  * 其余为动态块作前后插入锚点。含运行时数字插值的 instr.* 用户块本轮不列；工具面板亦属后续，tools 暂空。
@@ -88,6 +89,13 @@ export function describeAgentPrompts(): AgentPromptSchema {
       { id: 'life', label: '生活推演', tools: toolMetas(lifeToolDefs()), blocks: metasFrom(lifeSystemBlocks(), 'system') },
       { id: 'batch', label: '批量生成', tools: toolMetas(batchToolDefs()), blocks: metasFrom(batchSystemBlocks(), 'system') },
       { id: 'reply_batch', label: '回复现写批', tools: toolMetas(replyBatchToolDefs()), blocks: metasFrom(replyBatchSystemBlocks(), 'system') },
+      {
+        id: 'story',
+        label: '剧情推演',
+        note: 'research.* 块是它派出的研究助理子循环的系统提示词（同一覆盖配置生效）。',
+        tools: toolMetas(storyToolDefs()),
+        blocks: [...metasFrom(storySystemBlocks(), 'system'), ...metasFrom(storyResearchBlocks(), 'system')],
+      },
     ],
   };
 }

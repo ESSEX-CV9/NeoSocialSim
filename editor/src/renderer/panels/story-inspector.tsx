@@ -106,6 +106,7 @@ function NarrativeEditor({ ev, sel }: { ev: NarrativeEvent; sel: StorySelection 
       startsAt: s,
       ...(e2 !== null ? { endsAt: e2 } : {}),
       ...(inv.length ? { involves: inv } : {}),
+      ...(ev.source ? { source: ev.source } : {}), // 来源标记跟着走：作者编辑不改来源
     };
     setBusy(true);
     setMsg(null);

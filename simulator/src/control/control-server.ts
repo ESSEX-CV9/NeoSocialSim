@@ -21,6 +21,8 @@ import {
   type PromptRunResponse,
   type StatusPreviewRequest,
   type StatusPreviewResponse,
+  type StoryRunRequest,
+  type StoryRunResponse,
 } from '@socialsim/shared';
 import { assembleDetailed, seededRng } from '../content-pool/assembler.js';
 import { logger } from '../logger.js';
@@ -45,6 +47,8 @@ export interface ControlDeps {
   previewStatus?(req: StatusPreviewRequest): Promise<StatusPreviewResponse>;
   /** 手动触发一次生活线推演（验收/调试）。 */
   runLifeline?(req: LifelineRunRequest): Promise<LifelineRunResponse>;
+  /** 手动触发一次剧情推演（编辑器「排一段剧情」按钮，可带引导语）。 */
+  runStory?(req: StoryRunRequest): Promise<StoryRunResponse>;
   /** 手改一条生活线运行态（单写者原则：编辑器不直接写 npc-state.db，经模拟器落）。 */
   editLifeline?(req: LifelineEditRequest): Promise<{ ok: boolean; error?: string }>;
   /** 库存查询（L5-2 库存观察面板；只读，单写者原则同上）。 */
@@ -111,6 +115,12 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, deps:
   if (req.method === 'POST' && url.startsWith('/lifeline/run')) {
     const body = (await readJson(req)) as LifelineRunRequest;
     const r = deps.runLifeline ? await deps.runLifeline(body) : { ok: false, error: '不支持' };
+    sendJson(res, r.ok ? 200 : 400, r);
+    return;
+  }
+  if (req.method === 'POST' && url.startsWith('/story/run')) {
+    const body = (await readJson(req)) as StoryRunRequest;
+    const r: StoryRunResponse = deps.runStory ? await deps.runStory(body) : { ok: false, error: '不支持' };
     sendJson(res, r.ok ? 200 : 400, r);
     return;
   }

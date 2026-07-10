@@ -27,8 +27,9 @@ const KIND_META: Record<string, { label: string; color: string }> = {
   status_writeback: { label: '状态回写', color: '#7e6bd6' },
   batch: { label: '批量生成', color: '#22b8cf' },
   publish: { label: '打包发布', color: '#e0823d' },
+  story: { label: '剧情推演', color: '#d6608f' },
 };
-const KIND_FILTERS = ['all', 'ca', 'rp_round', 'life', 'status_writeback', 'batch', 'publish'] as const;
+const KIND_FILTERS = ['all', 'ca', 'rp_round', 'life', 'status_writeback', 'batch', 'publish', 'story'] as const;
 
 const POLL_MS = 4000;
 const LIST_LIMIT = 100;
@@ -38,6 +39,7 @@ const TEXT_FIELDS: Array<[string, string]> = [
   ['reason', '触发理由'],
   ['trigger', '触发'],
   ['task', '任务'],
+  ['guidance', '作者引导语'],
   ['eventDesc', '事件'],
   ['material', '备料材料'],
   ['userMessage', '用户消息'],
@@ -48,7 +50,7 @@ const TEXT_FIELDS: Array<[string, string]> = [
 
 /** detail JSON 里已知的结构化字段 → 中文标题（未登记的字段按原名展示）。 */
 const FIELD_LABELS: Record<string, string> = {
-  applied: '落库的参数操作',
+  applied: '落库的操作',
   rejected: '被拒的参数操作',
   outcome: '回合产出',
   request: '生成请求',
@@ -245,9 +247,13 @@ function RunDetail({ row }: { row: AgentLogRow }) {
   }
   const log = Array.isArray(detail?.log) ? (detail.log as DetailLogStep[]) : [];
   const batchItems = Array.isArray(detail?.items) ? (detail.items as BatchItemRow[]) : [];
+  // 剧情推演的研究助理子循环（[{instruction, log}]）：逐趟按步回放，不落生 JSON。
+  const researchRuns = Array.isArray(detail?.research)
+    ? (detail.research as Array<{ instruction?: string; log?: DetailLogStep[] }>)
+    : [];
   const rest: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(detail ?? {})) {
-    if (k === 'log' || k === 'items' || TEXT_FIELDS.some(([f]) => f === k)) continue;
+    if (k === 'log' || k === 'items' || k === 'research' || TEXT_FIELDS.some(([f]) => f === k)) continue;
     rest[k] = v;
   }
   return (
@@ -283,6 +289,25 @@ function RunDetail({ row }: { row: AgentLogRow }) {
           <div className="space-y-1">
             {batchItems.map((it, i) => (
               <BatchItemCard key={i} item={it} />
+            ))}
+          </div>
+        </section>
+      )}
+      {researchRuns.length > 0 && (
+        <section>
+          <div className="font-semibold mb-1">研究助理（{researchRuns.length} 趟）</div>
+          <div className="space-y-2">
+            {researchRuns.map((r, i) => (
+              <div key={i} className="border border-(--border) rounded p-2 bg-(--panel)">
+                <div className="text-(--dim) mb-1">
+                  <i className="ri-search-eye-line" /> 指令：<span className="text-(--text)">{r.instruction ?? '—'}</span>
+                </div>
+                <div className="space-y-1">
+                  {(r.log ?? []).map((s, j) => (
+                    <LogStep key={j} step={s} index={j} />
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         </section>

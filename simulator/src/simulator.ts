@@ -32,12 +32,14 @@ import { seedSyntheticFollowers } from './systems/followers.js';
 import { TopicRegistry } from './systems/sm/topic-registry.js';
 import { AmbientRoster } from './ambient/ambient-roster.js';
 import { LifeRunner } from './systems/life-runner.js';
+import { StoryRunner } from './systems/story-runner.js';
+import { TopicLifecycle } from './systems/topic-lifecycle.js';
 import { RpRoundRunner } from './systems/rp-round.js';
 import { ReplyBatchRunner } from './systems/reply-batch-runner.js';
 import { buildPersonaPrompt, describePersonaDims, readCharacterProfile } from './prompt/persona-prompt.js';
 import { assembleLiveContext, renderLifeLines, type PromptLiveContext } from './prompt/live-context.js';
 import { runRpGeneration } from './agents/rp.js';
-import type { LifeLineEntry, LoadedPools, NpcParamSetRequest, NpcParamSetResponse, NpcParamsResponse, NpcProfile, PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse, StatusPreviewRequest, StatusPreviewResponse } from '@socialsim/shared';
+import type { LifeLineEntry, LoadedPools, NpcParamSetRequest, NpcParamSetResponse, NpcParamsResponse, NpcProfile, PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse, StatusPreviewRequest, StatusPreviewResponse, StoryRunRequest, StoryRunResponse } from '@socialsim/shared';
 import { TRAIT_NAMES } from '@socialsim/shared';
 import { derivePersona } from './ecs/derive-npc.js';
 import { runStatusManage } from './agents/status.js';
@@ -106,6 +108,8 @@ export class Simulator {
   private readonly llmScheduler = new LLMScheduler();
   /** 生活线推演节奏器（随世界会话重建；控制口手动触发用）。 */
   private lifeRunner: LifeRunner | null = null;
+  /** 剧情推演运行器（随世界会话重建；只有编辑器手动触发一条路）。 */
+  private storyRunner: StoryRunner | null = null;
 
   constructor(private config: SimulatorConfig) {
     this.api = new ApiClient({ baseUrl: config.apiBaseUrl });
@@ -196,6 +200,7 @@ export class Simulator {
       runPrompt: (req) => this.runPrompt(req),
       previewStatus: (req) => this.previewStatusHandler(req),
       runLifeline: (req) => this.runLifelineHandler(req),
+      runStory: (req) => this.runStoryHandler(req),
       editLifeline: (req) => this.editLifelineHandler(req),
       listInventory: (req) => this.npcState.listInventory(req),
       reviveInventory: (req) => ({ ok: this.npcState.reviveInventory(req.id) }),
@@ -409,6 +414,10 @@ export class Simulator {
       ? new LifeRunner(this.llmFacade, this.llmScheduler, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir)
       : null;
     this.lifeRunner = lifeRunner;
+    // 剧情推演运行器（第六类 agent，docs/m5-story-agent.md）：写旁白/建调一时话题；只有控制口手动触发。
+    this.storyRunner = this.llm
+      ? new StoryRunner(this.llmFacade, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir, this.config.adminToken, () => registry.getAll())
+      : null;
     // 纯 LLM 的 RP 回合（意向闹钟 + 事件唤起；她的动作不再走确定性掷骰）。
     const rpRounds = this.llm
       ? new RpRoundRunner(this.llmFacade, this.llmScheduler, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir, this.config.adminToken)
@@ -437,6 +446,8 @@ export class Simulator {
       // 排程帖发布器（时间轴排未来帖）：作者排在"现在之后"的待发帖（世界文件 scheduled-posts.json）到点用
       // admin 代理发帖放出——发布端的又一个内容来源，与库存/模板并列。已发账本落 npc-state.db 防重、重启安全。
       new ScheduledPublisher(this.api, this.config.adminToken, this.config.dataDir, this.tuning, this.npcState, this.traceSink),
+      // 一时话题生命周期（docs/m5-story-agent.md §6.2）：升阶/热度衰减/退潮自动化——确定性机制，无 LLM 也跑。
+      new TopicLifecycle(this.tuning, this.npcState, this.api, this.config.adminToken),
     ];
     // 库存水位补水（v2 有主生成）：有 LLM 才补（batch 环节内部再判可用）；无则库存空着、消费端自然落模板。
     // 补货前组说话人名单（pure_sim 实体 + 人口册），产出带归属入库，新素描当场实体化入册。
@@ -505,6 +516,12 @@ export class Simulator {
     } catch (err) {
       return { ok: false, error: String(err) };
     }
+  }
+
+  /** 控制接口：手动触发一次剧情推演（编辑器「排一段剧情」）。 */
+  private async runStoryHandler(req: StoryRunRequest): Promise<StoryRunResponse> {
+    if (!this.storyRunner) return { ok: false, error: '未配置大模型（data/llm-config.json）' };
+    return this.storyRunner.runNow(req, this.simNow());
   }
 
   /** 控制接口：手改一条生活线运行态（编辑器经此写，单写者原则）。 */

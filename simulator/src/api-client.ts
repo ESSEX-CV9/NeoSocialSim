@@ -196,6 +196,28 @@ export class ApiClient {
     return await this.get('/api/admin/topics?active=true', adminToken);
   }
 
+  /** 列全部话题（含已退潮——剧情 agent 判断要不要复活用）。 */
+  async getAllTopics(adminToken: string): Promise<{ topics: any[] }> {
+    return await this.get('/api/admin/topics', adminToken);
+  }
+
+  /** 建一时话题（stage 由 server 置 emerging）。响应为裸 Topic 对象（controller 直 send，无包装）。 */
+  async adminCreateTopic(
+    adminToken: string,
+    input: { title: string; description?: string; heat?: number; tags?: string[] },
+  ): Promise<any> {
+    return await this.post('/api/admin/topics', input, adminToken);
+  }
+
+  /** 改一时话题（heat/stage/tags/描述均可；stage 拨 peak/retired 由 server 打点）。响应为裸 Topic。 */
+  async adminUpdateTopic(
+    adminToken: string,
+    id: number,
+    fields: { title?: string; description?: string; stage?: string; heat?: number; tags?: string[] },
+  ): Promise<any> {
+    return await this.patch(`/api/admin/topics/${id}`, fields, adminToken);
+  }
+
   async getContentPools(adminToken: string): Promise<{ scenePools: Record<string, string[]>; topicPools: Record<string, string[]> }> {
     return await this.get('/api/admin/content-pools', adminToken);
   }

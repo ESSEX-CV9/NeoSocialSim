@@ -1,9 +1,11 @@
 /**
- * 世界旁白剧情文件读写（data/worlds/<id>/narrative.yaml，作者手写的世界级"正在发生什么"，
+ * 世界旁白剧情文件读写（data/worlds/<id>/narrative.yaml，世界级"正在发生什么"，
  * 含已发生与预埋的将来）。编辑器时间轴剧情模式在轴上新增/编辑旁白块经此落盘；模拟器每次
- * 生活线推演时现读该文件（存盘即热生效）。写入为规范化序列化（时间统一 'YYYY-MM-DD HH:mm'）。
+ * 生活线推演时现读该文件（存盘即热生效）。写入为规范化序列化（时间统一 'YYYY-MM-DD HH:mm'）、
+ * 原子落盘（tmp+rename）。另一个写者是模拟器里的剧情 agent（source='agent' 的事件由它追加；
+ * 本侧读写都带 source，作者在面板改保存不会洗掉来源标记）。
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import yaml from 'js-yaml';
 import type { NarrativeEvent } from '@socialsim/shared';
@@ -52,6 +54,7 @@ export async function readNarrative(dataDir: string, worldId: string): Promise<{
       startsAt,
       ...(endsAt !== null ? { endsAt } : {}),
       ...(Array.isArray(ev.involves) ? { involves: (ev.involves as unknown[]).filter((x): x is string => typeof x === 'string') } : {}),
+      ...(ev.source === 'agent' ? { source: 'agent' as const } : {}),
     });
   }
   return { events };
@@ -81,10 +84,13 @@ export async function writeNarrative(
         startsAt: fmtTime(ev.startsAt),
         ...(ev.endsAt !== undefined ? { endsAt: fmtTime(ev.endsAt) } : {}),
         ...(ev.involves?.length ? { involves: ev.involves } : {}),
+        ...(ev.source === 'agent' ? { source: 'agent' } : {}),
       })),
   };
   const file = filePath(dataDir, worldId);
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, yaml.dump(doc, { lineWidth: -1 }), 'utf-8');
+  const tmp = `${file}.tmp`;
+  await writeFile(tmp, yaml.dump(doc, { lineWidth: -1 }), 'utf-8');
+  await rename(tmp, file);
   return readNarrative(dataDir, worldId);
 }

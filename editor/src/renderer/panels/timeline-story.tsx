@@ -221,6 +221,7 @@ export function NarrativeDialog({
       startsAt: s,
       ...(e2 !== null ? { endsAt: e2 } : {}),
       ...(inv.length ? { involves: inv } : {}),
+      ...(ev?.source ? { source: ev.source } : {}),
     });
   }
 
@@ -267,6 +268,107 @@ export function NarrativeDialog({
           {ev && onDelete && (
             <button onClick={onDelete} className={`${btnCls} ml-auto border-(--pink) text-(--pink) hover:bg-[#33161f]`}>删除此事件</button>
           )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 剧情推演结果（控制口 /story/run 的响应形态）。 */
+interface StoryRunResult {
+  ok?: boolean;
+  applied?: string[];
+  summary?: string;
+  error?: string;
+}
+
+/**
+ * 「排一段剧情」对话框：作者给一段引导语（可空），让剧情 agent 读世界近况写旁白事件、
+ * 建/调一时话题（设计 docs/m5-story-agent.md）。跑在模拟器进程里（控制口），模拟器没跑给离线提示；
+ * 一次运行可能要几分钟（含研究助理翻旧帖），完整过程记进「Agent 记录」可回放。
+ */
+export function StoryRunDialog({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
+  const [guidance, setGuidance] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<StoryRunResult | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const backend = window.editor.backendUrl;
+
+  async function run(): Promise<void> {
+    setBusy(true);
+    setErr(null);
+    setResult(null);
+    try {
+      const r = await fetch(`${backend}/api/story/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(guidance.trim() ? { guidance: guidance.trim() } : {}),
+      });
+      const j = (await r.json()) as StoryRunResult;
+      if (r.status === 503) setErr('模拟器没在跑——先 npm run dev:simulator');
+      else if (!r.ok || j.error) setErr(j.error ?? `剧情推演失败（${r.status}）`);
+      else {
+        setResult(j);
+        onDone();
+      }
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={overlayCls} onMouseDown={busy ? undefined : onClose}>
+      <div className={cardCls} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-2 mb-2">
+          <i className="ri-clapperboard-line text-(--amber)" />
+          <span className="font-semibold text-sm">排一段剧情</span>
+        </div>
+        <p className="text-(--dim) mb-2 leading-relaxed">
+          让剧情推演读世界近况（旁白、话题、各角色在忙什么），编排接下来发生的事：写旁白事件，值得上热搜的顺手建成话题（连档案一起）。
+          产出都会出现在这条轴上，你随时可改可删。
+        </p>
+        <label className="block mb-3">
+          <div className="text-(--dim) mb-0.5">引导语（可空 = 让它自由发挥）</div>
+          <textarea
+            className={`${inputCls} h-20 resize-y`}
+            value={guidance}
+            onChange={(e) => setGuidance(e.target.value)}
+            placeholder="例：接下来一周给数码圈排点事"
+            spellCheck={false}
+            disabled={busy}
+          />
+        </label>
+        {busy && (
+          <p className="text-(--blue) mb-2">
+            <i className="ri-loader-4-line inline-block animate-spin mr-1" />
+            推演中……可能要几分钟（它会翻旧帖做研究）。完整过程随后可在「Agent 记录」回放。
+          </p>
+        )}
+        {err && <p className="text-(--pink) mb-2">{err}</p>}
+        {result && (
+          <div className="mb-2 border border-(--border) rounded-md p-2 bg-(--chip)">
+            <div className="text-(--text) font-semibold mb-1">本次编排</div>
+            {result.applied?.length ? (
+              <ul className="list-disc pl-4 text-(--text) space-y-0.5">
+                {result.applied.map((a, i) => (
+                  <li key={i}>{a}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-(--dim)">没有落任何操作（它判断世界最近很平静也是合法结果）。</p>
+            )}
+            {result.summary && <p className="text-(--dim) mt-1.5 whitespace-pre-wrap">{result.summary}</p>}
+          </div>
+        )}
+        <div className="flex items-center gap-2">
+          <button onClick={() => void run()} disabled={busy} className={`${btnCls} border-(--amber) text-(--amber) hover:bg-[#3a2f14] disabled:opacity-50`}>
+            {result ? '再排一段' : '开始推演'}
+          </button>
+          <button onClick={onClose} disabled={busy} className={`${btnCls} border-(--border) text-(--dim) hover:bg-[#22262b] disabled:opacity-50`}>
+            关闭
+          </button>
         </div>
       </div>
     </div>

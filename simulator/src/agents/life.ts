@@ -83,6 +83,11 @@ then summarize what you did in two or three sentences.`, 'how_to_work'),
   never copy the announcement text.
 - Everything advances in proportion to elapsed time: days pass, life
   moves.
+- Her days happen in concrete named places, with named brands and named
+  people — vague narration reads fake and the fakeness leaks into her
+  posts. Reuse names already in her threads and the world events; invent
+  a specific one when something new enters her life.
+  Good: "腻子买的是田宫的补土，在闲鱼蹲到半价". Bad: "买了些材料".
 - Write all narration in {{contentLanguage}} — it feeds directly into
   how she writes her posts.`, 'narrative'),
   ];

@@ -9,6 +9,7 @@ import { type TimelineBlock, interactionKey, interactionToBlock, postToBlock, bl
 import {
   NARRATIVE_LANE,
   NarrativeDialog,
+  StoryRunDialog,
   buildStoryItems,
   computeStoryLayout,
   fetchStory,
@@ -147,6 +148,8 @@ export function TimelinePanel(_props: PanelProps) {
   const [dim, setDim] = useState<'account' | 'story'>('account');
   const [story, setStory] = useState<StoryData>({ narrative: [], lifelines: [], intents: [] });
   const [editingNarrative, setEditingNarrative] = useState<{ ev: NarrativeEvent | null } | null>(null);
+  // 「排一段剧情」对话框（剧情推演：写旁白/建调一时话题，经模拟器控制口）。
+  const [storyRunOpen, setStoryRunOpen] = useState(false);
   // 排程帖（时间轴排未来帖）：作者排定、模拟器到点发出的待发帖，读自世界文件 scheduled-posts.json。
   const [scheduled, setScheduled] = useState<ScheduledPost[]>([]);
   // 加帖/编辑对话框：handle=作者轨道，atSim=时间（点击处或编辑值），editingId=编辑已有排程帖时其 id。
@@ -940,7 +943,14 @@ export function TimelinePanel(_props: PanelProps) {
           {dim === 'story' ? (
             <div className="shrink-0 flex flex-col border-r border-(--border) bg-(--panel2) px-3 py-2 gap-2 text-[11px] text-(--dim)" style={{ width: ROSTER_W }}>
               <div className="text-xs font-semibold text-(--text)">剧情</div>
-              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#3a2f14', border: '1px solid var(--amber)' }} />旁白事件（作者手写，角色不会直接读到）</div>
+              <button
+                onClick={() => setStoryRunOpen(true)}
+                title="让剧情推演读世界近况，编排接下来发生的事：写旁白事件、值得上热搜的建成话题（需模拟器在跑）"
+                className="px-2 py-1 rounded border border-(--amber) text-(--amber) hover:bg-[#3a2f14] cursor-pointer text-left"
+              >
+                <i className="ri-clapperboard-line mr-1" />排一段剧情
+              </button>
+              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#3a2f14', border: '1px solid var(--amber)' }} />旁白事件（角色不会直接读到原文；带 <i className="ri-sparkling-line" /> 的是剧情推演产出）</div>
               <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#173a5c', border: '1px solid var(--blue)' }} />进行中的生活线</div>
               <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2c2340', border: '1px solid #7e6bd6' }} />未公开的私事</div>
               <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2b2f35' }} />已完结（归档）</div>
@@ -1157,6 +1167,7 @@ export function TimelinePanel(_props: PanelProps) {
                       style={style}
                       className="rounded-md px-2 flex items-center text-[11px] whitespace-nowrap overflow-hidden cursor-pointer hover:brightness-110 z-10"
                     >
+                      {x.kind === 'narrative' && x.narrative?.source === 'agent' && <i className="ri-sparkling-line mr-1 shrink-0" />}
                       {x.label}
                     </button>
                   );
@@ -1193,6 +1204,9 @@ export function TimelinePanel(_props: PanelProps) {
           onClose={() => setEditingNarrative(null)}
         />
       )}
+
+      {/* 排一段剧情（剧情推演，经模拟器控制口；跑完刷新剧情数据） */}
+      {storyRunOpen && <StoryRunDialog onDone={() => void refreshStory()} onClose={() => setStoryRunOpen(false)} />}
 
       {/* 加帖/排程对话框（自绘浮层）：过去=历史帖即时发、未来=排程帖到点发 */}
       {addForm && (
