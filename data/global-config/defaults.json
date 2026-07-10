@@ -357,6 +357,18 @@
     "maxPerSimDay": 5,
     "followingLoadPages": 10
   },
+  "dm": {
+    "_note": "私信（docs/m5-behavior-parity.md §4）：真人私信角色的应答，半 LLM 与纯 LLM 都收。scanIntervalRealMs=收件箱扫描节流（真实时间，逐账号）；batchWindowSimMin=同会话连发攒批窗口（有新消息顺延合并）；replyDelayMin/MaxSimMin=在线时段的回复延迟区间（几分钟到几十分钟，不当秒回客服）；offlineReplyAffinity/Salience=离线也回的关系线（好感或熟悉度过线=她惦记的人）；historyMaxMessages=进提示词的会话历史封顶；maxMessagesPerRound=一轮最多连发几条；maxSteps=回合工具循环安全阀。",
+    "scanIntervalRealMs": 15000,
+    "batchWindowSimMin": 3,
+    "replyDelayMinSimMin": 4,
+    "replyDelayMaxSimMin": 35,
+    "offlineReplyAffinity": 20,
+    "offlineReplySalience": 0.5,
+    "historyMaxMessages": 50,
+    "maxMessagesPerRound": 3,
+    "maxSteps": 8
+  },
   "gm": {
     "_note": "自动导演（GM 导演层，docs/llm-layer/m5-gm-director.md）：确定性唤醒控制器按节律/事件到点自动跑剧情推演；开关与长期方针在世界文件 gm.json（缺省关）。cadenceSimHours=节律间隔（模拟小时，手动跑过即重置起点）；minRealIntervalMinutes=两次自动运行的最小真实间隔（时钟高倍率下的烧钱上界）；dailyMaxRuns=每真实自然日自动运行上限（手动不计）；checkIntervalRealMs=唤醒检测轮询节流；recentRunsInContext=简报带最近几次运行摘要的条数。",
     "cadenceSimHours": 36,

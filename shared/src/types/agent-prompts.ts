@@ -45,7 +45,7 @@ export interface AgentPromptsFile {
 }
 
 /** agent 上下文 id 闭集。 */
-export const AGENT_PROMPT_IDS = ['ca', 'rp', 'rp_round', 'status', 'life', 'batch', 'reply_batch', 'story'] as const;
+export const AGENT_PROMPT_IDS = ['ca', 'rp', 'rp_round', 'dm_round', 'status', 'life', 'batch', 'reply_batch', 'story'] as const;
 export type AgentPromptId = (typeof AGENT_PROMPT_IDS)[number];
 
 // ─── 覆盖面板用的块结构 schema（模拟器按内置默认块产出，编辑器面板列「默认」列）───

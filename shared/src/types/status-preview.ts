@@ -51,7 +51,9 @@ export interface StatusEvent {
     | 'repost_received'
     | 'follow_received'
     | 'own_post_published'
-    | 'own_reply_sent';
+    | 'own_reply_sent'
+    | 'dm_received'
+    | 'own_dm_sent';
   simTime: number;
   /** 事件的文本描述（含实际内容，供拼提示词）。 */
   description: string;

@@ -36,6 +36,8 @@ import { LifeRunner } from './systems/life-runner.js';
 import { StoryRunner } from './systems/story-runner.js';
 import { TopicLifecycle } from './systems/topic-lifecycle.js';
 import { GmDirector } from './systems/gm-director.js';
+import { DmRoundRunner } from './systems/dm-round.js';
+import { DmInbox } from './systems/dm-inbox.js';
 import { RpRoundRunner } from './systems/rp-round.js';
 import { ReplyBatchRunner } from './systems/reply-batch-runner.js';
 import { buildPersonaPrompt, describePersonaDims, readCharacterProfile } from './prompt/persona-prompt.js';
@@ -444,6 +446,10 @@ export class Simulator {
     const rpRounds = this.llm
       ? new RpRoundRunner(this.llmFacade, this.llmScheduler, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir, this.config.adminToken)
       : null;
+    // 私聊回合（m5-behavior-parity §4）：真人私信角色的应答 + 意向 dmTo 的主动私聊，半 LLM 与纯 LLM 共用。
+    const dmRounds = this.llm
+      ? new DmRoundRunner(this.llmFacade, this.llmScheduler, this.tuning, this.traceSink, this.npcState, this.api, this.config.dataDir, this.config.adminToken)
+      : null;
     // 回复现写批（v2 §5.4）：级联点火与 watchThread 窄环的 pure_sim/氛围号回复攒进当 tick 一次调用集体写。
     const replyBatch = new ReplyBatchRunner(this.llmFacade, this.llmScheduler, ambientRoster);
 
@@ -453,7 +459,9 @@ export class Simulator {
     const systems: System[] = [
       // 状态机系统：每 tick 维护内态 + 跑 Activity FSM 驱动真站（取代旧三系统）。
       // 传内容池提供者（取最新）而非固定快照，支持热重载后立即生效。
-      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue, lifeRunner, rpRounds, this.config.dataDir, topicRegistry, ambientRoster.getDefaultLanguage(), replyBatch),
+      new StateMachineSystem(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, entityMap, runtime, rivals, router, statusQueue, lifeRunner, rpRounds, this.config.dataDir, topicRegistry, ambientRoster.getDefaultLanguage(), replyBatch, dmRounds),
+      // 私信收件调度（m5-behavior-parity §4）：扫两档账号的未读会话，按 攒批窗口+在线延迟+离线看关系 排回复时机。
+      new DmInbox(this.api, this.tuning, runtime, dmRounds, statusQueue),
       // 打包发布器（v2 主人执行）：库存里的"热帖+配套回复树"按楼层错峰发布，各楼说话人生成时已绑定，
       // 发布只执行不挑人；当事人现造专属号、楼主可再发言、主人不可用现造顶上。
       new PackagePublisher(this.api, this.tuning, this.npcState, this.traceSink, runtime, entityMap, topicRegistry, ambientRoster),

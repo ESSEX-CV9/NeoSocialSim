@@ -7,6 +7,7 @@ import { replyBatchSystemBlocks, replyBatchToolDefs } from '../agents/reply-batc
 import { storySystemBlocks, storyResearchBlocks, storyToolDefs } from '../agents/story.js';
 import { RP_INSTRUCTION } from '../agents/rp.js';
 import { ROUND_MECHANICS, roundToolDefs } from '../systems/rp-round.js';
+import { DM_MECHANICS, dmToolDefs } from '../systems/dm-round.js';
 import { mediaToolDefs } from '../llm/media-tools.js';
 import { RP_IDENTITY, RP_OUTPUT_RULES } from './persona-prompt.js';
 import type { ToolDefinition } from '../llm/types.js';
@@ -73,6 +74,17 @@ export function describeAgentPrompts(): AgentPromptSchema {
         blocks: [
           anchor('context_material', '备料', 'user'),
           staticBlock('mechanics', '回合玩法', 'user', ROUND_MECHANICS),
+        ],
+      },
+      {
+        id: 'dm_round',
+        label: '私聊回合',
+        note: '系统提示词与 RP 共用 rp 覆盖（人设卡走既有下行桥，genre=私信）；此处只列私聊独有的用户块与工具。',
+        tools: toolMetas(dmToolDefs()),
+        blocks: [
+          anchor('context_material', '备料', 'user'),
+          anchor('conversation', '会话记录', 'user'),
+          staticBlock('mechanics', '私聊玩法', 'user', DM_MECHANICS),
         ],
       },
       {

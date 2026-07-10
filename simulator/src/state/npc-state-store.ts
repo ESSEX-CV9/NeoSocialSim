@@ -139,6 +139,7 @@ interface LifeIntentRow {
   due_at: number;
   note: string;
   line_id: string | null;
+  dm_to: string | null;
   status: string;
   created_at: number;
 }
@@ -149,6 +150,7 @@ function rowToIntent(r: LifeIntentRow): LifeIntent {
     dueAt: r.due_at,
     note: r.note,
     ...(r.line_id !== null ? { lineId: r.line_id } : {}),
+    ...(r.dm_to !== null && r.dm_to !== undefined ? { dmTo: r.dm_to } : {}),
     status: r.status === 'done' ? 'done' : r.status === 'skipped' ? 'skipped' : 'pending',
     createdAt: r.created_at,
   };
@@ -399,6 +401,7 @@ export class NpcStateStore {
           due_at INTEGER NOT NULL,
           note TEXT NOT NULL,
           line_id TEXT,
+          dm_to TEXT,
           status TEXT NOT NULL DEFAULT 'pending',
           created_at INTEGER NOT NULL,
           PRIMARY KEY (user_id, id)
@@ -504,6 +507,12 @@ export class NpcStateStore {
       // v11：world_kv（世界级键值——剧情推演水位 / 话题衰减时间戳等单值状态）——表在上方建表块已建，此处仅记版本。
       if ((db.pragma('user_version', { simple: true }) as number) < 11) {
         db.pragma('user_version = 11'); // v11=+world_kv（剧情 agent / 话题生命周期）
+      }
+      // v12：life_intent 加 dm_to 列（私聊意向——到点开私聊回合而非发帖，m5-behavior-parity §4）。
+      if ((db.pragma('user_version', { simple: true }) as number) < 12) {
+        const intentCols = db.pragma('table_info(life_intent)') as Array<{ name: string }>;
+        if (!intentCols.some((c) => c.name === 'dm_to')) db.exec('ALTER TABLE life_intent ADD COLUMN dm_to TEXT');
+        db.pragma('user_version = 12'); // v12=+life_intent.dm_to（主动私聊意向）
       }
       this.upsertStmt = db.prepare(`
         INSERT INTO npc_state
@@ -769,10 +778,10 @@ export class NpcStateStore {
     try {
       this.db
         .prepare(`
-          INSERT INTO life_intent (user_id, id, due_at, note, line_id, status, created_at)
-          VALUES (@user_id, @id, @due_at, @note, @line_id, @status, @created_at)
+          INSERT INTO life_intent (user_id, id, due_at, note, line_id, dm_to, status, created_at)
+          VALUES (@user_id, @id, @due_at, @note, @line_id, @dm_to, @status, @created_at)
           ON CONFLICT(user_id, id) DO UPDATE SET
-            due_at = excluded.due_at, note = excluded.note, line_id = excluded.line_id, status = excluded.status
+            due_at = excluded.due_at, note = excluded.note, line_id = excluded.line_id, dm_to = excluded.dm_to, status = excluded.status
         `)
         .run({
           user_id: userId,
@@ -780,6 +789,7 @@ export class NpcStateStore {
           due_at: intent.dueAt,
           note: intent.note,
           line_id: intent.lineId ?? null,
+          dm_to: intent.dmTo ?? null,
           status: intent.status,
           created_at: intent.createdAt,
         });

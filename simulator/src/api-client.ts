@@ -118,6 +118,40 @@ export class ApiClient {
     await this.delete(`/api/users/${encodeURIComponent(handle)}/follow`, token);
   }
 
+  // ── 私信（m5-behavior-parity §4；形态按 messages.controller 的 reply.send 核对）──
+
+  /** 会话列表（GET /api/messages/conversations?filter= → { items: ConversationView[], nextCursor }）。 */
+  async listConversations(token: string, filter: 'inbox' | 'unread' | 'requests' | 'hidden' = 'inbox', limit = 20): Promise<{ items: any[]; nextCursor: string | null }> {
+    return await this.get(`/api/messages/conversations?filter=${filter}&limit=${limit}`, token);
+  }
+
+  /** 某会话的消息页（GET .../:id/messages → { items: MessageView[], nextCursor }，游标新→旧）。 */
+  async listMessages(token: string, conversationId: number | string, limit = 30, cursor?: string): Promise<{ items: any[]; nextCursor: string | null }> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set('cursor', cursor);
+    return await this.get(`/api/messages/conversations/${conversationId}/messages?${params}`, token);
+  }
+
+  /** 发一条私信（POST .../:id/messages → { message: MessageView }）。 */
+  async sendMessage(token: string, conversationId: number | string, content: string): Promise<{ message: any }> {
+    return (await this.post(`/api/messages/conversations/${conversationId}/messages`, { content }, token)) as { message: any };
+  }
+
+  /** 标记会话已读到某条消息（POST .../:id/read；缺 messageId = 读到最新）。 */
+  async markConversationRead(token: string, conversationId: number | string, messageId?: number): Promise<void> {
+    await this.post(`/api/messages/conversations/${conversationId}/read`, messageId !== undefined ? { messageId } : {}, token);
+  }
+
+  /** 接受一条消息请求（陌生人来信在 requests 箱；回复前先收下——POST .../:id/accept）。 */
+  async acceptConversation(token: string, conversationId: number | string): Promise<void> {
+    await this.post(`/api/messages/conversations/${conversationId}/accept`, {}, token);
+  }
+
+  /** 建/取与某用户的 1v1 会话（POST /api/messages/conversations → { conversation: ConversationView }，主动私聊用）。 */
+  async createConversation(token: string, userId: number | string): Promise<{ conversation: any }> {
+    return (await this.post('/api/messages/conversations', { userId: Number(userId) }, token)) as { conversation: any };
+  }
+
   /** 视频关键字搜索（GET /api/video/search → { results }：url/title/thumbnail/durationMs/source）。yt-dlp 未装等不可用时抛错。 */
   async videoSearch(token: string, q: string, source?: string): Promise<{ results: any[] }> {
     const params = new URLSearchParams({ q });

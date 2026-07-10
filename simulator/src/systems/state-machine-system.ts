@@ -28,6 +28,7 @@ import { maybeFlushStatusEvents, type StatusWritebackQueue } from './status-writ
 import type { LifeRunner } from './life-runner.js';
 import type { RpRoundRunner } from './rp-round.js';
 import type { ReplyBatchRunner } from './reply-batch-runner.js';
+import type { DmRoundRunner } from './dm-round.js';
 import { scanInboundMail } from './inbound-mail.js';
 
 /**
@@ -65,6 +66,8 @@ export class StateMachineSystem implements System {
     private worldLanguage: string = '',
     /** 回复现写批收集器（v2 §5.4）：watchThread 窄环的 pure_sim 回复攒进当 tick 批（tick 末由级联调度器冲批）。冒烟不传走确定性老路。 */
     private replyBatch: ReplyBatchRunner | null = null,
+    /** 私聊回合（m5-behavior-parity §4）：意向带 dmTo 时到点开私聊而非发帖。冒烟不传时 dm 意向按过期规则处理。 */
+    private dmRounds: DmRoundRunner | null = null,
   ) {
     this.view = new WorldView(api, store);
     this.contentSource = contentSource ?? new ContentRouter({ pool: new PoolContentSource() });
@@ -133,6 +136,10 @@ export class StateMachineSystem implements System {
             logger.info(`⏰ 过期计划放弃 @${e.profile.handle}：「${due.note}」（晚了 ${((simNow - due.dueAt) / 3_600_000).toFixed(1)} 小时）`);
           } else if (this.lifeRunner?.isStale(e, simNow)) {
             if (!this.lifeRunner.isRunning(e)) this.lifeRunner.maybeRun(e, simNow, 'stale');
+          } else if (due.dmTo) {
+            // 私聊意向（m5-behavior-parity §4）：到点开的是私聊回合，不是发帖回合。
+            if (this.dmRounds) this.dmRounds.maybeRunProactive(e, due, { simNow, statusQueue: this.statusQueue, log: ctx.log });
+            else this.store.setIntentStatus(e.profile.userId, due.id, 'skipped');
           } else {
             this.rpRounds.maybeRunIntent(e, due, ctx);
           }

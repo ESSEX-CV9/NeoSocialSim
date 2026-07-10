@@ -143,6 +143,7 @@ export function roundToolDefs(): ToolDefinition[] {
           inHours: { type: 'number', description: 'roughly how many hours from now' },
           note: { type: 'string', description: 'what it is about' },
           lineId: { type: 'string', description: 'which life thread it belongs to (optional)' },
+          dmTo: { type: 'string', description: 'optional: an @handle — plan a private message to this person instead of a post' },
         },
         required: ['inHours', 'note'],
       },
@@ -317,6 +318,7 @@ export class RpRoundRunner {
                   dueAt: ctx.simNow + inHours * 3_600_000,
                   note,
                   ...(typeof input.lineId === 'string' && input.lineId ? { lineId: input.lineId } : {}),
+                  ...(typeof input.dmTo === 'string' && input.dmTo.trim() ? { dmTo: input.dmTo.trim().replace(/^@/, '') } : {}),
                   status: 'pending',
                   createdAt: ctx.simNow,
                 });

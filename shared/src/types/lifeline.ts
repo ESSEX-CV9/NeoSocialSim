@@ -48,6 +48,8 @@ export interface LifeIntent {
   note: string;
   /** 绑哪条生活线（可空）。 */
   lineId?: string;
+  /** 私聊意向：想私下找谁说（handle）。设了则到点开的是私聊回合而非发帖回合（m5-behavior-parity §4）。 */
+  dmTo?: string;
   /** pending=待发；done=已发；skipped=她临时不发/过期放弃。 */
   status: 'pending' | 'done' | 'skipped';
   createdAt: number;

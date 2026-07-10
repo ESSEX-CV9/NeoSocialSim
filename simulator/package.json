@@ -36,6 +36,7 @@
     "smoke:follow": "tsx src/systems/sm/follow.smoke.ts",
     "smoke:repost": "tsx src/systems/sm/repost.smoke.ts",
     "smoke:video": "tsx src/llm/video.smoke.ts",
+    "smoke:dm": "tsx src/systems/dm.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
