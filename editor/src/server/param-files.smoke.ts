@@ -5,10 +5,12 @@ import { readRelations, writeRelation } from './persona-files.js';
 import { readNarrative, writeNarrative } from './narrative-files.js';
 import { readNpcDoc, writeNpcDoc, isNpcDoc } from './npc-rp-files.js';
 import { readLlmPolicy, writeLlmPolicy } from './llm-policy-files.js';
+import { readGmFile, writeGmFile } from './gm-files.js';
 
 /**
  * 编辑器后端文件层冒烟（纯本地）：参数注册表读写 + 服务端三道闸校验 + 关系档读写
- * + 旁白文件读写（校验/规范化落盘/往返）+ 生活线基线文档（lifeline.yaml 原文读写）。
+ * + 旁白文件读写（校验/规范化落盘/往返）+ 生活线基线文档（lifeline.yaml 原文读写）
+ * + 自动导演配置（gm.json 读写与规范化）。
  * 跑：npm run smoke:files -w @socialsim/editor
  */
 
@@ -98,6 +100,14 @@ async function run(): Promise<void> {
   ok(!('highModel' in p1) && !('junk' in (p1 as Record<string, unknown>)), '写策略：空档位与未知字段被规范化剥除');
   const p2 = await readLlmPolicy(dataDir, WORLD);
   ok(p2.roles?.rp === 'p|eyes' && p2.media?.captionEnabled === false, '策略读写往返一致');
+
+  // ---- 自动导演配置（gm.json，docs/llm-layer/m5-gm-director.md）----
+  const g0 = await readGmFile(dataDir, WORLD);
+  ok(g0.enabled === false && g0.standingGuidance === undefined, '无 gm.json → 关、无方针');
+  const g1 = await writeGmFile(dataDir, WORLD, { enabled: true, standingGuidance: '  日常向为主。  ' });
+  ok(g1.enabled === true && g1.standingGuidance === '日常向为主。', '写 gm.json：开关与方针（裁剪空白）读回');
+  const g2 = await writeGmFile(dataDir, WORLD, { standingGuidance: '' });
+  ok(g2.enabled === false && g2.standingGuidance === undefined, '缺 enabled 归 false、空方针不落字段');
 }
 
 run()

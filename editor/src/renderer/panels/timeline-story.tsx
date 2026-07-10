@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { LifeIntent, LifeLineEntry, NarrativeEvent } from '@socialsim/shared';
+import { useEffect, useState } from 'react';
+import type { GmStatusResponse, LifeIntent, LifeLineEntry, NarrativeEvent } from '@socialsim/shared';
 import { formatSimTime } from './trace-meta.js';
 
 /**
@@ -376,3 +376,133 @@ export function StoryRunDialog({ onDone, onClose }: { onDone: () => void; onClos
 }
 
 // 生活线/意向的只读详情弹窗已退役：剧情块点击设跨面板选中态，显示与编辑都在检视器（story-inspector.tsx）。
+
+// ─── 自动导演（GM 导演层，docs/llm-layer/m5-gm-director.md）───
+
+const TRIGGER_LABEL: Record<string, string> = { manual: '手动', cadence: '节律', event: '事件到点' };
+
+/**
+ * 「自动导演」区（剧情维度左栏）：开关 + 长期导演方针（写世界文件 gm.json，模拟器现读即生效）
+ * + 运行状态行（今日次数/上次自动运行/下次节律预计，经模拟器控制口；没跑显示离线，配置仍可改）。
+ */
+export function AutoDirectorSection() {
+  const backend = window.editor.backendUrl;
+  const [enabled, setEnabled] = useState(false);
+  const [guidance, setGuidance] = useState('');
+  const [savedGuidance, setSavedGuidance] = useState('');
+  const [status, setStatus] = useState<GmStatusResponse | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function loadStatus(): Promise<void> {
+    try {
+      const r = await fetch(`${backend}/api/gm-status`);
+      if (!r.ok) { setOffline(true); setStatus(null); return; }
+      setOffline(false);
+      setStatus((await r.json()) as GmStatusResponse);
+    } catch {
+      setOffline(true);
+      setStatus(null);
+    }
+  }
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const r = await fetch(`${backend}/api/gm-config`);
+        if (r.ok) {
+          const j = (await r.json()) as { enabled?: boolean; standingGuidance?: string };
+          setEnabled(j.enabled === true);
+          setGuidance(j.standingGuidance ?? '');
+          setSavedGuidance(j.standingGuidance ?? '');
+        }
+      } catch { /* 后端不可达时空态 */ }
+    })();
+    void loadStatus();
+    const t = setInterval(() => void loadStatus(), 15_000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function save(next: { enabled?: boolean; standingGuidance?: string }): Promise<void> {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await fetch(`${backend}/api/gm-config`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: next.enabled ?? enabled, standingGuidance: next.standingGuidance ?? guidance }),
+      });
+      const j = (await r.json()) as { enabled?: boolean; standingGuidance?: string; error?: string };
+      if (!r.ok || j.error) { setErr(j.error ?? `保存失败（${r.status}）`); return; }
+      setEnabled(j.enabled === true);
+      setGuidance(j.standingGuidance ?? '');
+      setSavedGuidance(j.standingGuidance ?? '');
+      void loadStatus();
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const dirty = guidance.trim() !== savedGuidance;
+  return (
+    <div className="border-t border-(--border) pt-2 mt-1 flex flex-col gap-1.5">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-xs font-semibold text-(--text)">自动导演</span>
+        <button
+          onClick={() => void save({ enabled: !enabled })}
+          disabled={busy}
+          title="开着时，模拟器会定期替你按一次「排一段剧情」：世界里每过一段时间跑一次，预埋的旁白事件到点也跑一次。关掉只停自动，手动按钮照常。"
+          className={`ml-auto px-2 py-0.5 rounded border cursor-pointer disabled:opacity-50 ${
+            enabled ? 'border-(--amber) text-(--amber) bg-[#3a2f14]' : 'border-(--border) text-(--dim) hover:bg-[#22262b]'
+          }`}
+        >
+          {enabled ? '开' : '关'}
+        </button>
+      </div>
+      <label className="block">
+        <div className="mb-0.5">长期导演方针</div>
+        <textarea
+          className="w-full bg-(--chip) border border-(--border) rounded px-2 py-1 outline-none focus:border-(--blue) h-16 resize-y text-[11px]"
+          value={guidance}
+          onChange={(e) => setGuidance(e.target.value)}
+          placeholder="例：日常向为主，大事一个月一件就够；多排数码圈的事"
+          title="每次剧情推演（自动与手动）都会先看这句话；本次引导语优先于它。"
+          spellCheck={false}
+          disabled={busy}
+        />
+      </label>
+      {dirty && (
+        <button
+          onClick={() => void save({})}
+          disabled={busy}
+          className="self-start px-2 py-0.5 rounded border border-(--blue) text-(--blue) hover:bg-[#14273a] cursor-pointer disabled:opacity-50"
+        >
+          保存方针
+        </button>
+      )}
+      {err && <p className="text-(--pink)">{err}</p>}
+      {offline ? (
+        <p className="leading-relaxed">模拟器没在跑——运行状态不可用；开关与方针仍可改，存盘即生效。</p>
+      ) : status ? (
+        <div className="leading-relaxed">
+          <div>今日已自动跑 <span className="text-(--text)">{status.todayRuns}</span>/{status.dailyMaxRuns} 次</div>
+          {status.lastAutoRun ? (
+            <div title={status.lastAutoRun.summary}>
+              上次自动：{formatSimTime(status.lastAutoRun.atSim)}（{TRIGGER_LABEL[status.lastAutoRun.trigger] ?? status.lastAutoRun.trigger}）
+              <span className="block truncate text-(--text)">{status.lastAutoRun.summary}</span>
+            </div>
+          ) : (
+            <div>还没有自动运行过</div>
+          )}
+          {status.enabled && status.nextCadenceAtSim !== null && (
+            <div>下次节律预计：{formatSimTime(status.nextCadenceAtSim)}（世界时间；事件到点会提前）</div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}

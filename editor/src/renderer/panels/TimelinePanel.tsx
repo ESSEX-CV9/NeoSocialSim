@@ -7,6 +7,7 @@ import { Avatar } from './Avatar.js';
 import { CheckGlyph } from '../ui.js';
 import { type TimelineBlock, interactionKey, interactionToBlock, postToBlock, blockLabel, scheduledToBlock } from './timeline-model.js';
 import {
+  AutoDirectorSection,
   NARRATIVE_LANE,
   NarrativeDialog,
   StoryRunDialog,
@@ -950,6 +951,7 @@ export function TimelinePanel(_props: PanelProps) {
               >
                 <i className="ri-clapperboard-line mr-1" />排一段剧情
               </button>
+              <AutoDirectorSection />
               <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#3a2f14', border: '1px solid var(--amber)' }} />旁白事件（角色不会直接读到原文；带 <i className="ri-sparkling-line" /> 的是剧情推演产出）</div>
               <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#173a5c', border: '1px solid var(--blue)' }} />进行中的生活线</div>
               <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2c2340', border: '1px solid #7e6bd6' }} />未公开的私事</div>

@@ -340,5 +340,13 @@
     "riseSimHours": 12,
     "retireThreshold": 0.05,
     "checkIntervalRealMs": 60000
+  },
+  "gm": {
+    "_note": "自动导演（GM 导演层，docs/llm-layer/m5-gm-director.md）：确定性唤醒控制器按节律/事件到点自动跑剧情推演；开关与长期方针在世界文件 gm.json（缺省关）。cadenceSimHours=节律间隔（模拟小时，手动跑过即重置起点）；minRealIntervalMinutes=两次自动运行的最小真实间隔（时钟高倍率下的烧钱上界）；dailyMaxRuns=每真实自然日自动运行上限（手动不计）；checkIntervalRealMs=唤醒检测轮询节流；recentRunsInContext=简报带最近几次运行摘要的条数。",
+    "cadenceSimHours": 36,
+    "minRealIntervalMinutes": 30,
+    "dailyMaxRuns": 6,
+    "checkIntervalRealMs": 60000,
+    "recentRunsInContext": 5
   }
 }

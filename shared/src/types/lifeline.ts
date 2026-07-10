@@ -131,3 +131,29 @@ export interface StoryRunResponse {
   summary?: string;
   error?: string;
 }
+
+// ─── 自动导演（GM 导演层，docs/llm-layer/m5-gm-director.md）───
+
+/**
+ * 自动导演的世界级配置（data/worlds/<id>/gm.json）。文件即数据：编辑器直接读写，
+ * 模拟器每次唤醒检查时现读（改配置即生效）；缺文件 = 关。
+ */
+export interface GmConfig {
+  /** 开关：开了唤醒控制器才会自动跑剧情推演（手动按钮不受它影响）。 */
+  enabled: boolean;
+  /** 长期导演方针：作者的常备走向约束（如「日常向为主，大事一个月一件就够」），每次剧情推演（自动与手动）都注入。 */
+  standingGuidance?: string;
+}
+
+/** 控制口 GET /gm/status 的响应（编辑器「自动导演」区状态行）。 */
+export interface GmStatusResponse {
+  /** gm.json 的开关现值。 */
+  enabled: boolean;
+  /** 今日（真实自然日）已自动运行次数与上限。 */
+  todayRuns: number;
+  dailyMaxRuns: number;
+  /** 上次自动运行：模拟时刻 / 真实时刻 / 触发原因 / 一句话结果。null = 还没自动跑过。 */
+  lastAutoRun: { atSim: number; atReal: number; trigger: string; summary: string } | null;
+  /** 下次节律触发的预计模拟时刻（按当前节律推算；null = 还没有任何剧情运行、等首轮基线）。 */
+  nextCadenceAtSim: number | null;
+}

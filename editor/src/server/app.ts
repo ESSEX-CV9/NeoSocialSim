@@ -12,6 +12,7 @@ import { TraceSseHub } from './trace-sse.js';
 import { NpcStateReader } from './npc-state-reader.js';
 import { readNarrative, writeNarrative } from './narrative-files.js';
 import { readConcerns, writeConcerns } from './concern-files.js';
+import { readGmFile, writeGmFile } from './gm-files.js';
 import { readScheduled, writeScheduled } from './scheduled-files.js';
 import { readFactions, writeFactions, type FactionRivals } from './faction-files.js';
 import { readTuning, writeTuning } from './tuning-files.js';
@@ -897,6 +898,47 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     '/api/story/run',
     { schema: { tags: ['narrative'], summary: '手动触发一次剧情推演——写旁白事件/建调一时话题（经模拟器控制口，可带作者引导语）', operationId: 'runStory' } },
     (req, reply) => proxySim('/story/run', req.body, reply),
+  );
+
+  // 自动导演（docs/llm-layer/m5-gm-director.md）：配置 = 世界文件 gm.json 直读写（模拟器现读即生效）；
+  // 运行状态 = 经模拟器控制口（没跑 503，面板显示离线）。
+  app.get(
+    '/api/gm-config',
+    { schema: { tags: ['narrative'], summary: '读自动导演配置（gm.json：开关 + 长期导演方针；缺文件=关）', operationId: 'getGmConfig' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readGmFile(DATA_DIR, id);
+    },
+  );
+
+  app.put<{ Body: { enabled?: boolean; standingGuidance?: string } }>(
+    '/api/gm-config',
+    { schema: { tags: ['narrative'], summary: '写自动导演配置（整文件替换、原子落盘，模拟器下轮检查即生效）', operationId: 'putGmConfig' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      try {
+        return await writeGmFile(DATA_DIR, id, req.body ?? {});
+      } catch (err) {
+        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+  );
+
+  app.get(
+    '/api/gm-status',
+    { schema: { tags: ['narrative'], summary: '自动导演运行状态（今日次数/上次自动运行/下次节律预计；经模拟器控制口，没跑 503）', operationId: 'getGmStatus' } },
+    async (_req, reply) => {
+      try {
+        const res = await fetch(`${SIM_CONTROL}/gm/status`);
+        reply.status(res.status);
+        return await res.json();
+      } catch {
+        reply.status(503);
+        return { error: 'simulator not running' };
+      }
+    },
   );
 
   /** 轨迹实时推流（SSE）。 */

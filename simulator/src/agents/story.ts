@@ -17,10 +17,11 @@ import { logger } from '../logger.js';
  * 剧情 agent（第六类，设计 docs/llm-layer/m5-story-agent.md）：导演的助理，负责"这个世界正在发生什么"——
  * 写旁白事件、建与调度一时话题。导演侧全知（输入含各角色生活线摘要与预埋节拍），产出只落导演侧材料
  * （narrative.yaml / topics 表 + 话题档案），不直接进 CA / RP / Status 的上下文（隔离与旁白一致）。
- * 触发只有编辑器手动（控制口 /story/run）；定时自动跑归 GM 导演层。
+ * 触发两条路：编辑器手动（控制口 /story/run）+ 自动导演唤醒（GM 导演层的确定性控制器，
+ * docs/llm-layer/m5-gm-director.md——节律/事件到点，成本护栏在控制器侧）。
  *
  * 调度：story 主循环与 request_research 子循环都不进 LLMScheduler（照 vision 先例——已占槽任务内
- * 嵌套入队会互等死锁；story 是手动低频运行）。用量记账与预算闸在注册表包裹层，不受影响。
+ * 嵌套入队会互等死锁；story 是低频运行）。用量记账与预算闸在注册表包裹层，不受影响。
  */
 
 // ─── 系统提示词 ───
@@ -41,6 +42,14 @@ each character's own viewpoint.`, 'role'),
       `Each request contains, in XML sections:
 - guidance: what the author wants this run to arrange (may be absent —
   then decide freely what the next days bring).
+- standing_guidance: the author's standing direction for this world.
+  Every run respects it; per-run guidance, when present, takes
+  precedence over it.
+- auto_trigger: present on automatic runs instead of guidance — why the
+  scheduler woke you: the cadence elapsed, or scheduled events just
+  arrived and their aftermath needs judging.
+- recent_runs: what your last few runs arranged. Pace against it — after
+  a big arrangement, let the world breathe before the next one.
 - world: the world's title and description.
 - narrative_state: every narrative event so far, including future beats
   already scheduled (marked "scheduled"). New events must fit what is
@@ -342,6 +351,12 @@ export interface StoryCharacterState {
 
 export interface StoryBriefing {
   guidance?: string;
+  /** 长期导演方针（gm.json；自动与手动运行都注入，本次引导语优先于它）。 */
+  standingGuidance?: string;
+  /** 自动触发原因（自动运行才有——手动带 guidance、自动带这块）。 */
+  autoReason?: string;
+  /** 最近几次导演运行的摘要（连续性：上次刚排过大事，这次让世界喘口气）。 */
+  recentRuns?: Array<{ atSim: number; trigger: string; summary: string }>;
   worldTitle: string;
   worldDesc: string;
   /** 全量旁白（含未来预埋）。 */
@@ -360,7 +375,9 @@ export interface StoryBriefing {
 /** 组装 story 的用户消息（导出供冒烟断言）。超 story.contextCharCap 截尾并告警。 */
 export function buildStoryUserMessage(tuning: TuningService, briefing: StoryBriefing, ov?: AgentPromptOverride): string {
   const blocks: PromptBlock[] = [];
+  if (briefing.standingGuidance) blocks.push(blk('standing_guidance', '长期导演方针', 'dynamic', briefing.standingGuidance, 'standing_guidance'));
   if (briefing.guidance) blocks.push(blk('guidance', '作者引导', 'dynamic', briefing.guidance, 'guidance'));
+  if (briefing.autoReason) blocks.push(blk('auto_trigger', '自动触发', 'dynamic', briefing.autoReason, 'auto_trigger'));
   blocks.push(blk('world', '世界', 'dynamic', `${briefing.worldTitle}\n${briefing.worldDesc}`, 'world'));
   const narr = briefing.narrative.length
     ? [...briefing.narrative]
@@ -408,10 +425,14 @@ export function buildStoryUserMessage(tuning: TuningService, briefing: StoryBrie
   if (briefing.loreIndex.length) {
     blocks.push(blk('lore_index', '世界设定索引', 'dynamic', briefing.loreIndex.map((f) => `- ${f.filename}${f.summary ? ` — ${f.summary}` : ''}`).join('\n'), 'lore_index'));
   }
+  if (briefing.recentRuns?.length) {
+    blocks.push(blk('recent_runs', '最近导演运行', 'dynamic',
+      briefing.recentRuns.map((r) => `- [${fmtSimDateTime(r.atSim)}｜${r.trigger}] ${r.summary}`).join('\n'), 'recent_runs'));
+  }
   blocks.push(blk('now', '现在', 'dynamic',
     `${fmtSimDateTime(briefing.nowSim)}${briefing.sinceLastRunH !== null ? `；距上次剧情运行已过 ${briefing.sinceLastRunH.toFixed(1)} 模拟小时` : '（首次剧情运行）'}`, 'now'));
   blocks.push(blk('instructions', '本次任务', 'static',
-    `Read the state above, investigate what you need, then arrange what happens next: narrative events (and topics where an event earns one), or steer existing topics. If the guidance section is present it sets the direction. When done, stop and summarize.`));
+    `Read the state above, investigate what you need, then arrange what happens next: narrative events (and topics where an event earns one), or steer existing topics. If guidance or auto_trigger is present it sets this run's direction; standing_guidance always applies. When done, stop and summarize.`));
   let msg = renderXml(applyPromptOverrides('user', blocks, ov));
   const cap = req<number>(tuning, 'story.contextCharCap');
   if (msg.length > cap) {

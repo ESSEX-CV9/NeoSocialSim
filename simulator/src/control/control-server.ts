@@ -4,6 +4,7 @@ import {
   type AmbientEntryUpdateRequest,
   type AmbientRosterListResponse,
   type AmbientSyncAnchorsResponse,
+  type GmStatusResponse,
   type InventoryListRequest,
   type InventoryListResponse,
   type LifelineEditRequest,
@@ -49,6 +50,8 @@ export interface ControlDeps {
   runLifeline?(req: LifelineRunRequest): Promise<LifelineRunResponse>;
   /** 手动触发一次剧情推演（编辑器「排一段剧情」按钮，可带引导语）。 */
   runStory?(req: StoryRunRequest): Promise<StoryRunResponse>;
+  /** 自动导演状态（编辑器「自动导演」区状态行：开关/今日次数/上次自动运行/下次节律预计）。 */
+  gmStatus?(): GmStatusResponse | { error: string };
   /** 手改一条生活线运行态（单写者原则：编辑器不直接写 npc-state.db，经模拟器落）。 */
   editLifeline?(req: LifelineEditRequest): Promise<{ ok: boolean; error?: string }>;
   /** 库存查询（L5-2 库存观察面板；只读，单写者原则同上）。 */
@@ -122,6 +125,11 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, deps:
     const body = (await readJson(req)) as StoryRunRequest;
     const r: StoryRunResponse = deps.runStory ? await deps.runStory(body) : { ok: false, error: '不支持' };
     sendJson(res, r.ok ? 200 : 400, r);
+    return;
+  }
+  if (req.method === 'GET' && url.startsWith('/gm/status')) {
+    const r = deps.gmStatus ? deps.gmStatus() : { error: '不支持' };
+    sendJson(res, 'error' in r ? 400 : 200, r);
     return;
   }
   if (req.method === 'POST' && url.startsWith('/inventory/revive')) {

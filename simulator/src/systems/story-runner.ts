@@ -1,4 +1,4 @@
-import type { StoryRunRequest, StoryRunResponse } from '@socialsim/shared';
+import type { NarrativeEvent, StoryRunRequest, StoryRunResponse } from '@socialsim/shared';
 import type { ApiClient } from '../api-client.js';
 import type { Entity } from '../ecs/types.js';
 import type { LlmResolver } from '../llm/registry.js';
@@ -16,18 +16,66 @@ import {
   type StoryCharacterState,
   type StoryTopicState,
 } from '../agents/story.js';
+import { readGmConfig } from './gm-config.js';
+import { req as reqTuning } from './sm/util.js';
 import type { AgentLogEntry } from '../llm/agent-runtime.js';
 import { logger } from '../logger.js';
 
-/** 世界级水位键：上次剧情运行的模拟时刻（world_kv）。 */
-const KV_LAST_STORY_RUN = 'story.lastRunAtSim';
+/** 世界级水位键：上次剧情运行的模拟时刻（world_kv；GM 唤醒控制器拿它当节律起点——手动跑过即重置节律）。 */
+export const KV_LAST_STORY_RUN = 'story.lastRunAtSim';
 /** 近期退潮话题进上下文的条数上限（复活候选，多了没有判断价值）。 */
 const RETIRED_IN_CONTEXT = 8;
 
+/** 本次剧情运行的触发来源（设计 docs/llm-layer/m5-gm-director.md）：手动=编辑器按钮；节律/事件到点=自动导演。 */
+export type StoryTrigger =
+  | { kind: 'manual' }
+  | { kind: 'cadence'; sinceH: number }
+  | { kind: 'event'; dueEvents: NarrativeEvent[] };
+
+/** 最近导演运行摘要的环形记录（world_kv；只是提示词与状态行用的速览，完整过程在 gm_agent_log）。 */
+const KV_RECENT_RUNS = 'gm.recentRuns';
+const RECENT_RUNS_STORE_CAP = 10;
+
+export interface GmRecentRun {
+  atSim: number;
+  trigger: string;
+  summary: string;
+}
+
+export function readGmRecentRuns(store: NpcStateStore): GmRecentRun[] {
+  const raw = store.getWorldKv(KV_RECENT_RUNS);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as GmRecentRun[]).filter((r) => typeof r?.summary === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function appendGmRecentRun(store: NpcStateStore, entry: GmRecentRun): void {
+  const rows = readGmRecentRuns(store);
+  rows.push(entry);
+  store.setWorldKv(KV_RECENT_RUNS, JSON.stringify(rows.slice(-RECENT_RUNS_STORE_CAP)));
+}
+
+/** 自动触发原因块正文（英文脚手架；到点事件的正文保持原语言）。 */
+function autoReasonText(trigger: StoryTrigger): string | undefined {
+  if (trigger.kind === 'cadence') {
+    return `Automatic run — cadence: about ${trigger.sinceH.toFixed(1)} in-world hours have passed since the last story run. Review the world and, if the coming days call for it, arrange what happens next; a quiet stretch is a fine answer.`;
+  }
+  if (trigger.kind === 'event') {
+    return `Automatic run — scheduled events due: the following narrative events have just arrived. Judge their aftermath: whether they set the platform talking (a topic), weigh on someone's mind (a concern), or call for follow-up events.\n${trigger.dueEvents.map((e) => `- 【${e.title}】${e.text}`).join('\n')}`;
+  }
+  return undefined;
+}
+
 /**
- * 剧情推演运行器（设计 docs/llm-layer/m5-story-agent.md）：只有编辑器手动触发一条路（控制口 /story/run）。
- * 备料（世界概况/旁白全量/话题现状/角色近况/lore 索引）→ 跑 story agent → 审计落 gm_agent_log（kind='story'，
- * 含 request_research 各趟子循环的完整过程）。照 LifeRunner 的姿势：inflight 守卫防并发重入。
+ * 剧情推演运行器（设计 docs/llm-layer/m5-story-agent.md）：编辑器手动触发（控制口 /story/run）
+ * 与自动导演唤醒（GmDirector，docs/llm-layer/m5-gm-director.md）两条路共用。
+ * 备料（世界概况/旁白全量/话题现状/角色近况/lore 索引 + 方针/触发原因/最近运行摘要）→ 跑 story agent →
+ * 审计落 gm_agent_log（kind='story'，含 request_research 各趟子循环的完整过程）。照 LifeRunner 的姿势：
+ * inflight 守卫防并发重入（手动与自动天然互斥）。
  */
 export class StoryRunner {
   private inflight = false;
@@ -44,8 +92,8 @@ export class StoryRunner {
     private getEntities: () => Entity[],
   ) {}
 
-  /** 同步等待一次剧情推演（控制口手动触发）。 */
-  async runNow(req: StoryRunRequest, simNow: number): Promise<StoryRunResponse> {
+  /** 同步等待一次剧情推演（控制口手动触发 / GM 唤醒控制器自动触发）。 */
+  async runNow(req: StoryRunRequest, simNow: number, trigger: StoryTrigger = { kind: 'manual' }): Promise<StoryRunResponse> {
     if (this.inflight) return { ok: false, error: '上一次剧情推演还在跑' };
     const resolved = this.llm.resolve('story');
     if (!resolved) return { ok: false, error: '「剧情推演」环节没有可用模型（LLM 配置或预算闸）' };
@@ -60,7 +108,7 @@ export class StoryRunner {
     this.inflight = true;
     try {
       // ── 备料 ──
-      const briefing = await this.assembleBriefing(worldId, simNow, req.guidance);
+      const briefing = await this.assembleBriefing(worldId, simNow, req.guidance, trigger);
       const topicsByTitle = new Map(briefing.topics.map((t) => [t.title, { id: t.id, stage: t.stage }]));
       const researchRuns: Array<{ instruction: string; log: AgentLogEntry[] }> = [];
       const applied: string[] = [];
@@ -105,14 +153,21 @@ export class StoryRunner {
       );
 
       this.store.setWorldKv(KV_LAST_STORY_RUN, String(simNow));
+      appendGmRecentRun(this.store, {
+        atSim: simNow,
+        trigger: trigger.kind,
+        summary: (result.applied.join('；') || result.summary || '无操作').slice(0, 200),
+      });
       this.trace.emitAgentLog({
         at: Date.now(),
         simTime: simNow,
         kind: 'story',
         taskLabel: `Story:${worldId}`,
-        summary: `${result.applied.join('；') || '无操作'}｜${result.summary.slice(0, 200)}`,
+        summary: `${trigger.kind === 'manual' ? '' : '[自动]'}${result.applied.join('；') || '无操作'}｜${result.summary.slice(0, 200)}`,
         detail: JSON.stringify({
           guidance: req.guidance ?? null,
+          trigger: trigger.kind,
+          ...(trigger.kind === 'event' ? { dueEvents: trigger.dueEvents.map((e) => e.title) } : {}),
           userMessage: result.userMessage,
           log: result.log,
           research: researchRuns,
@@ -120,7 +175,7 @@ export class StoryRunner {
           summary: result.summary,
         }),
       });
-      logger.info(`🎬 剧情推演完成：${result.applied.join('；') || '无操作'}`);
+      logger.info(`🎬 剧情推演完成（${trigger.kind}）：${result.applied.join('；') || '无操作'}`);
       return { ok: true, applied: result.applied, summary: result.summary };
     } catch (err) {
       this.trace.emitAgentLog({
@@ -129,7 +184,7 @@ export class StoryRunner {
         kind: 'story',
         taskLabel: `Story:${worldId}`,
         summary: `剧情推演失败：${String(err).slice(0, 120)}`,
-        detail: JSON.stringify({ guidance: req.guidance ?? null, error: String(err) }),
+        detail: JSON.stringify({ guidance: req.guidance ?? null, trigger: trigger.kind, error: String(err) }),
       });
       logger.error('剧情推演失败:', err);
       return { ok: false, error: String(err) };
@@ -138,7 +193,7 @@ export class StoryRunner {
     }
   }
 
-  private async assembleBriefing(worldId: string, simNow: number, guidance?: string): Promise<StoryBriefing> {
+  private async assembleBriefing(worldId: string, simNow: number, guidance: string | undefined, trigger: StoryTrigger): Promise<StoryBriefing> {
     // 世界概况（active 端点的 meta 字段集比接口声明宽，按有则用没有则退的姿势取名与简介）
     let worldTitle = worldId;
     let worldDesc = '';
@@ -198,8 +253,16 @@ export class StoryRunner {
     const lastRaw = this.store.getWorldKv(KV_LAST_STORY_RUN);
     const last = lastRaw !== null ? Number(lastRaw) : NaN;
 
+    // 自动导演的三块（设计 m5-gm-director.md §4）：长期方针（手动与自动都注入）/ 自动触发原因 / 最近运行摘要
+    const gm = readGmConfig(this.dataDir, worldId);
+    const autoReason = autoReasonText(trigger);
+    const recentRuns = readGmRecentRuns(this.store).slice(-reqTuning<number>(this.tuning, 'gm.recentRunsInContext'));
+
     return {
       ...(guidance?.trim() ? { guidance: guidance.trim() } : {}),
+      ...(gm.standingGuidance ? { standingGuidance: gm.standingGuidance } : {}),
+      ...(autoReason ? { autoReason } : {}),
+      ...(recentRuns.length ? { recentRuns } : {}),
       worldTitle,
       worldDesc,
       narrative: readNarrative(this.dataDir, worldId),
