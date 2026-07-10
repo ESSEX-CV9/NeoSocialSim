@@ -67,6 +67,17 @@ export class NpcService {
       alignment: { lawfulness: num(al.lawfulness, 0), morality: num(al.morality, 0) },
       interests: input.interests ?? [],
       factions: input.factions ?? [],
+      // 初始关注名单：handle 规范化（去 @、裁空白、去重、剔自己）；空数组不落盘。
+      ...(Array.isArray(input.follows) && input.follows.length
+        ? {
+            follows: [...new Set(
+              input.follows
+                .filter((h): h is string => typeof h === 'string')
+                .map((h) => h.trim().replace(/^@/, ''))
+                .filter((h) => h && h.toLowerCase() !== user.handle.toLowerCase()),
+            )],
+          }
+        : {}),
       chronotype,
       ...(input.postingArchetype !== undefined && ARCHETYPES.has(input.postingArchetype) ? { postingArchetype: input.postingArchetype } : {}),
       ...(input.personaOverrides !== undefined ? { personaOverrides: input.personaOverrides } : {}),

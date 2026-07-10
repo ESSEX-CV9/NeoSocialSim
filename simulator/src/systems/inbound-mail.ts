@@ -4,6 +4,7 @@ import type { EngineCtx } from './sm/engine-ctx.js';
 import type { WorldPost } from './sm/world-view.js';
 import { recordNpcEvent } from './status-writeback-queue.js';
 import { scheduleCascadeForPost } from './sm/cascade.js';
+import { maybeFollowBack } from './sm/follow.js';
 import { tierRank, type AttentionTier } from './sm/attention.js';
 import { req } from './sm/util.js';
 import { logger } from '../logger.js';
@@ -40,7 +41,10 @@ interface NotificationItem {
 
 /** 可唤起 RP 回合的通知类型（别人对她说了话）。 */
 const WAKE_TYPES = new Set(['reply', 'quote', 'mention']);
-/** 点赞只进流水不进 Status 批（与引擎内 doLike 路径一致）。 */
+/**
+ * 点赞只进流水不进 Status 批（与引擎内 doLike 路径一致）。被关注不在此列：站外来人（多为真人）
+ * 关注是低频高信号事件，值得 Status agent 判一笔；引擎内 NPC 互关量大，由 doFollow 侧按流水处理。
+ */
 const STATUS_BLIND_TYPES = new Set(['like']);
 
 export async function scanInboundMail(entity: Entity, ctx: EngineCtx): Promise<void> {
@@ -91,7 +95,11 @@ export async function scanInboundMail(entity: Entity, ctx: EngineCtx): Promise<v
     if (ctx.entityMap.has(String(it.actor.id))) continue;
     // 真人升档（§5.2）：真人 reply/quote/mention 我的帖 → 把那条串升档 + 高优先级联补回复。
     if (WAKE_TYPES.has(it.type) && it.postId !== null) await maybeUpTierThread(entity, ctx, it);
-    // 纯模拟号到此为止（无 RP 回合、不记近身事件；它只为升档而扫）。
+    // 被站外账号（真人/氛围号）关注 → 掷回关（pure_sim 也回——真人关注底噪号能得到回关的真实感）。
+    if (it.type === 'follow') {
+      await maybeFollowBack(entity, { id: String(it.actor.id), handle: it.actor.handle, ...(it.actor.displayName ? { displayName: it.actor.displayName } : {}) }, ctx);
+    }
+    // 纯模拟号到此为止（无 RP 回合、不记近身事件；它只为升档与回关而扫）。
     if (dm !== 'pure_llm') continue;
     const ev = await toEvent(it, ctx);
     if (!ev) continue;

@@ -29,6 +29,7 @@ import { CascadeScheduler } from './systems/cascade-scheduler.js';
 import { CountsWriteback } from './systems/counts-writeback.js';
 import { ScheduledPublisher } from './systems/scheduled-publisher.js';
 import { seedSyntheticFollowers } from './systems/followers.js';
+import { loadFollowingState, syncDeclaredFollows } from './systems/sm/follow.js';
 import { TopicRegistry } from './systems/sm/topic-registry.js';
 import { AmbientRoster } from './ambient/ambient-roster.js';
 import { LifeRunner } from './systems/life-runner.js';
@@ -398,6 +399,22 @@ export class Simulator {
     const ambientCount = await ambientRoster.loadAndLogin();
     if (ambientCount) logger.info(`氛围人口：${ambientCount} 号已登录`);
     this.ambientRoster = ambientRoster;
+    // 关注面（docs/m5-behavior-parity.md §1）：先加载各账号现有关注集（服务端真值，防重复 follow），
+    // 再把 NPC 档案与锚点声明的初始关注只补不删地实体化（admin 批量端点幂等，重启不翻倍）。
+    const followPages = this.tuning.get<number>('follow.followingLoadPages') ?? 10;
+    for (const e of registry.getAll()) await loadFollowingState(e, this.api, followPages);
+    try {
+      await syncDeclaredFollows({
+        api: this.api,
+        adminToken: this.config.adminToken,
+        dataDir: this.config.dataDir,
+        worldId,
+        entities: registry.getAll(),
+        ambient: ambientRoster.list().map((a) => ({ userId: a.userId, handle: a.handle })),
+      });
+    } catch (err) {
+      logger.warn(`初始关注实体化失败（下次切世界重试）：${String(err)}`);
+    }
     // 内容来源：措辞实现按驱动模式路由。模板实现常驻；库存实现常驻（消费不依赖 LLM——货是先前补进去的）；
     // 大模型实现（CA→RP）在 provider 就绪时挂上，纯大模型账号即经路由走大模型实时生成。
     const pool = new PoolContentSource();

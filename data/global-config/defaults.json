@@ -341,6 +341,14 @@
     "retireThreshold": 0.05,
     "checkIntervalRealMs": 60000
   },
+  "follow": {
+    "_note": "关注行为（docs/m5-behavior-parity.md §1）：初始名单写在 NPC 档案/锚点声明的 follows（起世界只补不删实体化）；运行时=互动处出感情（好感与熟悉度双阈值，挂在点赞/回复记关系之后）+被关注按概率回关（对来人好感非负才掷）。maxPerSimDay=每账号每模拟日主动关注上限；followingLoadPages=会话建立时加载已关注列表的最大页数（每页 50）。",
+    "affinityThreshold": 18,
+    "salienceThreshold": 0.3,
+    "followBackProb": 0.4,
+    "maxPerSimDay": 5,
+    "followingLoadPages": 10
+  },
   "gm": {
     "_note": "自动导演（GM 导演层，docs/llm-layer/m5-gm-director.md）：确定性唤醒控制器按节律/事件到点自动跑剧情推演；开关与长期方针在世界文件 gm.json（缺省关）。cadenceSimHours=节律间隔（模拟小时，手动跑过即重置起点）；minRealIntervalMinutes=两次自动运行的最小真实间隔（时钟高倍率下的烧钱上界）；dailyMaxRuns=每真实自然日自动运行上限（手动不计）；checkIntervalRealMs=唤醒检测轮询节流；recentRunsInContext=简报带最近几次运行摘要的条数。",
     "cadenceSimHours": 36,

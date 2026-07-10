@@ -108,12 +108,21 @@ export class ApiClient {
     await this.post(`/api/posts/${postId}/repost`, {}, token);
   }
 
-  async follow(token: string, userId: string): Promise<void> {
-    await this.post(`/api/users/${userId}/follow`, {}, token);
+  /** 关注（POST /api/users/:handle/follow）。服务端按 **handle** 解析目标——传 userId 会解析错人或 404。 */
+  async follow(token: string, handle: string): Promise<void> {
+    await this.post(`/api/users/${encodeURIComponent(handle)}/follow`, {}, token);
   }
 
-  async unfollow(token: string, userId: string): Promise<void> {
-    await this.delete(`/api/users/${userId}/follow`, token);
+  /** 取关（DELETE /api/users/:handle/follow），同样按 handle。 */
+  async unfollow(token: string, handle: string): Promise<void> {
+    await this.delete(`/api/users/${encodeURIComponent(handle)}/follow`, token);
+  }
+
+  /** 某用户的关注列表（GET /api/users/:handle/following，游标分页 { items, nextCursor }，UserSummary 带 id/handle）。 */
+  async getFollowing(handle: string, limit = 50, cursor?: string, token?: string): Promise<{ items: any[]; nextCursor: string | null }> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set('cursor', cursor);
+    return await this.get(`/api/users/${encodeURIComponent(handle)}/following?${params}`, token);
   }
 
   async getTimeline(token: string | undefined, limit = 20, feed: 'home' | 'global' = 'global'): Promise<{ items: any[]; nextCursor: string | null }> {

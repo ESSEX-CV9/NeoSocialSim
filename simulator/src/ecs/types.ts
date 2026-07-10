@@ -29,6 +29,8 @@ export interface ProfileComponent {
   archetype: PostingArchetype;
   interests: string[];
   factions: string[];
+  /** 初始关注名单（档案 follows：handle 列表）；会话建立时只补不删实体化，见 systems/sm/follow.ts。 */
+  follows?: string[];
   /** 立场（争议轴 → 位置）；缺省由 factions 派生，状态机层消费。 */
   stances: Record<string, number>;
   /** 池亲和权重表（场景名/维度值 → 权重）；选池加权用。缺省走中性默认权重。 */

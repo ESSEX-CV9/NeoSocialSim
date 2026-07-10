@@ -59,6 +59,8 @@ export interface AmbientAnchorDef {
   /** 内容语言代码；缺省 = 世界默认语言。 */
   language?: string;
   activity?: AmbientActivity;
+  /** 初始关注名单（handle 列表，如"资讯号关注圈里所有大 V"）。同步实体化时只补不删建成真实关注边。 */
+  follows?: string[];
 }
 
 export interface AmbientAnchorsFile {

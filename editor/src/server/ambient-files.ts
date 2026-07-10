@@ -66,6 +66,9 @@ export async function readAmbientAnchors(dataDir: string, worldId: string): Prom
       ...(typeof a.activity === 'string' && (AMBIENT_ACTIVITIES as readonly string[]).includes(a.activity)
         ? { activity: a.activity as AmbientActivity }
         : {}),
+      ...(Array.isArray(a.follows) && a.follows.length
+        ? { follows: (a.follows as unknown[]).filter((x): x is string => typeof x === 'string') }
+        : {}),
     });
   }
   return { anchors };
@@ -89,6 +92,17 @@ export async function writeAmbientAnchors(dataDir: string, worldId: string, anch
       sketch: a.sketch.trim(),
       ...(a.language?.trim() ? { language: a.language.trim() } : {}),
       ...(a.activity !== undefined ? { activity: a.activity } : {}),
+      // 关注名单：handle 规范化（去 @、裁空白、去重、剔自己）；空数组不落盘。
+      ...(Array.isArray(a.follows) && a.follows.length
+        ? {
+            follows: [...new Set(
+              a.follows
+                .filter((h): h is string => typeof h === 'string')
+                .map((h) => h.trim().replace(/^@/, ''))
+                .filter((h) => h && h.toLowerCase() !== a.handle.trim().toLowerCase()),
+            )],
+          }
+        : {}),
     })),
   };
   const file = anchorsPath(dataDir, worldId);

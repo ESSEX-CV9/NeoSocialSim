@@ -33,6 +33,7 @@
     "smoke:pace": "tsx src/systems/sm/pace.smoke.ts",
     "smoke:story": "tsx src/agents/story.smoke.ts",
     "smoke:gm": "tsx src/systems/gm-director.smoke.ts",
+    "smoke:follow": "tsx src/systems/sm/follow.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

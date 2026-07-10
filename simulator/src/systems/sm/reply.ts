@@ -14,6 +14,7 @@ import { isRivalScene } from './faction-rivals.js';
 import { commitPost } from './commit.js';
 import { recordNpcEvent } from '../status-writeback-queue.js';
 import { gainFollowers } from '../followers.js';
+import { maybeFollowAfterInteraction } from './follow.js';
 
 /**
  * ReplySystem：浏览真站时间线 → 按相关性/情绪/关系判定点赞与回复 → 回复语气由 intent 决策决定。
@@ -62,6 +63,7 @@ export async function doLike(entity: Entity, post: WorldPost, ctx: EngineCtx): P
   }
   entity.flags.liked.add(post.id);
   applyInteraction(entity, post.authorId, 'liked', ctx.simNow, ctx.tuning, 'friendly');
+  await maybeFollowAfterInteraction(entity, post, ctx); // 处出感情即关注（阈值制，见 sm/follow.ts）
   const author = ctx.entityMap.get(post.authorId);
   if (author) {
     applyMoodEvent(author, 'ownPostLiked', ctx.tuning);
@@ -162,6 +164,7 @@ export async function commitReplyAndSettle(
   spendEnergy(entity, energyCosts(tuning).reply);
   addMemory(entity, { type: 'replied_to', to: post.authorId, postId: r.id, at: ctx.simNow }, tuning);
   applyInteraction(entity, post.authorId, 'replied', ctx.simNow, tuning, sentiment);
+  await maybeFollowAfterInteraction(entity, post, ctx); // 处出感情即关注（阈值制，见 sm/follow.ts）
   const author = ctx.entityMap.get(post.authorId);
   ctx.log(`💬 ${entity.profile.displayName} 回复 ${author?.profile.displayName ?? post.authorId}（${intent}）：「${rc.text}」`);
   // 自己发出的回复也是「发生在自己身上的事」（吵完架自己火气也变了），进流水 + 待回写列表。

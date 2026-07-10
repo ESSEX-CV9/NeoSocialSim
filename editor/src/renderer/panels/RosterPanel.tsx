@@ -251,6 +251,16 @@ function AnchorsSection({ backend, anchors, simOnline, onChanged }: { backend: s
               title="语言码（zh/en/ja/ko…），留空=世界默认"
               className="w-14 bg-(--panel) border border-(--border) rounded px-1.5 py-0.5"
             />
+            <input
+              value={(a.follows ?? []).join(', ')}
+              onChange={(e) => {
+                const follows = e.target.value.split(/[,，\s]+/).map((s) => s.trim().replace(/^@/, '')).filter(Boolean);
+                edit(i, { follows: follows.length ? follows : undefined });
+              }}
+              placeholder="关注名单"
+              title="它一开始就关注谁（handle，逗号分隔）——如资讯号关注圈里所有大 V。开世界/同步时实体化成真实关注边，只补不删。"
+              className="w-36 bg-(--panel) border border-(--border) rounded px-1.5 py-0.5 font-mono"
+            />
             <select
               value={a.activity ?? ''}
               onChange={(e) => edit(i, { activity: (e.target.value || undefined) as AmbientActivity | undefined })}

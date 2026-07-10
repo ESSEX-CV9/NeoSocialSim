@@ -110,6 +110,8 @@ export interface NpcProfile {
   interests: string[];
   /** 圈子/派系：选池资格 / 对家识别 / 站队同质性。 */
   factions: string[];
+  /** 初始关注名单（handle 列表，作者的手笔——谁是谁的老粉本来就是人设）。模拟器起世界时只补不删地实体化成真实关注边。 */
+  follows?: string[];
   /** 可选：争议轴上的位置 -1..1；缺省由 factions 派生（互动定向用，状态机层消费）。 */
   stances?: Record<string, number>;
   /** 池亲和权重表（池 id / 维度值 → 权重）：选池加权用。 */

@@ -49,6 +49,7 @@ interface FormState {
   postingArchetype: PostingArchetype;
   interests: string;
   factions: string;
+  follows: string;
   affinities: { key: string; weight: number }[];
   chronotype: Chronotype;
   customHours: boolean;
@@ -81,6 +82,7 @@ function fromProfile(p: NpcProfile): FormState {
     postingArchetype: p.postingArchetype ?? 'regular',
     interests: (p.interests ?? []).join(', '),
     factions: (p.factions ?? []).join(', '),
+    follows: (p.follows ?? []).join(', '),
     affinities: Object.entries(p.poolAffinities ?? {}).map(([key, weight]) => ({ key, weight })),
     chronotype: p.chronotype ?? 'balanced',
     customHours: Array.isArray(p.activeHours) && p.activeHours.length === 24,
@@ -156,6 +158,7 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
     try {
       const interests = form.interests.split(',').map((s) => s.trim()).filter(Boolean);
       const factions = form.factions.split(',').map((s) => s.trim()).filter(Boolean);
+      const follows = form.follows.split(/[,，\s]+/).map((s) => s.trim().replace(/^@/, '')).filter(Boolean);
       const poolAffinities: Record<string, number> = {};
       for (const a of form.affinities) if (a.key.trim()) poolAffinities[a.key.trim()] = a.weight;
       const behaviorOverrides: Record<string, number> = {};
@@ -175,6 +178,9 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
         postingArchetype: form.postingArchetype,
         interests,
         factions,
+        ...(follows.length ? { follows } : {}),
+        // 档案是整替语义：language 面板没有编辑位，不透传会被保存洗掉（follows 同理已随表单带上）。
+        ...(profile.language ? { language: profile.language } : {}),
         poolAffinities,
         chronotype: form.chronotype,
         ...(form.customHours ? { activeHours: form.activeHours } : {}),
@@ -272,6 +278,11 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
       <div {...infoOn('它属于哪些圈子：决定对自家话题只友好聊、对对家话题只来踩（对家关系在派系对立表里配）。比兴趣更强——兴趣是路过看看，圈子是身份。')}>
         <Field label="圈子 / 派系（逗号分隔；选池资格 / 对家 / 站队同质性）">
           <input className={`${input} w-full`} value={form.factions} onChange={(e) => patch({ factions: e.target.value })} placeholder="如 二次元, coser" />
+        </Field>
+      </div>
+      <div {...infoOn('它一开始就关注着谁（handle 名单）：谁是谁的老粉本来就是人设的一部分。模拟器起世界时把名单变成真实关注边——只补不删，跑起来自然长出的关注不会被洗掉。')}>
+        <Field label="关注名单（逗号分隔的 @handle；开世界实体化成真实关注）">
+          <input className={`${input} w-full`} value={form.follows} onChange={(e) => patch({ follows: e.target.value })} placeholder="如 manman_cos, benchlab_mai" />
         </Field>
       </div>
 

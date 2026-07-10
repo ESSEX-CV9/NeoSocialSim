@@ -20,6 +20,7 @@ import { commitPost } from './sm/commit.js';
 import { pickPostTopic } from './sm/topic-registry.js';
 import { resolveTopPostTier, scheduleCascadeForPost } from './sm/cascade.js';
 import { doLike } from './sm/reply.js';
+import { doFollow } from './sm/follow.js';
 import { energyCosts, resetBoredom, spendEnergy } from './sm/mood.js';
 import { recordNpcEvent } from './status-writeback-queue.js';
 import type { EngineCtx } from './sm/engine-ctx.js';
@@ -49,6 +50,7 @@ interface RoundOutcome {
   postId?: string;
   declined?: string;
   likes: number;
+  follows: number;
   intentsAdded: number;
   /** 实际随帖发出的附件数（她自己选的；挂载失败降级后为 0）。 */
   mediaCount: number;
@@ -73,6 +75,7 @@ A tool call is you tapping 发布 on your phone — text outside tool calls
 is never seen by anyone. Every post in the context is labeled [帖 N];
 that N is the id you use to reply, quote or like.
 You may also, any number of times: like_post to like something,
+follow_user to follow an account you want more of in your feed,
 add_intent to note something you want to post later, and decline to end
 the round without posting — a real person scrolls past most things, so
 declining with a one-line reason is a perfectly normal outcome.
@@ -145,6 +148,12 @@ export function roundToolDefs(): ToolDefinition[] {
       name: 'like_post',
       description: 'Like a post. postId is the N from the [帖 N] label.',
       input_schema: { type: 'object', properties: { postId: { type: 'string' } }, required: ['postId'] },
+    },
+    {
+      name: 'follow_user',
+      description:
+        "Follow an account so their posts show up in your feed — the lightweight way to say 'I want more of this person'. handle: the name after @ (shown next to every author). Follow sparingly, the way a real person would.",
+      input_schema: { type: 'object', properties: { handle: { type: 'string', description: 'the name after @' } }, required: ['handle'] },
     },
   ];
 }
@@ -257,7 +266,7 @@ export class RpRoundRunner {
       });
       // 作者覆盖 'rp_round'（回合玩法块 + 回合/媒体工具说明）；系统提示词侧共用 'rp'（buildPersonaPrompt 内解析）。
       const ovRound = resolveAgentOverride(this.dataDir, worldId, 'rp_round');
-      const outcome: RoundOutcome = { likes: 0, intentsAdded: 0, mediaCount: 0 };
+      const outcome: RoundOutcome = { likes: 0, follows: 0, intentsAdded: 0, mediaCount: 0 };
       let replyRootId: string | undefined; // submit_reply 校验时顺手取父帖串根，供 commit 落 meta
       const executor: ToolExecutor = {
         definitions: applyToolOverrides([...roundToolDefs(), ...mediaToolDefs()], ovRound),
@@ -308,6 +317,26 @@ export class RpRoundRunner {
                 await doLike(entity, post, ctx);
                 outcome.likes++;
                 return JSON.stringify({ ok: true });
+              }
+              case 'follow_user': {
+                const handle = String(input.handle ?? '').replace(/^@/, '').trim();
+                if (!handle) return JSON.stringify({ error: 'handle 必填（@后面的名字）' });
+                if (handle.toLowerCase() === entity.profile.handle.toLowerCase()) return JSON.stringify({ error: '不能关注自己' });
+                // 解析目标 id：被驱动账号直接查，站外账号走公开 API（flags.following 按 id 记账防重）。
+                let target = [...ctx.entityMap.values()].find((e) => e.profile.handle.toLowerCase() === handle.toLowerCase());
+                let id = target?.profile.userId;
+                let displayName = target?.profile.displayName;
+                if (!id) {
+                  try {
+                    const res = (await ctx.api.getUserByHandle(handle, entity.auth?.token)) as { user?: { id: number | string; displayName?: string } };
+                    if (res.user?.id !== undefined) { id = String(res.user.id); displayName = res.user.displayName; }
+                  } catch { /* 查无此人 */ }
+                }
+                if (!id) return JSON.stringify({ error: `找不到 @${handle} 这个账号` });
+                if (entity.flags.following.has(id)) return JSON.stringify({ ok: true, note: '你已经关注过这个账号了' });
+                const ok = await doFollow(entity, { id, handle, ...(displayName ? { displayName } : {}) }, ctx, 'RP 回合');
+                if (ok) outcome.follows++;
+                return JSON.stringify(ok ? { ok: true } : { error: '这次没关注成（今天关注的人有点多了）' });
               }
               case 'search_media':
               case 'read_line_media':
