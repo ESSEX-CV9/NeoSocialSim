@@ -123,7 +123,7 @@ export function InventoryPanel(_props: PanelProps) {
       {error && <p className="px-3 py-2 text-(--pink)">{error}</p>}
       <div className="flex-1 overflow-y-auto">
         {data.items.length === 0 && !error && (
-          <p className="px-3 py-3 text-(--dim)">还没有库存——配置 batch 环节模型并给世界建话题（data/worlds/&lt;id&gt;/topics/ 话题档案，或注入活跃话题）后，水位补水会把这里填起来。</p>
+          <p className="px-3 py-3 text-(--dim)">还没有库存——给世界建好话题、让模拟器跑起来，它会照着话题自动预写一批内容攒在这里待发。</p>
         )}
         {data.items.map((it) => (
           <ItemRow key={it.id} item={it} backend={backend} onChanged={() => setReloadNonce((n) => n + 1)} />

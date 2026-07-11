@@ -157,6 +157,13 @@
       "maxPerTickPerWorld": 1
     }
   },
+  "history": {
+    "_note": "铺历史（剩余功能清单 #30）：开新世界给时间线填过去的帖子，复用批量写手按话题产草稿→作者审核→回溯时间戳发出。postsPerTopicCap=每话题松散帖条数上限（作者填的值夹到此）；castSize=组说话人名单人数上限（含主角，比自动补货宽）；packageReplies=当年热帖串的回复条数区间；replyGapSimMin=串内逐楼错峰的模拟分钟区间（回复依次略后于根帖）。",
+    "postsPerTopicCap": 30,
+    "castSize": 16,
+    "packageReplies": [5, 10],
+    "replyGapSimMin": { "min": 20, "max": 240 }
+  },
   "ambient": {
     "_note": "氛围人口册（docs/m5-ambient-population.md）。reuseIntervalSimMin=长尾氛围号发过内容后的冷却模拟分钟（冷却内不再被租借/进说话人名单）；anchorReuseIntervalSimMin=锚点氛围号的放宽冷却（新闻号该常出现）；historyCap=每号保留的最近发言摘录条数（下次代写喂回保口吻连贯）；historyExcerptChars=每条摘录截取的字符数；activityWindows=活跃档的小时窗（to 可 >24 表跨夜；组说话人名单时校验时段合理性）；topLevelPostsPerTickPerAccount=氛围号一般顶层水贴（零 LLM 模板拼装，AmbientChatter）：每 tick 每个可用氛围号发一条的概率，0=关（默认，世界想要底噪再开）——需世界配 allowedModes 含 'ambient' 的顶层帖池才有产出。",
     "reuseIntervalSimMin": 180,

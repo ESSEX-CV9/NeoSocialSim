@@ -87,17 +87,25 @@ export function buildCast(opts: {
   rivals: FactionRivals;
   tuning: TuningService;
   simNow: number;
+  /**
+   * 铺历史专用（清单 #30）：把被驱动的主角（纯 LLM / 半 LLM 号）也纳入名单——它们平时每字实时生成、
+   * 不进补货名单，但铺历史要让它们在过去也有存在感（以话题说话的群像帖，正文由作者审核）。缺省 false，
+   * 自动补货等其它调用方不受影响。 */
+  includeDriven?: boolean;
+  /** castSize 覆盖（铺历史一次可要更多人；缺省用 tuning inventory.castSize）。 */
+  castSize?: number;
 }): CastMember[] {
   const { topic, language, roster, rivals, tuning, simNow } = opts;
   const hasSpeakingPins = !!topic.dossier?.pins?.some((p) => p.viewpoint !== null);
   if (!topic.audience.length && !hasSpeakingPins) return [];
-  const castSize = req<number>(tuning, 'inventory.castSize');
+  const castSize = opts.castSize ?? req<number>(tuning, 'inventory.castSize');
   const pinnedSim: CastMember[] = [];
   const plainSim: CastMember[] = [];
 
   // 不提前截断：被指定的账号可能在迭代靠后，先收全、收尾按优先级统一裁到 castSize。
   for (const e of opts.entities) {
-    if (e.profile.drivingMode !== 'pure_sim' || !e.auth?.token) continue;
+    // 缺省只收 pure_sim（补货是"预写群众内容"、不为实时生成的主角写）；铺历史开 includeDriven 把主角也纳入。
+    if ((!opts.includeDriven && e.profile.drivingMode !== 'pure_sim') || !e.auth?.token) continue;
     if ((e.profile.language ?? language) !== language) continue;
     const r = stancesForAccount(topic, e.profile.handle, e.profile.factions, e.profile.interests, rivals);
     if (!r.stances.length) continue; // 指定不聊 / 推断无关：都不进名单

@@ -906,6 +906,19 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     (req, reply) => proxySim('/story/run', req.body, reply),
   );
 
+  // 铺历史（清单 #30）：给选中话题生成一批历史帖草稿（不入库，供审核）+ 审核后以回溯时间戳发出。均经模拟器控制口（单写者，没起模拟器返回 503）。
+  app.post<{ Body: unknown }>(
+    '/api/history/draft',
+    { schema: { tags: ['history'], summary: '铺历史：生成历史帖草稿（经模拟器控制口，不入库供审核）', operationId: 'draftHistory' } },
+    (req, reply) => proxySim('/history/draft', req.body, reply),
+  );
+
+  app.post<{ Body: unknown }>(
+    '/api/history/commit',
+    { schema: { tags: ['history'], summary: '铺历史：把审核后的草稿以回溯时间戳发出（经模拟器控制口建号+发帖）', operationId: 'commitHistory' } },
+    (req, reply) => proxySim('/history/commit', req.body, reply),
+  );
+
   // 自动导演（docs/llm-layer/m5-gm-director.md）：配置 = 世界文件 gm.json 直读写（模拟器现读即生效）；
   // 运行状态 = 经模拟器控制口（没跑 503，面板显示离线）。
   app.get(

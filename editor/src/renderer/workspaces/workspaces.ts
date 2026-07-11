@@ -76,10 +76,11 @@ export const WORKSPACES: WorkspaceDef[] = [
     id: 'schedule',
     name: '排程',
     icon: 'ri-calendar-schedule-line',
-    info: '手动给角色加历史帖、排未来帖、写旁白：点时间轴空白处加帖，早于现在=历史帖、晚于=排程帖。',
+    info: '手动给角色加历史帖、排未来帖、写旁白：点时间轴空白处加帖，早于现在=历史帖、晚于=排程帖；「铺历史」用大模型按话题批量生成过去的帖子。',
     columns: [
       { label: '时间轴', panel: 'timeline' },
-      { label: '检视', panel: 'inspector', width: 340 },
+      { label: '铺历史', panel: 'history', width: 460 },
+      { label: '检视', panel: 'inspector', width: 320 },
     ],
   },
   {

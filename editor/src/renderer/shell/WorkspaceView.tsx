@@ -2,9 +2,10 @@ import type { ReactNode } from 'react';
 import { Splitter } from './Splitter.js';
 import { PanelBody } from './PanelBody.js';
 import { ComingSoon } from '../panels/ComingSoon.js';
-import { PANELS } from '../panels/registry.js';
+import { PANELS, panelById } from '../panels/registry.js';
 import { workspaceById, type ColumnDef } from '../workspaces/workspaces.js';
 import { useShellState, setColumnPanel, setColumnWidth } from '../state/layout-store.js';
+import { infoOn } from '../state/info-store.js';
 
 /**
  * 工作区容器：按当前工作区定义铺三栏，侧栏可拖分隔条改宽、panel 栏可换格。
@@ -55,6 +56,7 @@ function Column({
   const panelType = col.panel ? overridePanel ?? col.panel : undefined;
   const swappable = col.panel != null && col.swappable !== false;
   const Comp = col.component;
+  const panelInfo = panelType ? panelById[panelType]?.info : undefined;
   return (
     <div className={`min-h-0 min-w-0 flex flex-col ${width != null ? 'shrink-0' : 'flex-1'}`} style={width != null ? { width } : undefined}>
       <div className="flex items-center gap-2 h-6 shrink-0 px-2 border-b border-(--border) bg-(--panel2)">
@@ -73,6 +75,9 @@ function Column({
           </select>
         ) : (
           <span className="text-[11px] text-(--dim)">{col.label}</span>
+        )}
+        {panelInfo && (
+          <i className="ri-information-line text-[11px] text-(--dim) cursor-help hover:text-(--text)" {...infoOn(panelInfo)} />
         )}
       </div>
       {/* 内容最小宽度地板：栏窄于此改横向滚动，而不是让面板内容挤压穿模（中文按字竖排堆叠）。 */}

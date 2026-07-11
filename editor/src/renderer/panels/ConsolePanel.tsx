@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PanelProps } from './types.js';
 import type { SimulatorStatus } from '@socialsim/shared';
 import { btn, btnPrimary as btnActive } from '../ui.js';
+import { infoOn } from '../state/info-store.js';
 
 /** 活动世界时钟锚点：轮询拾取，本地按流速推算当前世界时间。 */
 interface Anchor {
@@ -160,10 +161,10 @@ export function ConsolePanel(_props: PanelProps) {
                 {sim?.running ? '运行中' : '未运行'}
               </span>
             </h4>
-            <Kv k="绑定世界" v={sim?.boundWorldId ?? '—'} />
+            <Kv k="正在驱动的世界" v={sim?.boundWorldId ?? '—'} />
             <Kv k="被驱动账号" v={sim?.accountCount ?? 0} />
-            <Kv k="tick 数" v={`#${sim?.tickNumber ?? 0}`} />
-            <Kv k="上次收尾的世界" v={sim?.lastFlushedWorldId ?? '—'} />
+            <Kv k="已推进步数" v={`${sim?.tickNumber ?? 0}`} info="模拟器每推进一小步算一步——数字一直在涨说明它在正常运转。" />
+            <Kv k="上次存档的世界" v={sim?.lastFlushedWorldId ?? '—'} info="切世界前，模拟器会把上一个世界的运行状态存盘，这里显示上次存的是哪个。" />
           </div>
         </div>
       )}
@@ -171,10 +172,10 @@ export function ConsolePanel(_props: PanelProps) {
   );
 }
 
-function Kv({ k, v }: { k: string; v: React.ReactNode }) {
+function Kv({ k, v, info }: { k: string; v: React.ReactNode; info?: string }) {
   return (
     <div className="flex justify-between py-1 border-b border-[#15171b] text-xs">
-      <span className="text-(--dim)">{k}</span>
+      <span className="text-(--dim)" {...(info ? { ...infoOn(info), style: { cursor: 'help' } } : {})}>{k}</span>
       <span>{v}</span>
     </div>
   );

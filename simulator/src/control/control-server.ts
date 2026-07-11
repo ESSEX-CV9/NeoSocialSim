@@ -5,6 +5,10 @@ import {
   type AmbientRosterListResponse,
   type AmbientSyncAnchorsResponse,
   type GmStatusResponse,
+  type HistoryCommitRequest,
+  type HistoryCommitResponse,
+  type HistoryDraftRequest,
+  type HistoryDraftResponse,
   type InventoryListRequest,
   type InventoryListResponse,
   type LifelineEditRequest,
@@ -50,6 +54,10 @@ export interface ControlDeps {
   runLifeline?(req: LifelineRunRequest): Promise<LifelineRunResponse>;
   /** 手动触发一次剧情推演（编辑器「排一段剧情」按钮，可带引导语）。 */
   runStory?(req: StoryRunRequest): Promise<StoryRunResponse>;
+  /** 铺历史（清单 #30）：给选中话题生成一批历史帖草稿（不入库，供编辑器审核）。 */
+  draftHistory?(req: HistoryDraftRequest): Promise<HistoryDraftResponse>;
+  /** 铺历史：把作者审核后的草稿以回溯时间戳发出（建号 + 发帖，单写者原则经模拟器落）。 */
+  commitHistory?(req: HistoryCommitRequest): Promise<HistoryCommitResponse>;
   /** 自动导演状态（编辑器「自动导演」区状态行：开关/今日次数/上次自动运行/下次节律预计）。 */
   gmStatus?(): GmStatusResponse | { error: string };
   /** 手改一条生活线运行态（单写者原则：编辑器不直接写 npc-state.db，经模拟器落）。 */
@@ -130,6 +138,23 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, deps:
   if (req.method === 'GET' && url.startsWith('/gm/status')) {
     const r = deps.gmStatus ? deps.gmStatus() : { error: '不支持' };
     sendJson(res, 'error' in r ? 400 : 200, r);
+    return;
+  }
+  // 铺历史：/history/commit 与 /history/draft 各自独立前缀，无吞并。
+  if (req.method === 'POST' && url.startsWith('/history/draft')) {
+    const body = (await readJson(req)) as HistoryDraftRequest;
+    const r: HistoryDraftResponse = deps.draftHistory
+      ? await deps.draftHistory(body)
+      : { ok: false, posts: [], threads: [], error: '不支持' };
+    sendJson(res, r.ok ? 200 : 400, r);
+    return;
+  }
+  if (req.method === 'POST' && url.startsWith('/history/commit')) {
+    const body = (await readJson(req)) as HistoryCommitRequest;
+    const r: HistoryCommitResponse = deps.commitHistory
+      ? await deps.commitHistory(body)
+      : { ok: false, postsCreated: 0, repliesCreated: 0, minted: 0, error: '不支持' };
+    sendJson(res, r.ok ? 200 : 400, r);
     return;
   }
   if (req.method === 'POST' && url.startsWith('/inventory/revive')) {

@@ -37,6 +37,7 @@ import { LifeRunner } from './systems/life-runner.js';
 import { StoryRunner } from './systems/story-runner.js';
 import { TopicLifecycle } from './systems/topic-lifecycle.js';
 import { GmDirector } from './systems/gm-director.js';
+import { HistoryBackfill } from './systems/history-backfill.js';
 import { AuraWatcher } from './systems/aura-watcher.js';
 import { DmRoundRunner } from './systems/dm-round.js';
 import { DmInbox } from './systems/dm-inbox.js';
@@ -45,7 +46,7 @@ import { ReplyBatchRunner } from './systems/reply-batch-runner.js';
 import { buildPersonaPrompt, describePersonaDims, readCharacterProfile } from './prompt/persona-prompt.js';
 import { assembleLiveContext, renderLifeLines, type PromptLiveContext } from './prompt/live-context.js';
 import { runRpGeneration } from './agents/rp.js';
-import type { LifeLineEntry, LoadedPools, NpcParamSetRequest, NpcParamSetResponse, NpcParamsResponse, NpcProfile, PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse, StatusPreviewRequest, StatusPreviewResponse, StoryRunRequest, StoryRunResponse } from '@socialsim/shared';
+import type { HistoryCommitRequest, HistoryCommitResponse, HistoryDraftRequest, HistoryDraftResponse, LifeLineEntry, LoadedPools, NpcParamSetRequest, NpcParamSetResponse, NpcParamsResponse, NpcProfile, PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse, StatusPreviewRequest, StatusPreviewResponse, StoryRunRequest, StoryRunResponse } from '@socialsim/shared';
 import { TRAIT_NAMES } from '@socialsim/shared';
 import { derivePersona } from './ecs/derive-npc.js';
 import { runStatusManage } from './agents/status.js';
@@ -119,6 +120,8 @@ export class Simulator {
   private storyRunner: StoryRunner | null = null;
   /** 自动导演唤醒控制器（随世界会话重建；控制口 /gm/status 从它读状态）。 */
   private gmDirector: GmDirector | null = null;
+  /** 铺历史（清单 #30，随世界会话重建；控制口 /history/* 从它生成草稿/入库）。 */
+  private historyBackfill: HistoryBackfill | null = null;
 
   constructor(private config: SimulatorConfig) {
     this.api = new ApiClient({ baseUrl: config.apiBaseUrl });
@@ -210,6 +213,8 @@ export class Simulator {
       previewStatus: (req) => this.previewStatusHandler(req),
       runLifeline: (req) => this.runLifelineHandler(req),
       runStory: (req) => this.runStoryHandler(req),
+      draftHistory: (req) => this.draftHistoryHandler(req),
+      commitHistory: (req) => this.commitHistoryHandler(req),
       gmStatus: () => (this.gmDirector ? this.gmDirector.status() : { error: '世界会话未就绪' }),
       editLifeline: (req) => this.editLifelineHandler(req),
       listInventory: (req) => this.npcState.listInventory(req),
@@ -515,6 +520,13 @@ export class Simulator {
       );
     }
 
+    // 铺历史（清单 #30）：非 System，控制口按需调用；复用批量写手 + 人口/话题/发帖客户端。
+    this.historyBackfill = new HistoryBackfill(
+      this.llmFacade, this.llmScheduler, this.tuning, this.api,
+      this.config.dataDir, this.config.adminToken, entityMap, ambientRoster, rivals, runtime,
+      topicRegistry, ambientRoster.getDefaultLanguage(),
+    );
+
     this.session = { worldId, registry, systems };
     logger.info(`World ${worldId} ready: ${registry.count()} driven account(s)`);
   }
@@ -577,6 +589,18 @@ export class Simulator {
   private async runStoryHandler(req: StoryRunRequest): Promise<StoryRunResponse> {
     if (!this.storyRunner) return { ok: false, error: '未配置大模型（data/llm-config.json）' };
     return this.storyRunner.runNow(req, this.simNow());
+  }
+
+  /** 控制接口：铺历史——生成一批历史帖草稿（清单 #30）。 */
+  private async draftHistoryHandler(req: HistoryDraftRequest): Promise<HistoryDraftResponse> {
+    if (!this.historyBackfill) return { ok: false, posts: [], threads: [], error: '无活动世界' };
+    return this.historyBackfill.draft(req, this.simNow());
+  }
+
+  /** 控制接口：铺历史——把审核后的草稿以回溯时间戳发出（清单 #30）。 */
+  private async commitHistoryHandler(req: HistoryCommitRequest): Promise<HistoryCommitResponse> {
+    if (!this.historyBackfill) return { ok: false, postsCreated: 0, repliesCreated: 0, minted: 0, error: '无活动世界' };
+    return this.historyBackfill.commit(req, this.simNow());
   }
 
   /** 控制接口：手改一条生活线运行态（编辑器经此写，单写者原则）。 */

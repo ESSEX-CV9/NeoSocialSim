@@ -41,6 +41,7 @@
     "smoke:dm": "tsx src/systems/dm.smoke.ts",
     "smoke:aura": "tsx src/systems/aura-watcher.smoke.ts",
     "smoke:presence": "tsx src/systems/player-presence.smoke.ts",
+    "smoke:history": "tsx src/systems/history-backfill.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

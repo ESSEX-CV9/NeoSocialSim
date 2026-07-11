@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { PanelProps } from './types.js';
 import { formatSimTime } from './trace-meta.js';
+import { infoOn } from '../state/info-store.js';
 
 /**
  * Agent 记录面板（重建"看 agent 怎么跑"，设计 docs/llm-layer/m5-context-assembly.md §9 /
@@ -168,7 +169,7 @@ export function AgentRunsPanel(_props: PanelProps) {
           <span className="font-semibold">Agent 记录</span>
           <span className="text-(--dim)">{merged.length}</span>
         </div>
-        <div className="flex flex-wrap gap-1 px-3 py-1.5 border-b border-(--border)">
+        <div className="flex flex-wrap gap-1 px-3 py-1.5 border-b border-(--border)" {...infoOn('按类型筛选：只看某一类 agent 干的活——写帖、备料、推演生活线、批量生成、打包发布…')}>
           {KIND_FILTERS.map((k) => (
             <button
               key={k}
