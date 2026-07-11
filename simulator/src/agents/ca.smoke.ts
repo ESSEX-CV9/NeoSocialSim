@@ -9,7 +9,7 @@ import type { ApiClient } from '../api-client.js';
 import type { LLMProvider, LLMResponse } from '../llm/types.js';
 import { parseSimDate, toolResultText } from '../llm/tools.js';
 import { NpcStateStore } from '../state/npc-state-store.js';
-import { buildCaUserMessage, createCaToolExecutor, runContextAssembly, type CaBriefing } from './ca.js';
+import { buildCaUserMessage, createCaToolExecutor, familiaritySearchHint, runContextAssembly, type CaBriefing } from './ca.js';
 import type { TraceSink } from '../trace/trace-sink.js';
 
 /**
@@ -194,6 +194,15 @@ async function run(): Promise<void> {
   ok(withDossier.includes('[common knowledge] 圈内小有名气'), 'common 层标注');
   ok(withDossier.includes('[known only to close acquaintances] 三年前和 aeri') && withDossier.includes('[private'), 'insider/private 层各带英文标注');
   ok(!noCards.includes('<counterpart_dossier>'), '无对方档案不渲染该段');
+
+  // ---- 熟悉度→CA 材料加厚（#20）：分档效率引导 + 块有无 ----
+  ok(/knows this person well/.test(familiaritySearchHint(0.7)), '熟悉度高档=深挖两人旧事');
+  ok(/crossed paths/.test(familiaritySearchHint(0.4)), '熟悉度中档=查两人往来');
+  ok(/Barely an acquaintance/.test(familiaritySearchHint(0.1)), '熟悉度低档=扫一眼');
+  ok(/No established relationship/.test(familiaritySearchHint(0)), '陌生=一次互动检查即止');
+  const withFam = buildCaUserMessage(tuning, { ...briefing, counterpartFamiliarity: 0.7 });
+  ok(withFam.includes('<relationship>') && /knows this person well/.test(withFam), '熟悉度块渲染进简报');
+  ok(!msg.includes('<relationship>'), '无熟悉度不渲染该块（顶层帖等满预算）');
 
   // ---- runContextAssembly：自装配索引卡 + agentic 循环跑通 ----
   const provider = new FakeCaProvider();

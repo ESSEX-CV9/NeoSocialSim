@@ -65,6 +65,9 @@ history naturally, the way a real person remembers their own past.`, 'role'),
   this task involves. Each fact is tagged with who could plausibly know
   it — the boundaries section says how the tags gate what you may brief.
   The untagged sketch at its top counts as [common knowledge].
+- relationship (when present): how well the subject knows the other person —
+  guidance on how hard to dig, not permission to brief anything. It does not
+  relax the boundaries below.
 - task: what the writer is about to do. For replies it names the other
   person and quotes the post being replied to.`, 'environment'),
     blk('how_to_work', '工作方式', 'static',
@@ -149,6 +152,20 @@ export interface CaBriefing {
    * 渲染不带"真人/玩家"字样（盲评）。
    */
   counterpartDossier?: { handle: string; name?: string; persona?: string; facts?: { text: string; visibility: 'common' | 'insider' | 'private' }[] };
+  /**
+   * 主角对本次任务对方的熟悉度（#20，salience 0..1；有对方的任务才给）。只影响 CA 挖掘力度——
+   * 越熟越深挖两人旧事、陌生人扫一眼即止（预算插值 + 提示词一句效率引导）。**不放宽信息隔离**：
+   * 内幕事实仍须检索到证据才写（boundaries 段不动）。无对方（顶层帖等）不填 = 满预算。
+   */
+  counterpartFamiliarity?: number;
+}
+
+/** 熟悉度 → CA 挖掘力度的效率引导（英文脚手架；只指导挖多深，不授权写内幕）。 */
+export function familiaritySearchHint(salience: number): string {
+  if (salience >= 0.6) return `The subject knows this person well — there is likely shared history worth digging into. Spend the effort to surface it.`;
+  if (salience >= 0.3) return `The subject and this person have crossed paths before — check what actually passed between them.`;
+  if (salience > 0) return `Barely an acquaintance — a quick check of any past contact is enough.`;
+  return `No established relationship — one interaction check, then rely on their public track record.`;
 }
 
 /** 对方档案材料的渲染（层级标注为英文脚手架；正文保持原语言）。导出供冒烟断言。 */
@@ -203,6 +220,9 @@ export function buildCaUserMessage(tuning: TuningService, briefing: CaBriefing, 
   }
   if (briefing.counterpartDossier) {
     blocks.push(blk('counterpart_dossier', '对方档案材料', 'dynamic', renderCounterpartDossier(briefing.counterpartDossier), 'counterpart_dossier'));
+  }
+  if (briefing.counterpartFamiliarity !== undefined) {
+    blocks.push(blk('relationship', '与对方的熟悉度', 'dynamic', familiaritySearchHint(briefing.counterpartFamiliarity), 'relationship'));
   }
   blocks.push(blk('task', '本次任务', 'dynamic', taskDetail, 'task'));
   blocks.push(blk('instructions', '分工说明', 'static',
@@ -302,6 +322,18 @@ export async function runContextAssembly(
   });
   const runtime = new AgentRuntime(provider, { ...executor, definitions: applyToolOverrides(executor.definitions, eff) });
   const userMessage = buildCaUserMessage(tuning, briefing, eff);
+  // 熟悉度→挖掘力度（#20）：有对方则按 salience 在下限与上限间插值搜索预算与产出上限；
+  // 无对方（顶层帖等）满预算。熟悉度只调力度、不放宽隔离（内幕仍须检索证据，见 boundaries）。
+  const ceilSteps = req<number>(tuning, 'context.ca.maxSteps');
+  const ceilTokens = req<number>(tuning, 'context.ca.maxOutputTokens');
+  let maxSteps = ceilSteps, maxTokens = ceilTokens;
+  if (briefing.counterpartFamiliarity !== undefined) {
+    const floorSteps = req<number>(tuning, 'context.ca.strangerMaxSteps');
+    const floorTokens = req<number>(tuning, 'context.ca.strangerMaxOutputTokens');
+    const t = Math.max(0, Math.min(1, briefing.counterpartFamiliarity));
+    maxSteps = Math.round(floorSteps + (ceilSteps - floorSteps) * t);
+    maxTokens = Math.round(floorTokens + (ceilTokens - floorTokens) * t);
+  }
   let res;
   try {
     res = await scheduler.enqueue('normal', `CA:${entity.profile.handle}`, () =>
@@ -310,8 +342,8 @@ export async function runContextAssembly(
         userMessage,
         toolContext: { token, adminToken, userId: entity.profile.userId, handle: entity.profile.handle },
         model,
-        maxSteps: req<number>(tuning, 'context.ca.maxSteps'),
-        maxTokens: req<number>(tuning, 'context.ca.maxOutputTokens'),
+        maxSteps,
+        maxTokens,
       }),
     );
   } catch (err) {

@@ -129,6 +129,7 @@ export class LlmContentSource implements ContentSource {
             live,
             taskDetail: task,
             ...(dossier ? { counterpartDossier: dossier } : {}),
+            ...(target ? { counterpartFamiliarity: entity.relationships.get(target.userId)?.salience ?? 0 } : {}),
           }, { trace: ctx.trace, simNow: ctx.simNow });
           material = r.material;
         } catch (err) {

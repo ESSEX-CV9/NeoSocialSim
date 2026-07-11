@@ -214,6 +214,7 @@ export class DmRoundRunner {
             live,
             taskDetail: `${task}${theirLatest ? ` Their latest: 「${theirLatest.content}」` : ''}`,
             ...(dossier ? { counterpartDossier: dossier } : {}),
+            counterpartFamiliarity: entity.relationships.get(wake.otherId)?.salience ?? 0,
           }, { trace: this.trace, simNow: ctx.simNow });
           material = r.material;
         } catch (err) {

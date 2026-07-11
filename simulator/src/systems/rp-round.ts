@@ -290,6 +290,7 @@ export class RpRoundRunner {
             live,
             taskDetail: task,
             ...(dossier ? { counterpartDossier: dossier } : {}),
+            ...(target ? { counterpartFamiliarity: entity.relationships.get(target.userId)?.salience ?? 0 } : {}),
           }, { trace: this.trace, simNow: ctx.simNow });
           material = r.material;
         } catch (err) {
