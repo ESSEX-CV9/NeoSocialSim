@@ -88,7 +88,7 @@ function VerifyModal({ profile, onClose }: { profile: UserProfile; onClose: () =
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 pt-20">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-3 pt-20">
       <div className="w-full max-w-md overflow-hidden rounded-2xl border border-x-border bg-x-bg">
         <div className="flex items-center gap-4 p-2 pr-4">
           <button

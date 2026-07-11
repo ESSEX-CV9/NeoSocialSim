@@ -12,13 +12,18 @@ export function MessagesPage() {
   const convId = conversationId !== undefined ? Number(conversationId) : null;
   const [newModalOpen, setNewModalOpen] = useState(false);
 
+  const hasConv = convId !== null && Number.isFinite(convId);
   return (
-    <div className="flex h-screen overflow-hidden">
-      <section className="flex w-97 shrink-0 flex-col border-r border-x-border">
+    // 手机（<700px）单栏：没选会话满屏列表、选中满屏会话（头部有返回键）；桌面照旧双栏。
+    // 手机高度扣掉底部标签栏（h-14），避免输入框被压住。
+    <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden min-[500px]:h-screen">
+      <section
+        className={`${hasConv ? 'hidden min-[700px]:flex' : 'flex'} w-full shrink-0 flex-col border-r border-x-border min-[700px]:w-97`}
+      >
         <ConversationList activeId={convId} onNewMessage={() => setNewModalOpen(true)} />
       </section>
-      <section className="flex min-w-0 flex-1 flex-col">
-        {convId !== null && Number.isFinite(convId) ? (
+      <section className={`${hasConv ? 'flex' : 'hidden min-[700px]:flex'} min-w-0 flex-1 flex-col`}>
+        {hasConv ? (
           <ConversationView key={convId} conversationId={convId} />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center px-8">

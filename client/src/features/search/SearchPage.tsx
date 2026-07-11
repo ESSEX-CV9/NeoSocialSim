@@ -5,6 +5,7 @@ import { Avatar } from '../../components/Avatar';
 import { EmptyBox, ErrorBox, Spinner } from '../../components/Feedback';
 import { LoadMore } from '../../components/LoadMore';
 import { PostCard } from '../../components/PostCard';
+import { TrendsCard } from '../../components/RightSidebar';
 import { usePagedQuery } from '../../components/usePagedQuery';
 import { VerifiedBadge } from '../../components/VerifiedBadge';
 import { useI18n } from '../../i18n/I18nContext';
@@ -60,7 +61,15 @@ export function SearchPage() {
         </div>
       </div>
 
-      {q.length === 0 && <EmptyBox icon="ri-search-line" text={t('search.prompt')} />}
+      {/* 空态：趋势榜（手机没有右边栏，热点从这里进；桌面搜索页也顺手展示） */}
+      {q.length === 0 && (
+        <>
+          <div className="p-3">
+            <TrendsCard />
+          </div>
+          <EmptyBox icon="ri-search-line" text={t('search.prompt')} />
+        </>
+      )}
       {active.isLoading && q.length > 0 && <Spinner />}
       {active.isError && <ErrorBox error={active.error} />}
 

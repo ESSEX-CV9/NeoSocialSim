@@ -166,8 +166,15 @@ export function ConversationView({ conversationId }: { conversationId: number })
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
-      {/* 头部：对方信息（悬停出用户卡，点击进主页）+ 会话信息弹窗 */}
+      {/* 头部：返回键（手机单栏）+ 对方信息（悬停出用户卡，点击进主页）+ 会话信息弹窗 */}
       <div className="flex items-center gap-3 border-b border-x-border px-4 py-2">
+        <Link
+          to="/messages"
+          aria-label={t('common.back')}
+          className="flex size-9 shrink-0 items-center justify-center rounded-full transition-colors duration-200 hover:bg-x-input min-[700px]:hidden"
+        >
+          <i className="ri-arrow-left-line text-[18px]" />
+        </Link>
         <UserHoverCard handle={other.handle}>
           <Link
             to={`/u/${other.handle}`}

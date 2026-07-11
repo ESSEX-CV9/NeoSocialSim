@@ -45,6 +45,34 @@ function NavItem({
   );
 }
 
+/** 手机底部标签栏的一格（纯图标 + 角标）。 */
+function MobileNavItem({
+  to,
+  icon,
+  activeIcon,
+  badge,
+}: {
+  to: string;
+  icon: string;
+  activeIcon: string;
+  badge?: number | undefined;
+}) {
+  return (
+    <NavLink to={to} className="flex items-center p-3">
+      {({ isActive }) => (
+        <span className="relative flex w-6 justify-center">
+          <i className={`${isActive ? activeIcon : icon} text-[22px]`} />
+          {badge !== undefined && badge > 0 && (
+            <span className="absolute -top-1.5 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-x-blue px-1 text-[10px] font-bold text-white">
+              {badge > 99 ? '99+' : badge}
+            </span>
+          )}
+        </span>
+      )}
+    </NavLink>
+  );
+}
+
 export function Layout({ children }: { children: ReactNode }) {
   const { user, otherAccounts, switchAccount, logout } = useAuth();
   const { t } = useI18n();
@@ -83,10 +111,72 @@ export function Layout({ children }: { children: ReactNode }) {
     navigate('/');
   };
 
+  /** 账号菜单面板（桌面锚在左栏头像上方 / 手机锚在底栏上方；pageLinks=手机专属页面入口）。 */
+  function AccountMenuPanel({ positionClass, pageLinks = false }: { positionClass: string; pageLinks?: boolean }) {
+    if (!user) return null;
+    const close = () => setAccountMenuOpen(false);
+    const itemClass =
+      'flex w-full items-center gap-3 px-4 py-3 text-[15px] font-bold transition-colors duration-200 hover:bg-x-input';
+    const go = (to: string) => {
+      close();
+      navigate(to);
+    };
+    return (
+      <>
+        <div className="fixed inset-0 z-20" onClick={close} />
+        <div className={`${positionClass} w-64 overflow-hidden rounded-2xl border border-x-border bg-x-card py-2 shadow-lg`}>
+          {pageLinks && (
+            <>
+              <button onClick={() => go(`/u/${user.handle}`)} className={itemClass}>
+                <i className="ri-user-line text-[18px]" />
+                {t('nav.profile')}
+              </button>
+              <button onClick={() => go('/bookmarks')} className={itemClass}>
+                <i className="ri-bookmark-line text-[18px]" />
+                {t('nav.bookmarks')}
+              </button>
+              <button onClick={() => go('/worlds')} className={itemClass}>
+                <i className="ri-earth-line text-[18px]" />
+                {t('nav.worlds')}
+              </button>
+              <div className="my-1 border-t border-x-border" />
+            </>
+          )}
+          {otherAccounts.map((account) => (
+            <button
+              key={account.user.id}
+              onClick={() => void handleSwitchAccount(account.index)}
+              className="flex w-full items-center gap-3 px-4 py-3 transition-colors duration-200 hover:bg-x-input"
+            >
+              <Avatar handle={account.user.handle} avatarUrl={account.user.avatarUrl} size={32} />
+              <div className="min-w-0 flex-1 text-left">
+                <div className="truncate text-[15px] font-bold">{account.user.displayName}</div>
+                <div className="truncate text-[13px] text-x-dim">@{account.user.handle}</div>
+              </div>
+            </button>
+          ))}
+          {otherAccounts.length > 0 && <div className="my-1 border-t border-x-border" />}
+          <button onClick={() => go('/login?add=1')} className={itemClass}>
+            <i className="ri-user-add-line text-[18px]" />
+            {t('account.add')}
+          </button>
+          <button onClick={() => go('/settings')} className={itemClass}>
+            <i className="ri-settings-3-line text-[18px]" />
+            {t('account.settings')}
+          </button>
+          <button onClick={handleLogout} className={`${itemClass} text-x-red`}>
+            <i className="ri-logout-box-r-line text-[18px]" />
+            {t('account.logoutOf', { handle: user.handle })}
+          </button>
+        </div>
+      </>
+    );
+  }
+
   return (
     <div className="mx-auto flex min-h-screen max-w-7xl">
-      {/* 左栏：导航 */}
-      <header className="sticky top-0 flex h-screen w-18 flex-col items-center px-2 py-1 min-[800px]:w-68.75 min-[800px]:items-stretch">
+      {/* 左栏：导航（手机隐藏，导航移到底部标签栏） */}
+      <header className="sticky top-0 hidden h-screen w-18 flex-col items-center px-2 py-1 min-[500px]:flex min-[800px]:w-68.75 min-[800px]:items-stretch">
         <Link
           to="/"
           className="flex w-fit items-center gap-3 rounded-full p-3 text-2xl font-extrabold text-x-text transition-colors duration-200 hover:bg-x-input"
@@ -161,56 +251,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 <i className="ri-more-fill hidden px-1 text-[18px] text-x-text min-[800px]:inline" />
               </button>
               {accountMenuOpen && (
-                <>
-                  <div className="fixed inset-0 z-20" onClick={() => setAccountMenuOpen(false)} />
-                  <div className="absolute bottom-full left-0 z-30 mb-2 w-64 overflow-hidden rounded-2xl border border-x-border bg-x-card py-2 shadow-lg">
-                    {otherAccounts.map((account) => (
-                      <button
-                        key={account.user.id}
-                        onClick={() => void handleSwitchAccount(account.index)}
-                        className="flex w-full items-center gap-3 px-4 py-3 transition-colors duration-200 hover:bg-x-input"
-                      >
-                        <Avatar handle={account.user.handle} avatarUrl={account.user.avatarUrl} size={32} />
-                        <div className="min-w-0 flex-1 text-left">
-                          <div className="truncate text-[15px] font-bold">
-                            {account.user.displayName}
-                          </div>
-                          <div className="truncate text-[13px] text-x-dim">
-                            @{account.user.handle}
-                          </div>
-                        </div>
-                      </button>
-                    ))}
-                    {otherAccounts.length > 0 && <div className="my-1 border-t border-x-border" />}
-                    <button
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        navigate('/login?add=1');
-                      }}
-                      className="flex w-full items-center gap-3 px-4 py-3 text-[15px] font-bold transition-colors duration-200 hover:bg-x-input"
-                    >
-                      <i className="ri-user-add-line text-[18px]" />
-                      {t('account.add')}
-                    </button>
-                    <button
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        navigate('/settings');
-                      }}
-                      className="flex w-full items-center gap-3 px-4 py-3 text-[15px] font-bold transition-colors duration-200 hover:bg-x-input"
-                    >
-                      <i className="ri-settings-3-line text-[18px]" />
-                      {t('account.settings')}
-                    </button>
-                    <button
-                      onClick={handleLogout}
-                      className="flex w-full items-center gap-3 px-4 py-3 text-[15px] font-bold text-x-red transition-colors duration-200 hover:bg-x-input"
-                    >
-                      <i className="ri-logout-box-r-line text-[18px]" />
-                      {t('account.logoutOf', { handle: user.handle })}
-                    </button>
-                  </div>
-                </>
+                <AccountMenuPanel positionClass="absolute bottom-full left-0 z-30 mb-2" />
               )}
             </>
           ) : (
@@ -225,8 +266,8 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      {/* 中栏：内容（私信页放宽并收起右栏） */}
-      <main className={`min-h-screen w-full border-x border-x-border ${wide ? 'max-w-247' : 'max-w-150'}`}>
+      {/* 中栏：内容（私信页放宽并收起右栏；手机底部留出标签栏高度） */}
+      <main className={`min-h-screen w-full border-x border-x-border pb-14 min-[500px]:pb-0 ${wide ? 'max-w-247' : 'max-w-150'}`}>
         <DmStreamProvider>{children}</DmStreamProvider>
       </main>
 
@@ -237,11 +278,53 @@ export function Layout({ children }: { children: ReactNode }) {
         </aside>
       )}
 
+      {/* 手机底部标签栏（X 移动版形态）：首页/搜索/通知/私信 + 头像开账号菜单（含页面入口） */}
+      <nav className="fixed inset-x-0 bottom-0 z-40 flex h-14 items-center justify-around border-t border-x-border bg-x-bg min-[500px]:hidden">
+        <MobileNavItem to="/" icon="ri-home-5-line" activeIcon="ri-home-5-fill" />
+        <MobileNavItem to="/search" icon="ri-search-line" activeIcon="ri-search-fill" />
+        {user && (
+          <MobileNavItem
+            to="/notifications"
+            icon="ri-notification-2-line"
+            activeIcon="ri-notification-2-fill"
+            badge={unread.data?.count}
+          />
+        )}
+        {user && (
+          <MobileNavItem to="/messages" icon="ri-mail-line" activeIcon="ri-mail-fill" badge={dmBadge} />
+        )}
+        {user ? (
+          <div className="relative">
+            <button onClick={() => setAccountMenuOpen((v) => !v)} className="flex items-center p-2">
+              <Avatar handle={user.handle} avatarUrl={user.avatarUrl} size={30} />
+            </button>
+            {accountMenuOpen && (
+              <AccountMenuPanel positionClass="absolute right-0 bottom-full z-30 mb-2" pageLinks />
+            )}
+          </div>
+        ) : (
+          <Link to="/login" className="flex items-center p-3 text-[22px] text-x-blue">
+            <i className="ri-login-box-line" />
+          </Link>
+        )}
+      </nav>
+
+      {/* 手机悬浮发帖钮 */}
+      {user && (
+        <button
+          onClick={() => setComposeOpen(true)}
+          aria-label={t('composer.send')}
+          className="fixed right-4 bottom-18 z-40 flex size-14 items-center justify-center rounded-full bg-x-blue text-white shadow-lg transition-colors duration-200 hover:bg-x-blue-dark min-[500px]:hidden"
+        >
+          <i className="ri-quill-pen-line text-[22px]" />
+        </button>
+      )}
+
       {/* 发帖弹窗 */}
       {composeOpen && (
         <div
           onClick={() => setComposeOpen(false)}
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 pt-10"
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-3 pt-10"
         >
           <div
             onClick={(e) => e.stopPropagation()}

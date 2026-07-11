@@ -11,8 +11,8 @@ import { Avatar } from './Avatar';
 import { SimClockDisplay } from './SimClockDisplay';
 import { VerifiedBadge } from './VerifiedBadge';
 
-/** 右边栏"有什么新鲜事"：近期 #话题 排行 */
-function TrendsCard() {
+/** "有什么新鲜事"：近期 #话题 排行（右边栏 + 搜索页空态共用） */
+export function TrendsCard() {
   const { t } = useI18n();
   const fmt = useFormatCount();
   const navigate = useNavigate();
