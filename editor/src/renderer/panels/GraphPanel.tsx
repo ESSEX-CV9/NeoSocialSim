@@ -16,8 +16,12 @@ interface GNode {
   x: number; y: number; vx: number; vy: number; fixed: boolean;
 }
 interface GEdge { from: number; to: number }
+interface GInteraction { a: number; b: number; w: number }
 
 const SIM_TICKS = 300; // 加载后跑的布局迭代数（之后静止，拖动时局部再热）
+
+/** 无向对键：两个账号 id 排序后拼接，A↔B 与 B↔A 同键。 */
+const pairKey = (a: number, b: number): string => (a < b ? `${a}-${b}` : `${b}-${a}`);
 
 export function GraphPanel(_props: PanelProps) {
   const backend = window.editor.backendUrl;
@@ -26,12 +30,17 @@ export function GraphPanel(_props: PanelProps) {
   const nodesRef = useRef<GNode[]>([]);
   const edgesRef = useRef<GEdge[]>([]);
   const byIdRef = useRef<Map<number, GNode>>(new Map());
+  const pairWRef = useRef<Map<string, number>>(new Map()); // 对键 → 互动权重
+  const followPairsRef = useRef<Set<string>>(new Set()); // 有任一向关注的对键
+  const interactionsRef = useRef<GInteraction[]>([]);
+  const maxWRef = useRef(1); // 权重归一分母
   const viewRef = useRef({ x: 0, y: 0, k: 1 }); // 平移 + 缩放
   const hotRef = useRef(0); // 剩余模拟迭代数
   const hoverRef = useRef<GNode | null>(null);
   const dragRef = useRef<{ node: GNode | null; panning: boolean; sx: number; sy: number } | null>(null);
   const [count, setCount] = useState<{ nodes: number; edges: number } | null>(null);
   const [showLongTailIsolates, setShowLongTailIsolates] = useState(false);
+  const [showInteractionEdges, setShowInteractionEdges] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [, bump] = useState(0);
 
@@ -39,7 +48,7 @@ export function GraphPanel(_props: PanelProps) {
     try {
       const r = await fetch(`${backend}/api/graph`);
       if (!r.ok) throw new Error(`backend ${r.status}`);
-      const d = (await r.json()) as { nodes: Array<Omit<GNode, 'x' | 'y' | 'vx' | 'vy' | 'fixed'>>; edges: GEdge[] };
+      const d = (await r.json()) as { nodes: Array<Omit<GNode, 'x' | 'y' | 'vx' | 'vy' | 'fixed'>>; edges: GEdge[]; interactions?: GInteraction[] };
       // 初始化：按圆周撒点（稳定起始，力模拟很快收敛）。
       const n = d.nodes.length || 1;
       const R = 60 + n * 6;
@@ -51,6 +60,15 @@ export function GraphPanel(_props: PanelProps) {
       }));
       edgesRef.current = d.edges;
       byIdRef.current = new Map(nodesRef.current.map((x) => [x.id, x]));
+      // 互动密度：建对键→权重映射、有向关注对键集合、归一分母。
+      const inter = d.interactions ?? [];
+      interactionsRef.current = inter;
+      const pairW = new Map<string, number>();
+      let maxW = 1;
+      for (const it of inter) { pairW.set(pairKey(it.a, it.b), it.w); if (it.w > maxW) maxW = it.w; }
+      pairWRef.current = pairW;
+      maxWRef.current = maxW;
+      followPairsRef.current = new Set(d.edges.map((e) => pairKey(e.from, e.to)));
       hotRef.current = SIM_TICKS;
       setCount({ nodes: d.nodes.length, edges: d.edges.length });
       setErr(null);
@@ -105,6 +123,12 @@ export function GraphPanel(_props: PanelProps) {
 
   const radius = (n: GNode): number => 6 + Math.min(14, Math.sqrt(n.followers) * 1.4);
 
+  /** 对键互动权重 → 线宽（图坐标，未除缩放）：零互动保持最细基线，越常来往越粗（sqrt 压缩）。 */
+  const edgeWidth = (a: number, b: number): number => {
+    const w = pairWRef.current.get(pairKey(a, b)) ?? 0;
+    return 0.8 + 3.6 * Math.sqrt(w / maxWRef.current);
+  };
+
   /** 长尾孤岛过滤（可选）：无任何边且零帖的节点默认隐藏，防几十个路人皮把图挤成星云。 */
   const visibleNodes = useCallback((): GNode[] => {
     if (showLongTailIsolates) return nodesRef.current;
@@ -140,12 +164,30 @@ export function GraphPanel(_props: PanelProps) {
         const visSet = new Set(vis.map((n) => n.id));
         const byId = byIdRef.current;
 
-        // 边（半透明 + 指向箭头短线段在靠近被关注者一端）。
-        ctx.lineWidth = 1 / k;
+        // 纯互动边（有互动但双向都没关注）：淡虚线打底，开关控制、默认关。
+        if (showInteractionEdges) {
+          ctx.setLineDash([4 / k, 4 / k]);
+          for (const it of interactionsRef.current) {
+            if (followPairsRef.current.has(pairKey(it.a, it.b))) continue; // 有关注边的对交给下方实线
+            if (!visSet.has(it.a) || !visSet.has(it.b)) continue;
+            const a = byId.get(it.a)!, b = byId.get(it.b)!;
+            const hovered = hoverRef.current && (hoverRef.current.id === it.a || hoverRef.current.id === it.b);
+            ctx.lineWidth = edgeWidth(it.a, it.b) / k;
+            ctx.strokeStyle = hovered ? 'rgba(200,150,90,0.8)' : 'rgba(190,150,110,0.32)';
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+        }
+
+        // 关注边（实线，粗细＝该对账号互动密度；指向箭头短线段在靠近被关注者一端）。
         for (const e of edgesRef.current) {
           if (!visSet.has(e.from) || !visSet.has(e.to)) continue;
           const a = byId.get(e.from)!, b = byId.get(e.to)!;
           const hovered = hoverRef.current && (hoverRef.current.id === e.from || hoverRef.current.id === e.to);
+          ctx.lineWidth = edgeWidth(e.from, e.to) / k;
           ctx.strokeStyle = hovered ? 'rgba(90,160,255,0.85)' : 'rgba(120,130,145,0.28)';
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
@@ -186,7 +228,7 @@ export function GraphPanel(_props: PanelProps) {
     };
     const raf = requestAnimationFrame(draw);
     return () => { alive = false; cancelAnimationFrame(raf); };
-  }, [simStep, visibleNodes]);
+  }, [simStep, visibleNodes, showInteractionEdges]);
 
   /** 屏幕坐标 → 图坐标。 */
   const toGraph = (cx: number, cy: number): { x: number; y: number } => {
@@ -255,6 +297,10 @@ export function GraphPanel(_props: PanelProps) {
   }, []);
 
   const hover = hoverRef.current;
+  // 悬停节点的互动总量（该账号参与的所有对权重之和），给 tooltip 用。
+  const hoverInteraction = hover
+    ? interactionsRef.current.reduce((s, it) => (it.a === hover.id || it.b === hover.id ? s + it.w : s), 0)
+    : 0;
 
   return (
     <div className="flex flex-col h-full text-(--text)">
@@ -264,6 +310,18 @@ export function GraphPanel(_props: PanelProps) {
         {count && <span className="text-(--dim)">{count.nodes} 账号 · {count.edges} 关注</span>}
         <span className="flex items-center gap-1 text-(--dim)"><span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: '#2f6db8' }} /> 虚拟</span>
         <span className="flex items-center gap-1 text-(--dim)"><span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: '#3ba36f' }} /> 真人</span>
+        <span
+          className="flex items-center gap-1 text-(--dim)"
+          {...infoOn('线越粗＝这两个账号互动越频繁（回复/引用/点赞/转发的真实往来，不含合成注水数字）。零互动的关注保持最细。')}
+        >
+          <span className="inline-block w-4 h-0.75 rounded" style={{ background: 'rgba(150,160,175,0.7)' }} /> 粗细＝互动密度
+        </span>
+        <label
+          className="flex items-center gap-1 cursor-pointer text-(--dim) hover:text-(--text)"
+          {...infoOn('把「有互动但两人都没关注对方」的关系用淡橙虚线画出来（比如没关注却常互相点赞/撕逼）。默认不画。')}
+        >
+          <input type="checkbox" checked={showInteractionEdges} onChange={(e) => setShowInteractionEdges(e.target.checked)} /> 纯互动边
+        </label>
         <label
           className="flex items-center gap-1 cursor-pointer text-(--dim) hover:text-(--text)"
           {...infoOn('没有任何关注关系、也没发过帖的账号（多为长尾氛围皮）默认不画，防止把图挤成星云。')}
@@ -299,7 +357,7 @@ export function GraphPanel(_props: PanelProps) {
         {hover && (
           <div className="absolute left-2 bottom-2 rounded-lg border border-(--border) bg-(--panel) px-2.5 py-1.5 text-[11px] pointer-events-none shadow-lg">
             <div className="font-semibold">{hover.displayName} <span className="text-(--dim)">@{hover.handle}</span></div>
-            <div className="text-(--dim)">粉丝 {hover.followers} · 关注 {hover.following} · 帖 {hover.posts}（点击＝设为当前角色）</div>
+            <div className="text-(--dim)">粉丝 {hover.followers} · 关注 {hover.following} · 帖 {hover.posts} · 互动权重 {hoverInteraction}（点击＝设为当前角色）</div>
           </div>
         )}
       </div>

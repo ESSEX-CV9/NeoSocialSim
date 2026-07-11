@@ -365,7 +365,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRoutesDeps)
   );
   app.get(
     '/api/admin/graph',
-    admin('社交图谱（账号节点 + 关注边）', 'getSocialGraph', {
+    admin('社交图谱（账号节点 + 关注边 + 互动密度）', 'getSocialGraph', {
       response: { 200: { type: 'object', additionalProperties: true } },
     }),
     controller.getGraph,

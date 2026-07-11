@@ -379,6 +379,7 @@ export class AdminService {
   getGraph(): {
     nodes: Array<{ id: number; handle: string; displayName: string; isBot: boolean; followers: number; following: number; posts: number; avatarMediaId: number | null }>;
     edges: Array<{ from: number; to: number }>;
+    interactions: Array<{ a: number; b: number; w: number }>;
   } {
     const { db } = this.worldManager.current();
     const nodes = (db.prepare(
@@ -394,7 +395,50 @@ export class AdminService {
     }));
     const edges = (db.prepare('SELECT follower_id AS f, followee_id AS t FROM follows').all() as Array<{ f: number; t: number }>)
       .map((e) => ({ from: e.f, to: e.t }));
-    return { nodes, edges };
+
+    // 互动密度：账号两两之间的真实往来强度（无向，A↔B 两向相加）。四张真实表统计——
+    // 注水只改帖子上的计数列、不造这些行，故这里是纯真实互动，不含合成数字。
+    // 加权：对话（回复/引用）比顺手（点赞/转发）更能体现关系亲密度。
+    const W_REPLY = 3, W_QUOTE = 3, W_REPOST = 2, W_LIKE = 1;
+    const pairW = new Map<string, number>(); // key = `${min}-${max}` → 权重
+    const add = (f: number, t: number, w: number): void => {
+      if (f === t) return;
+      const key = f < t ? `${f}-${t}` : `${t}-${f}`;
+      pairW.set(key, (pairW.get(key) ?? 0) + w);
+    };
+    const accum = (rows: Array<{ f: number; t: number; c: number }>, unit: number): void => {
+      for (const r of rows) add(r.f, r.t, r.c * unit);
+    };
+    accum(db.prepare(
+      `SELECT r.author_id AS f, p.author_id AS t, COUNT(*) AS c
+       FROM posts r JOIN posts p ON r.reply_to_id = p.id
+       WHERE r.deleted = 0 AND p.deleted = 0 AND r.author_id <> p.author_id
+       GROUP BY r.author_id, p.author_id`,
+    ).all() as Array<{ f: number; t: number; c: number }>, W_REPLY);
+    accum(db.prepare(
+      `SELECT r.author_id AS f, p.author_id AS t, COUNT(*) AS c
+       FROM posts r JOIN posts p ON r.quote_of_id = p.id
+       WHERE r.deleted = 0 AND p.deleted = 0 AND r.author_id <> p.author_id
+       GROUP BY r.author_id, p.author_id`,
+    ).all() as Array<{ f: number; t: number; c: number }>, W_QUOTE);
+    accum(db.prepare(
+      `SELECT rp.user_id AS f, p.author_id AS t, COUNT(*) AS c
+       FROM reposts rp JOIN posts p ON rp.post_id = p.id
+       WHERE p.deleted = 0 AND rp.user_id <> p.author_id
+       GROUP BY rp.user_id, p.author_id`,
+    ).all() as Array<{ f: number; t: number; c: number }>, W_REPOST);
+    accum(db.prepare(
+      `SELECT l.user_id AS f, p.author_id AS t, COUNT(*) AS c
+       FROM likes l JOIN posts p ON l.post_id = p.id
+       WHERE p.deleted = 0 AND l.user_id <> p.author_id
+       GROUP BY l.user_id, p.author_id`,
+    ).all() as Array<{ f: number; t: number; c: number }>, W_LIKE);
+
+    const interactions = [...pairW.entries()].map(([key, w]) => {
+      const [a, b] = key.split('-').map(Number);
+      return { a: a!, b: b!, w };
+    });
+    return { nodes, edges, interactions };
   }
 
   /** 代理建号：默认 is_bot=1 的虚拟账号（拒绝暴露虚拟身份的命名约定）；
