@@ -21,7 +21,8 @@ import { logger } from '../logger.js';
  * - 首次：从未推演过（作者没写基线时由它反推起始生活线）。
  * 异步跑不阻塞 tick（照 Status 回写队列的姿势：inflight 守卫 + fire-and-forget，限流靠 LLMScheduler）。
  * 每次推演完整落 gm_agent_log（kind='life'，detail=提示词+工具链+产出，供观测面板回放）。
- * 本阶段只推演 pure_llm 账号（生活线的消费者）；铺开到 half_llm 随 L5。
+ * 推演对象=核心 NPC（pure_llm + half_llm，设计 m5-context-assembly §7"每个核心 NPC 维护生活线"）；
+ * 半 LLM 的推演不排发帖计划（调度归引擎，agents/life.ts lifePlansOwnPosts），可经 life.halfLlmEnabled 关闭省调用。
  */
 export class LifeRunner {
   private inflight = new Set<string>();
@@ -42,7 +43,8 @@ export class LifeRunner {
 
   /** 此刻该不该推演、以什么理由。不该返回 null。 */
   reasonFor(entity: Entity, simNow: number): LifeRunReason | null {
-    if (entity.profile.drivingMode !== 'pure_llm') return null;
+    const mode = entity.profile.drivingMode;
+    if (mode !== 'pure_llm' && !(mode === 'half_llm' && req<boolean>(this.tuning, 'life.halfLlmEnabled'))) return null;
     const last = entity.flags.lastLifeRunAt;
     if (last === 0) return 'first';
     const elapsed = simNow - last;

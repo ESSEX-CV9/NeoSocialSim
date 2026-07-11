@@ -42,17 +42,39 @@ const REASON_TASK: Record<LifeRunReason, string> = {
 };
 
 /**
+ * 半 LLM 版任务文案：不提发帖计划——半 LLM 的发帖调度归引擎（FSM），推演只维护"日子在过"
+ * 的叙事供 RP/CA/Status 消费（设计 m5-context-assembly §1.5 决定权跟驱动模式走）。
+ */
+const REASON_TASK_NO_PLAN: Record<LifeRunReason, string> = {
+  first:
+    'Her life threads do not exist yet. Using her persona, the story guidance and what she has already posted, establish what her days currently look like (a few ongoing threads).',
+  cadence:
+    'Routine advance: the time noted below has passed since the last run. Move her days forward by that much.',
+  stale:
+    'She is about to post, but her life threads have not been advanced for a while. Catch her days up to now.',
+  gap:
+    'The simulation was suspended for a stretch (duration below). Live those days out in one pass — close what would have ended, let happen what would have happened.',
+  manual:
+    'The author triggered a run manually: move her days forward by the elapsed time.',
+};
+
+/** 发帖计划面归谁：纯 LLM 自己排计划（意向表工具与相关文案在），半 LLM 归引擎（全部剥除）。 */
+export function lifePlansOwnPosts(entity: Entity): boolean {
+  return entity.profile.drivingMode === 'pure_llm';
+}
+
+/**
  * 生活推演系统提示词块（设计 m5-agent-prompt-defaults §7：英文脚手架；身份+目标 / 输入结构 /
  * 工作方式(含 persistence) / 叙事纪律(含内容语言)）。工具"怎么用"归各自 description。导出供覆盖面板列默认块。
  */
-export function lifeSystemBlocks(): PromptBlock[] {
+export function lifeSystemBlocks(plansOwnPosts = true): PromptBlock[] {
   return [
     blk('role', '角色', 'static',
       `You are the life-simulation agent of a social-platform character. You
 maintain her offline life — what she is actually busy with when she is
 not posting. Your goal: given her persona, the story guidance, world
 events and her recent experience, move her days forward by exactly the
-time that has passed, and lay out her upcoming posting plan.`, 'role'),
+time that has passed${plansOwnPosts ? `, and lay out her upcoming posting plan` : ``}.`, 'role'),
     blk('environment', '输入结构', 'static',
       `Each request contains, in XML sections: who she is (persona), the
 author's story guidance, her ongoing threads (active_lines, each with an
@@ -60,7 +82,7 @@ id your tools refer to), her archived past, world events currently
 unfolding, things weighing on her mind about specific people (concerns —
 let them surface naturally: mostly they just color her days, sometimes
 they grow into a thread), her recent posts and what recently happened to
-her, her currently pending posting plan, and the current in-world time
+her, ${plansOwnPosts ? `her currently pending posting plan, ` : ``}and the current in-world time
 with how long has passed since the last run.`, 'environment'),
     blk('how_to_work', '工作方式', 'static',
       `- Advance each ongoing thread with concrete, filled-in narration — what
@@ -68,14 +90,14 @@ with how long has passed since the last run.`, 'environment'),
   maintenance.
 - Close threads that have naturally ended; open new ones as life brings
   them, staying within the given limit of concurrent threads.
-- Re-lay her posting plan: how many posts, roughly when, about what,
+${plansOwnPosts ? `- Re-lay her posting plan: how many posts, roughly when, about what,
   tied to which thread. In a busy stretch, planning few or none is
   realistic.
-- Adjust her schedule temporarily when life demands it (crunch nights,
+` : ``}- Adjust her schedule temporarily when life demands it (crunch nights,
   sickness); it reverts on its own.
 - When a thread needs material (finished photos, a haul), search for it
   and link it to the thread.
-Keep going until the days are fully caught up and the plan is re-laid,
+Keep going until the days are fully caught up${plansOwnPosts ? ` and the plan is re-laid` : ``},
 then summarize what you did in two or three sentences.`, 'how_to_work'),
     blk('narrative', '叙事纪律', 'static',
       `- Threads marked private are maintained like any other; they are simply
@@ -95,9 +117,11 @@ then summarize what you did in two or three sentences.`, 'how_to_work'),
   ];
 }
 
-/** 拼生活推演系统提示词（XML 分区 + 占位符回填）。 */
-export function buildLifeSystem(params: { contentLanguage: string }, ov?: AgentPromptOverride): string {
-  return renderXml(fillPlaceholders(applyPromptOverrides('system', lifeSystemBlocks(), ov), params));
+/** 拼生活推演系统提示词（XML 分区 + 占位符回填）。plansOwnPosts=false（半 LLM）时剥除发帖计划相关文案。 */
+export function buildLifeSystem(params: { contentLanguage: string; plansOwnPosts?: boolean }, ov?: AgentPromptOverride): string {
+  return renderXml(fillPlaceholders(applyPromptOverrides('system', lifeSystemBlocks(params.plansOwnPosts ?? true), ov), {
+    contentLanguage: params.contentLanguage,
+  }));
 }
 
 /** 推演的一次运行结果（审计与控制口回显用）。 */
@@ -151,12 +175,13 @@ export function buildLifeUserMessage(entity: Entity, tuning: TuningService, brie
   const windowMs = req<number>(tuning, 'context.recentWindow.simHours') * 3_600_000;
   const eventsText = renderRecentEvents(entity.recentEvents, nowSim, windowMs);
   if (eventsText) blocks.push(blk('recent_events', '最近发生在 ta 身上的', 'dynamic', eventsText, 'recent_events'));
-  if (briefing.pendingIntents.length) {
+  const plansOwnPosts = lifePlansOwnPosts(entity);
+  if (plansOwnPosts && briefing.pendingIntents.length) {
     blocks.push(blk('pending_intents', '现有待发计划', 'dynamic', briefing.pendingIntents.map((i) => `- ${fmtSimTime(i.dueAt)}：${i.note}`).join('\n'), 'pending_intents'));
   }
   blocks.push(blk('now', '现在', 'dynamic', `${fmtSimTime(nowSim)}${elapsedH !== null ? `；距上次推演已过 ${elapsedH} 模拟小时` : '（首次推演）'}`, 'now'));
   blocks.push(blk('instructions', '本次任务', 'static',
-    `${REASON_TASK[briefing.reason]} Keep at most {{maxActiveLines}} threads running at once.`));
+    `${(plansOwnPosts ? REASON_TASK : REASON_TASK_NO_PLAN)[briefing.reason]} Keep at most {{maxActiveLines}} threads running at once.`));
   let msg = renderXml(fillPlaceholders(applyPromptOverrides('user', blocks, ov), {
     maxActiveLines: req<number>(tuning, 'life.maxActiveLines'),
   }));
@@ -177,8 +202,9 @@ function renderLifeLinesWithMeta(lines: LifeLineEntry[]): string {
 
 // ─── 工具闭集 ───
 
-export function lifeToolDefs(): ToolDefinition[] {
-  return [
+/** plansOwnPosts=false（半 LLM）时不含 set_intents——能力边界=工具边界，发帖调度归引擎。 */
+export function lifeToolDefs(plansOwnPosts = true): ToolDefinition[] {
+  const defs = [
     {
       name: 'update_line',
       description:
@@ -281,6 +307,7 @@ export function lifeToolDefs(): ToolDefinition[] {
     },
     searchMedia,
   ];
+  return plansOwnPosts ? defs : defs.filter((d) => d.name !== 'set_intents');
 }
 
 /** 推演工具执行器：写操作即时落 store/entity，并累积操作摘要供审计。 */
@@ -416,7 +443,7 @@ function createLifeExecutor(
       return JSON.stringify({ error: String(err) });
     }
   }
-  return { definitions: lifeToolDefs(), execute };
+  return { definitions: lifeToolDefs(lifePlansOwnPosts(entity)), execute };
 }
 
 /** 跑一次生活线推演。写操作在循环内即时落库；返回完整回放材料（审计用）。 */
@@ -437,6 +464,7 @@ export async function runLifeSimulation(
   const eff = ov ?? (tuning.worldId ? resolveAgentOverride(tuning.root, tuning.worldId, 'life') : undefined);
   const sysParams = {
     contentLanguage: resolveContentLanguage(tuning.root, tuning.worldId ?? '', entity.profile.language),
+    plansOwnPosts: lifePlansOwnPosts(entity),
   };
   const executor = createLifeExecutor(store, api, tuning, entity, nowSim, applied, media);
   const runtime = new AgentRuntime(provider, { ...executor, definitions: applyToolOverrides(executor.definitions, eff) });

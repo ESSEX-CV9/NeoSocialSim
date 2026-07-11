@@ -13,7 +13,7 @@ import { NpcStateStore } from '../state/npc-state-store.js';
 import { readLifelineBaseline } from '../state/lifeline-baseline.js';
 import { TraceSink } from '../trace/trace-sink.js';
 import { LifeRunner } from '../systems/life-runner.js';
-import { buildLifeUserMessage } from './life.js';
+import { buildLifeSystem, buildLifeUserMessage, lifeToolDefs } from './life.js';
 
 /**
  * 生活线推演冒烟（纯本地，scripted FakeProvider）：
@@ -129,22 +129,41 @@ async function run(): Promise<void> {
   ok(runner.reasonFor(e, NOW) === 'first', '从未推演过 → first');
   ok(runner.isStale(e, NOW), '从未推演过 → 发帖前视为陈旧');
   const pureSimE = { ...e, profile: { ...e.profile, drivingMode: 'pure_sim' as const } };
-  ok(runner.reasonFor(pureSimE as typeof e, NOW) === null, '非 pure_llm 不推演（本阶段范围）');
+  ok(runner.reasonFor(pureSimE as typeof e, NOW) === null, 'pure_sim 不推演（生活线归核心 NPC）');
+
+  // ---- 半 LLM 推演面（清单 #12：核心 NPC 都有线下叙事；发帖计划面剥除——调度归引擎）----
+  const halfE = { ...e, profile: { ...e.profile, drivingMode: 'half_llm' as const } };
+  ok(runner.reasonFor(halfE as typeof e, NOW) === 'first', '半 LLM 也推演（life.halfLlmEnabled 默认开）');
+  writeFileSync(path.join(worldDir, 'tuning.json'), JSON.stringify({ life: { halfLlmEnabled: false } }), 'utf-8');
+  const tuningOff = new TuningService(dataDir);
+  tuningOff.load(WORLD);
+  const runnerOff = new LifeRunner(resolver, scheduler, tuningOff, trace, store, fakeApi, dataDir);
+  ok(runnerOff.reasonFor(halfE as typeof e, NOW) === null, 'life.halfLlmEnabled=false → 半 LLM 不推演');
+  ok(runnerOff.reasonFor(e, NOW) === 'first', '开关只管半 LLM，纯 LLM 照常');
+  rmSync(path.join(worldDir, 'tuning.json'), { force: true });
+  ok(lifeToolDefs().some((d) => d.name === 'set_intents') && lifeToolDefs(false).every((d) => d.name !== 'set_intents'),
+    '半 LLM 工具面无 set_intents（纯 LLM 有）');
+  ok(buildLifeSystem({ contentLanguage: 'Chinese' }).includes('posting plan')
+    && !buildLifeSystem({ contentLanguage: 'Chinese', plansOwnPosts: false }).includes('posting plan'),
+    '系统提示词按 plansOwnPosts 剥除发帖计划文案');
 
   // ---- 简报组装（含引导/可闻旁白/私密线；预埋旁白不可见）----
-  const msg = buildLifeUserMessage(e, tuning, {
+  const briefing = {
     personaText: '人设X',
     guidance: base.guidance ?? '',
     live: { nowSim: NOW, selfPosts: [], lifeLines: store.listLifeLines(UID) },
     archivedSummaries: [],
     narrative: [{ id: 'expo', title: 'CP 展临近', text: '本市最大的同人展月底开幕。', startsAt: NOW - 24 * 3_600_000 }],
     pendingIntents: store.listIntents(UID),
-    reason: 'first',
-  }, NOW);
+    reason: 'first' as const,
+  };
+  const msg = buildLifeUserMessage(e, tuning, briefing, NOW);
   ok(msg.includes('备展') && msg.includes('CP 展临近'), '简报含剧情引导与可闻旁白');
   ok(msg.includes('相亲') && msg.includes('private'), '简报含私密线（推演是她的内心视角）');
   ok(msg.includes('旧计划'), '简报含现有待发计划');
   ok(!msg.includes('暴雷'), '预埋将来的旁白不进简报');
+  const msgHalf = buildLifeUserMessage(halfE as typeof e, tuning, briefing, NOW);
+  ok(!msgHalf.includes('posting plan') && !msgHalf.includes('旧计划'), '半 LLM 简报：任务文案不提发帖计划、无待发计划块');
 
   // ---- 真跑一轮（工具闭集全链落库）----
   const result = await runner.runNow(e, NOW, 'first');

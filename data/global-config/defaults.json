@@ -315,7 +315,8 @@
     "minsSinceLastPostCap": 10080
   },
   "life": {
-    "_note": "生活线推演（docs/llm-layer/m5-context-assembly.md §3.4/§4）。三节奏：cadenceSimHours=常规每多少模拟小时推演一次；staleBeforePostSimHours=发帖前发现距上次推演超此值先补推演；gapSimHours=开世界/跳钟后 gap 超此值一次性补推演。maxActiveLines=进行中条目数上限（推演工具超限拒开新线，提示先归档）。concurrency=推演队列并发。contextCharCap/maxOutputTokens/maxSteps=推演环节的两类上限与循环安全阀。rpRound=纯 LLM 的 RP 回合：maxSteps=回合工具循环安全阀；reactMinIntervalSimMin=事件唤起回合的频率闸（内容盲，只看频率）。",
+    "_note": "生活线推演（docs/llm-layer/m5-context-assembly.md §3.4/§4）。三节奏：cadenceSimHours=常规每多少模拟小时推演一次；staleBeforePostSimHours=发帖前发现距上次推演超此值先补推演；gapSimHours=开世界/跳钟后 gap 超此值一次性补推演。halfLlmEnabled=半 LLM 账号也做推演（工具面不含意向表——调度归引擎；关掉省 LLM 调用，半 LLM 生活线回到空白）。maxActiveLines=进行中条目数上限（推演工具超限拒开新线，提示先归档）。concurrency=推演队列并发。contextCharCap/maxOutputTokens/maxSteps=推演环节的两类上限与循环安全阀。rpRound=纯 LLM 的 RP 回合：maxSteps=回合工具循环安全阀；reactMinIntervalSimMin=事件唤起回合的频率闸（内容盲，只看频率）。",
+    "halfLlmEnabled": true,
     "cadenceSimHours": 24,
     "staleBeforePostSimHours": 36,
     "gapSimHours": 36,
