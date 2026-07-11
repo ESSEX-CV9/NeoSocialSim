@@ -25,6 +25,7 @@ import { StatusWritebackQueue } from './systems/status-writeback-queue.js';
 import { InventoryRefill } from './systems/inventory-refill.js';
 import { PackagePublisher } from './systems/package-publisher.js';
 import { AmbientOwnerPublisher } from './systems/ambient-owner-publisher.js';
+import { AmbientChatter } from './systems/ambient-chatter.js';
 import { CascadeScheduler } from './systems/cascade-scheduler.js';
 import { CountsWriteback } from './systems/counts-writeback.js';
 import { ScheduledPublisher } from './systems/scheduled-publisher.js';
@@ -468,6 +469,9 @@ export class Simulator {
       // 氛围主人发布器（v2 主人执行）：册内氛围号名下的库存顶层帖到点让主人自己发出——错峰、
       // 主人不可用换条目不换嘴、条目一次性。sim 号名下的由其 FSM 到点自领（inventory-content-source）。
       new AmbientOwnerPublisher(this.api, this.tuning, this.npcState, this.traceSink, runtime, entityMap, topicRegistry, ambientRoster),
+      // 氛围号一般顶层水贴（清单 #13）：零 LLM 模板拼装的日常底噪，默认关
+      // （ambient.topLevelPostsPerTickPerAccount=0），且只从 allowedModes 含 'ambient' 的池组装。
+      new AmbientChatter(this.api, this.tuning, this.npcState, this.traceSink, runtime, () => this.loadedPools!, ambientRoster),
       // 推送级联调度器（v2 §5.4 点火现写）：到点的延迟反应配好说话人与立场攒进现写批，tick 末一次调用集体写出。
       new CascadeScheduler(this.api, this.tuning, this.traceSink, this.npcState, () => this.loadedPools!, router, runtime, entityMap, rivals, topicRegistry, ambientRoster, ambientRoster.getDefaultLanguage(), statusQueue, rpRounds, this.config.dataDir, replyBatch),
       // 计数注水写回（L5-4）：周期性把顶层帖的浏览/赞/转注水量与合成粉丝盘子推进真站；

@@ -52,8 +52,9 @@ export async function commitPost(
   if (!token) return null;
   // 内容节奏护栏（设计 m5-llm-usage-budget.md §5）：真实时间令牌桶，时钟加速不放大产量。
   // 引擎全部发布动作必经此处（七个生产者都走 commitPost）；LLM 实时内容（source='llm'）记账不拦
-  // （已花的调用费绝不白写，桶透支由后续便宜内容偿还）；桶空返回 null，各调用方本有跳过语义。
-  if (!ctx.runtime.paceAllow(spec.shape === 'standalone' ? 'post' : 'reply', ctx.tuning, spec.source === 'llm')) {
+  // （已花的调用费绝不白写，桶透支由后续便宜内容偿还）；免费模板内容（source='pool'）低优先级，
+  // 桶紧张时让位给已付费内容（清单 #14）；桶空返回 null，各调用方本有跳过语义。
+  if (!ctx.runtime.paceAllow(spec.shape === 'standalone' ? 'post' : 'reply', ctx.tuning, spec.source === 'llm', spec.source === 'pool')) {
     return null;
   }
   // 出生即定该场景当前热度（加热前捕获 = 它入场时的环境热度），供注水话题倍率用。

@@ -60,8 +60,10 @@ export class WorldRuntime {
   /**
    * 按形态向护栏要一个发布名额。borrow=true（LLM 实时内容）时记账不拦——贵内容绝不白写，
    * 桶可透支，欠账由后续便宜内容偿还（长程总速率仍有界）。速率 0/负 = 不限（unlimited 档）。
+   * lowPriority=true（source='pool' 免费模板内容）时桶内让位：余量须高于保留线
+   * （pace.poolReserveFrac × 桶容量）才放行——桶紧张时名额留给已付调用费的库存/现写内容（清单 #14）。
    */
-  paceAllow(kind: 'post' | 'reply', tuning: TuningService, borrow: boolean): boolean {
+  paceAllow(kind: 'post' | 'reply', tuning: TuningService, borrow: boolean, lowPriority = false): boolean {
     const preset = req<string>(tuning, 'pace.preset');
     const presets = req<Record<string, { postsPerRealHour: number; repliesPerRealHour: number }>>(tuning, 'pace.presets');
     const rates = presets[preset] ?? presets['daily'];
@@ -78,13 +80,17 @@ export class WorldRuntime {
     }
     b.tokens = Math.min(cap, b.tokens + ((now - b.lastMs) * perHour) / 3_600_000);
     b.lastMs = now;
-    if (b.tokens >= 1 || borrow) {
+    const need = lowPriority ? 1 + cap * req<number>(tuning, 'pace.poolReserveFrac') : 1;
+    if (b.tokens >= need || borrow) {
       b.tokens -= 1;
       return true;
     }
     if (now - this.paceLogAt[kind] > 60_000) {
       this.paceLogAt[kind] = now;
-      logger.info(`内容节奏护栏：${kind === 'post' ? '顶层帖' : '回复'}桶已空（档位 ${preset}，${perHour}/真实小时），便宜内容暂缓——世界只是稀一点，不是坏了`);
+      const why = lowPriority && b.tokens >= 1
+        ? '余量进保留区（留给已付费内容），模板内容让位'
+        : `已空（档位 ${preset}，${perHour}/真实小时），便宜内容暂缓`;
+      logger.info(`内容节奏护栏：${kind === 'post' ? '顶层帖' : '回复'}桶${why}——世界只是稀一点，不是坏了`);
     }
     return false;
   }

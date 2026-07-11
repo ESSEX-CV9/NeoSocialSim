@@ -140,7 +140,7 @@
     }
   },
   "ambient": {
-    "_note": "氛围人口册（docs/m5-ambient-population.md）。reuseIntervalSimMin=长尾氛围号发过内容后的冷却模拟分钟（冷却内不再被租借/进说话人名单）；anchorReuseIntervalSimMin=锚点氛围号的放宽冷却（新闻号该常出现）；historyCap=每号保留的最近发言摘录条数（下次代写喂回保口吻连贯）；historyExcerptChars=每条摘录截取的字符数；activityWindows=活跃档的小时窗（to 可 >24 表跨夜；组说话人名单时校验时段合理性）；topLevelPostsPerTickPerAccount=氛围号一般顶层水贴留位（未启用）。",
+    "_note": "氛围人口册（docs/m5-ambient-population.md）。reuseIntervalSimMin=长尾氛围号发过内容后的冷却模拟分钟（冷却内不再被租借/进说话人名单）；anchorReuseIntervalSimMin=锚点氛围号的放宽冷却（新闻号该常出现）；historyCap=每号保留的最近发言摘录条数（下次代写喂回保口吻连贯）；historyExcerptChars=每条摘录截取的字符数；activityWindows=活跃档的小时窗（to 可 >24 表跨夜；组说话人名单时校验时段合理性）；topLevelPostsPerTickPerAccount=氛围号一般顶层水贴（零 LLM 模板拼装，AmbientChatter）：每 tick 每个可用氛围号发一条的概率，0=关（默认，世界想要底噪再开）——需世界配 allowedModes 含 'ambient' 的顶层帖池才有产出。",
     "reuseIntervalSimMin": 180,
     "anchorReuseIntervalSimMin": 30,
     "historyCap": 5,
@@ -257,7 +257,8 @@
       "unlimited": { "postsPerRealHour": 0, "repliesPerRealHour": 0 }
     },
     "burstMinutes": 15,
-    "_note": "内容节奏护栏（m5-llm-usage-budget.md §5）：世界每【真实】小时最多冒多少条内容，与时钟倍率解耦——开 20 倍速世界时间过得快、但屏幕上的条数仍按这里封顶（表现为世界那段时间内容稀一点）。preset 选档（quiet 挂机省钱 / daily 日常 / lively 热闹 / unlimited 关护栏仅验收调试用）；presets 各档速率可在世界 tuning.json 逐项微调；burstMinutes=允许攒多少分钟的量一口气发（令牌桶容量）。作用在引擎统一提交口：模板/库存/打包/级联等便宜量产内容桶空即暂缓；LLM 实时内容记账不拦（已花的调用费不白写，透支由便宜内容偿还）；作者亲手的动作（时间轴加帖/排程帖）与注水数字不受此管。"
+    "poolReserveFrac": 0.25,
+    "_note": "内容节奏护栏（m5-llm-usage-budget.md §5）：世界每【真实】小时最多冒多少条内容，与时钟倍率解耦——开 20 倍速世界时间过得快、但屏幕上的条数仍按这里封顶（表现为世界那段时间内容稀一点）。preset 选档（quiet 挂机省钱 / daily 日常 / lively 热闹 / unlimited 关护栏仅验收调试用）；presets 各档速率可在世界 tuning.json 逐项微调；burstMinutes=允许攒多少分钟的量一口气发（令牌桶容量）。作用在引擎统一提交口：模板/库存/打包/级联等便宜量产内容桶空即暂缓；LLM 实时内容记账不拦（已花的调用费不白写，透支由便宜内容偿还）；作者亲手的动作（时间轴加帖/排程帖）与注水数字不受此管。poolReserveFrac=桶内优先级：免费模板内容（source='pool'）只有桶余量高于 此比例×桶容量 才放行——桶紧张时名额留给已付调用费的库存/现写内容，免费水贴不与之抢。"
   },
   "celebrity": {
     "followerRatio": 8,

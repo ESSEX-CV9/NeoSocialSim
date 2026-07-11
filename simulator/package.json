@@ -28,6 +28,7 @@
     "smoke:counts": "tsx src/systems/counts.smoke.ts",
     "smoke:cascade": "tsx src/systems/cascade.smoke.ts",
     "smoke:ownerpub": "tsx src/systems/ambient-owner-publisher.smoke.ts",
+    "smoke:chatter": "tsx src/systems/ambient-chatter.smoke.ts",
     "smoke:scheduled": "tsx src/systems/scheduled-publisher.smoke.ts",
     "smoke:usage": "tsx src/llm/usage.smoke.ts",
     "smoke:pace": "tsx src/systems/sm/pace.smoke.ts",

@@ -10,7 +10,8 @@ import { WorldRuntime } from './world-runtime.js';
  *  B 两桶独立——顶层帖桶空不影响回复桶；
  *  C LLM 透支——borrow 记账不拦、欠账由后续便宜内容偿还（长程总速率有界）；
  *  D 档位——unlimited 关护栏；世界 tuning 微调档位速率生效；
- *  E 核心承诺——时钟开多少倍与产量无关：护栏只看真实时间（模拟时间在本测试中根本不进护栏）。
+ *  E 核心承诺——时钟开多少倍与产量无关：护栏只看真实时间（模拟时间在本测试中根本不进护栏）；
+ *  F 桶内优先级（清单 #14）——免费模板内容（lowPriority）只吃保留线以上的余量，桶紧张时让位。
  * 跑：npm run smoke:pace -w @socialsim/simulator
  */
 
@@ -118,6 +119,21 @@ console.log('E. 核心承诺：时钟倍率与产量无关');
   const atScale20 = grantIn10RealMinutes();
   // 14 = 首分钟满桶 5（桶在首次调用时才建、锚定当刻）+ 其后 9 分钟各回填 1。
   ok(atScale1 === atScale20 && atScale1 === 14, `E1 真实 10 分钟放行恒定 ${atScale1} 条，与时钟倍率结构性无关`);
+}
+
+console.log('F. 桶内优先级：免费模板让位（pace.poolReserveFrac）');
+{
+  const { rt, clock } = makeRuntime(T0);
+  // 容量 5、保留线 = 0.25×5 = 1.25 → 模板内容要求余量 ≥ 2.25，只能吃掉保留线以上的 3 个。
+  let poolGranted = 0;
+  for (let i = 0; i < 10; i++) if (rt.paceAllow('post', tuning, false, true)) poolGranted++;
+  ok(poolGranted === 3, `F1 满桶时模板只放行到保留线为止（${poolGranted}/10）`);
+  ok(rt.paceAllow('post', tuning, false), 'F2 保留区名额留给正常内容（库存/现写）');
+  ok(rt.paceAllow('post', tuning, false), 'F3 正常内容可掏到桶空');
+  ok(!rt.paceAllow('post', tuning, false), 'F4 桶空后正常内容也拦');
+  clock.now += 60_000; // 回填 1 个 → 余量 1：低于模板保留线、但够正常内容
+  ok(!rt.paceAllow('post', tuning, false, true), 'F5 回填未过保留线，模板仍让位');
+  ok(rt.paceAllow('post', tuning, false), 'F6 同一余量下正常内容照发');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
