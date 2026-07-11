@@ -9,7 +9,8 @@ import { usePromptPreview, runPromptPreview, runPromptForReal, useStatusPreview,
  * 看模拟器下行桥真引擎拼出的完整提示词（逐块标来源），并能「真跑一次」让大模型就这段提示词写一条出来。
  *
  * 状态由滑块完全决定（每个维度都作为覆盖发给引擎），所以预览不受模拟器里该角色实时态漂移影响。
- * 本片维度只覆盖现有三组（善恶/秩序·性格·当下状态），自定义参数的下行桥属第三片。
+ * 维度含三组内置（善恶/秩序·性格·当下状态）+ 全部自定义参数（清单 #32）；未配下行桥档位的参数也出滑块，
+ * 拨动暂不影响提示词、提示作者去「下行桥」给它加档。
  */
 
 const GROUP_LABEL: Record<PersonaDim['group'], string> = { alignment: '善恶/秩序', traits: '性格', mood: '当下状态' };
@@ -112,7 +113,7 @@ export function PromptPreviewPanel(_props: PanelProps) {
       <div className="flex gap-3 flex-1 min-h-0">
         {/* 左：参数滑块 + 分档标尺 */}
         <div className="w-64 shrink-0 overflow-y-auto pr-1 flex flex-col gap-2">
-          <div className="text-[11px] text-(--dim)">拨参数构造假想状态（仅覆盖现有三组维度）：</div>
+          <div className="text-[11px] text-(--dim)">拨参数构造假想状态（含自定义参数）：</div>
           {dims.map((d) => (
             <div key={`${d.group}.${d.name}`} className="bg-(--chip) border border-(--border) rounded p-2">
               <div className="flex items-center justify-between text-[11px] mb-1">
@@ -126,7 +127,7 @@ export function PromptPreviewPanel(_props: PanelProps) {
                 onChange={(e) => onSlide(d.name, Number(e.target.value))}
                 className="w-full accent-(--blue) cursor-pointer"
               />
-              {d.bands.length > 0 && (
+              {d.bands.length > 0 ? (
                 <div className="flex flex-wrap gap-1 mt-1">
                   {d.bands.map((b, i) => (
                     <span
@@ -140,6 +141,8 @@ export function PromptPreviewPanel(_props: PanelProps) {
                     </span>
                   ))}
                 </div>
+              ) : (
+                <div className="text-[10px] text-(--dim) mt-1">未配下行桥档位——去「下行桥」给它加档后拨动才影响提示词</div>
               )}
             </div>
           ))}

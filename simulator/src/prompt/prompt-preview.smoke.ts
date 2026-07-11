@@ -44,6 +44,12 @@ async function run(): Promise<void> {
   rmSync(worldDir, { recursive: true, force: true });
   mkdirSync(npcDir, { recursive: true });
   writeFileSync(path.join(npcDir, 'character.yaml'), '人格特质:\n  - 顶流 coser，毒舌营业\n', 'utf-8');
+  // 自定义参数（清单 #32）：注册表里加一项、不给下行桥档位——预览应仍给它出滑块。
+  writeFileSync(
+    path.join(worldDir, 'params.json'),
+    JSON.stringify({ params: { qfyl: { displayName: '恰饭压力', range: [0, 100], kind: 'cumulative', baseline: 0, decay: { mode: 'none' }, llmAdjustable: false } } }),
+    'utf-8',
+  );
 
   const tuning = new TuningService(dataDir);
   tuning.load(WORLD);
@@ -64,6 +70,12 @@ async function run(): Promise<void> {
   ok(dimsHigh.some((d) => d.group === 'alignment' && d.name === 'lawfulness'), 'dims 含 alignment 维度 lawfulness（范围 ±100）');
   ok((valence?.bands.length ?? 0) > 0 && valence!.bands.some((b) => b.hit), 'valence 有分档且恰命中一档');
   const hitHigh = valence!.bands.findIndex((b) => b.hit);
+
+  // #32：未配下行桥档位的自定义参数也出维度（band 为空、范围取注册表）
+  const custom = dimsHigh.find((d) => d.name === 'qfyl');
+  ok(!!custom && custom.group === 'mood' && custom.zh === '恰饭压力', 'dims 含未配档的自定义参数 qfyl（清单 #32）');
+  ok(custom?.bands.length === 0, '未配下行桥档位的自定义参数 bands 为空');
+  ok(custom?.range[0] === 0 && custom?.range[1] === 100, '自定义参数滑块范围取注册表 range');
 
   e.mood.valence = -70;
   const dimsLow = describePersonaDims(dataDir, WORLD, e, tuning.params());

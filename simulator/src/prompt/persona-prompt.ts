@@ -460,7 +460,7 @@ function rangeOf(group: Group, dim: string, params: ParamRegistry): [number, num
 
 /**
  * 列出一个角色当前所有可拨的下行桥维度（供预览面板画滑块 + 分档标尺 + 高亮命中档）。
- * 维度 = 该角色合并后的下行桥配置里出现的那些（现仅 alignment/traits/mood 三组，未泛化到自定义参数，属第三片）。
+ * 维度 = alignment/traits/mood 三组下行桥配置里出现的 + 注册表里所有自定义参数（清单 #32，未配档的也出维度）。
  * value 取角色当前态、可被预览的假想值覆盖（调用方先把覆盖值写进 entity 再调本函数）。
  */
 export function describePersonaDims(dataDir: string, worldId: string, entity: Entity, params: ParamRegistry): PersonaDim[] {
@@ -479,6 +479,23 @@ export function describePersonaDims(dataDir: string, worldId: string, entity: En
       }));
       dims.push({ group: group as PersonaDimGroup, name, zh: dimDisplayName(group, name, params), value, range: rangeOf(group, name, params), bands });
     }
+  }
+  // 自定义/未配档参数（清单 #32）：注册表里有、但上面 mood 组下行桥还没给它写档位的参数也出维度，
+  // 让作者在预览里拨动——配了下行桥档位即影响提示词，没配则先可见（去下行桥给它加档）。
+  const seen = new Set(dims.map((d) => d.name));
+  const moodBands = mergeGroup(global.mood, ov.mood);
+  for (const meta of params.list()) {
+    if (seen.has(meta.name)) continue;
+    const value = valueOf(entity, 'mood', meta.name);
+    if (typeof value !== 'number') continue; // 无运行值的（派生未算等）跳过
+    const bandDefs = moodBands[meta.name] ?? [];
+    const hitBand = pickBand(value, bandDefs);
+    const bands = bandDefs.map((b) => ({
+      ...(b.min !== undefined ? { min: b.min } : {}),
+      ...(b.max !== undefined ? { max: b.max } : {}),
+      hit: b === hitBand,
+    }));
+    dims.push({ group: 'mood', name: meta.name, zh: meta.displayName ?? meta.name, value, range: meta.range, bands });
   }
   return dims;
 }
