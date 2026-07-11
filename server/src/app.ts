@@ -26,6 +26,8 @@ import { registerNotificationsRoutes } from './modules/notifications/notificatio
 import { NotificationsService } from './modules/notifications/notifications.service.js';
 import { registerPostsRoutes } from './modules/posts/posts.routes.js';
 import { PostsService } from './modules/posts/posts.service.js';
+import { registerScheduledPostsRoutes } from './modules/posts/scheduled-posts.routes.js';
+import { ScheduledPostsService } from './modules/posts/scheduled-posts.service.js';
 import { registerSearchRoutes } from './modules/search/search.routes.js';
 import { SearchService } from './modules/search/search.service.js';
 import { registerTimelineRoutes } from './modules/timeline/timeline.routes.js';
@@ -43,6 +45,8 @@ import { LoreService } from './modules/admin/lore.service.js';
 import { NpcService } from './modules/admin/npc.service.js';
 
 const ADMIN_KEY = process.env.SOCIALSIM_ADMIN_KEY ?? 'dev-admin-key';
+/** 定时帖到点发布的轮询间隔（真实时间）：到点后最多这么久就发出，跟随世界时钟。 */
+const SCHEDULED_POLL_INTERVAL_MS = 15_000;
 
 export interface AppDeps {
   worldManager: WorldManager;
@@ -99,6 +103,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     mediaService,
     linkCardsService,
   );
+  const scheduledPostsService = new ScheduledPostsService(worldManager, postsService, mediaService);
   const interactionsService = new InteractionsService(worldManager, postsService, notificationsService, usersService);
   const followsService = new FollowsService(worldManager, usersService, notificationsService);
   const blocksService = new BlocksService(worldManager, usersService, followsService);
@@ -120,6 +125,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerAuthRoutes(app, { authService, worldManager, requireAuth });
   registerUsersRoutes(app, { usersService, requireAuth, optionalAuth });
   registerPostsRoutes(app, { postsService, requireAuth, optionalAuth });
+  registerScheduledPostsRoutes(app, { scheduledPostsService, requireAuth });
   registerInteractionsRoutes(app, { interactionsService, requireAuth, optionalAuth });
   registerFollowsRoutes(app, { followsService, requireAuth });
   registerBlocksRoutes(app, { blocksService, requireAuth });
@@ -132,6 +138,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const loreService = new LoreService(worldManager);
   const npcService = new NpcService(worldManager);
   registerAdminRoutes(app, { adminService, loreService, npcService, adminKey: ADMIN_KEY });
+
+  // 定时帖到点发布：周期检查活动世界里到点的待发帖并发出（跟随世界时钟，不依赖模拟器）。
+  const scheduledTimer = setInterval(() => void scheduledPostsService.runDue(), SCHEDULED_POLL_INTERVAL_MS);
+  scheduledTimer.unref();
+  app.addHook('onClose', async () => clearInterval(scheduledTimer));
 
   return app;
 }

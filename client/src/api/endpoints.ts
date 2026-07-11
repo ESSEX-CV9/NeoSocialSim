@@ -5,6 +5,7 @@ import type {
   ConversationDetailView,
   ConversationView,
   CreatePostRequest,
+  CreateScheduledPostRequest,
   DmConversationFilter,
   DmSearchResults,
   DmUnreadCount,
@@ -16,6 +17,8 @@ import type {
   Page,
   PostView,
   RegisterRequest,
+  ScheduledPostView,
+  UpdateScheduledPostRequest,
   TimelineItem,
   TrendItem,
   UpdateProfileRequest,
@@ -61,6 +64,17 @@ export const api = {
     http<Page<PostView>>('GET', withPage(`/api/users/${handle}/likes`, cursor)),
   deletePost: (id: number) => http<void>('DELETE', `/api/posts/${id}`),
   recordViews: (ids: number[]) => http<void>('POST', '/api/posts/views', { ids }),
+  // 定时帖（写好锁定内容、到设定的世界时间自动发出）
+  createScheduledPost: (input: CreateScheduledPostRequest) =>
+    http<{ scheduled: ScheduledPostView }>('POST', '/api/posts/scheduled', input),
+  listScheduledPosts: (status?: 'pending' | 'published' | 'failed') =>
+    http<{ items: ScheduledPostView[] }>(
+      'GET',
+      withPage('/api/posts/scheduled', undefined, status ? { status } : {}),
+    ),
+  updateScheduledPost: (id: number, patch: UpdateScheduledPostRequest) =>
+    http<{ scheduled: ScheduledPostView }>('PATCH', `/api/posts/scheduled/${id}`, patch),
+  cancelScheduledPost: (id: number) => http<void>('DELETE', `/api/posts/scheduled/${id}`),
   // media
   uploadMedia: (file: File) => {
     const form = new FormData();

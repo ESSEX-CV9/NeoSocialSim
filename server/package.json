@@ -8,6 +8,7 @@
     "start": "tsx src/index.ts",
     "gen:schemas": "tsx scripts/gen-schemas.ts",
     "gen:openapi": "tsx scripts/gen-schemas.ts && tsx scripts/gen-openapi.ts",
+    "smoke:scheduled": "tsx scripts/scheduled-posts.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

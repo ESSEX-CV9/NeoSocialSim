@@ -48,3 +48,39 @@ export interface CreatePostRequest {
   /** 附加媒体 id（≤4，须本人所有且未挂过其他帖）；有媒体时 content 可为空 */
   mediaIds?: number[];
 }
+
+/**
+ * 定时发布（网站正经功能，仿 X 的「定时发布」）：写好一条帖锁定内容，到设定的**世界时间**
+ * 自动发出。真人在前端用、虚拟用户走同一 API（`POST /api/posts/scheduled`）。
+ * 到点由服务端周期任务按世界时钟发出，不依赖模拟器在跑。
+ * 与编辑器/导演的「排未来帖」（types/scheduled.ts，世界文件、模拟器发布）是两码事。
+ */
+export interface CreateScheduledPostRequest {
+  content: string;
+  /** 到点发出的世界模拟时间（unix 毫秒）；须晚于当前世界时间。 */
+  scheduledAt: number;
+  replyToId?: number;
+  quoteOfId?: number;
+  mediaIds?: number[];
+}
+
+/** 改一条待发的定时帖（只能改还没发出去的；字段给了才改）。 */
+export interface UpdateScheduledPostRequest {
+  content?: string;
+  scheduledAt?: number;
+  mediaIds?: number[];
+}
+
+/** 一条定时帖（待发/已发）的视图。 */
+export interface ScheduledPostView {
+  id: number;
+  content: string;
+  scheduledAt: number;
+  replyToId: number | null;
+  quoteOfId: number | null;
+  mediaIds: number[];
+  status: 'pending' | 'published' | 'failed';
+  /** 已发时指向真正发出的帖 id。 */
+  publishedPostId: number | null;
+  createdAt: number;
+}

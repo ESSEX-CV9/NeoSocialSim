@@ -12,6 +12,7 @@ import { NotificationsPage } from './features/notifications/NotificationsPage';
 import { PostDetailPage } from './features/post/PostDetailPage';
 import { FollowListPage } from './features/profile/FollowListPage';
 import { ProfilePage } from './features/profile/ProfilePage';
+import { ScheduledPostsPage } from './features/scheduled/ScheduledPostsPage';
 import { SearchPage } from './features/search/SearchPage';
 import { SettingsPage } from './features/settings/SettingsPage';
 import { HomePage } from './features/timeline/HomePage';
@@ -79,6 +80,14 @@ function Shell() {
                 element={
                   <RequireAuth>
                     <BookmarksPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/scheduled"
+                element={
+                  <RequireAuth>
+                    <ScheduledPostsPage />
                   </RequireAuth>
                 }
               />

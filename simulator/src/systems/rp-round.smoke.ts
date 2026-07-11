@@ -73,6 +73,11 @@ class FakeApi {
     this.posts.push({ text, ...(replyToId !== undefined ? { replyToId } : {}), ...(quoteOfId !== undefined ? { quoteOfId } : {}) });
     return Promise.resolve({ id: `p${this.posts.length}` });
   }
+  scheduled: Array<{ content: string; scheduledAt: number }> = [];
+  createScheduledPost(_t: string, input: { content: string; scheduledAt: number }): Promise<{ id: number }> {
+    this.scheduled.push({ content: input.content, scheduledAt: input.scheduledAt });
+    return Promise.resolve({ id: this.scheduled.length });
+  }
   likePost(): Promise<void> { return Promise.resolve(); }
 }
 
@@ -139,6 +144,19 @@ async function run(): Promise<void> {
   ok(store.listIntents(UID, { status: 'all' }).find((i) => i.id === 'i1')?.status === 'done', '发成后意向标 done');
   ok(e.recentEvents.some((ev) => ev.kind === 'own_post_published' && ev.description.includes('打磨完工')), '发出进近身事件流水');
   ok(e.flags.lastPostAt === NOW, 'lastPostAt 已刷新');
+
+  // ---- 回合①b：submit_post 带 delayMinutes → 定时发布（走 createScheduledPost，不即时发）----
+  const intentS = { id: 'iS', dueAt: NOW, note: '晚点发个预告', status: 'pending' as const, createdAt: NOW - 3_600_000 };
+  store.upsertIntent(UID, intentS);
+  const postsBeforeS = api.posts.length;
+  provider.script = [[{ type: 'tool_use', id: 'rs', name: 'submit_post', input: { content: '晚上八点见，正片预告。', delayMinutes: 120 } }]];
+  provider.calls = 0;
+  const outS = await rounds.runRound(e, ctx, { kind: 'intent', intent: intentS });
+  ok(api.scheduled.length === 1 && api.scheduled[0]!.content.includes('正片预告'), 'delayMinutes → 走 createScheduledPost');
+  ok(api.scheduled[0]!.scheduledAt === NOW + 120 * 60_000, '定时时刻 = 现在 + 延迟分钟');
+  ok(api.posts.length === postsBeforeS, '定时发布不即时发帖（posts 不增）');
+  ok(outS?.scheduledId !== undefined && outS?.postId === undefined, 'outcome 记 scheduledId、无 postId');
+  ok(store.listIntents(UID, { status: 'all' }).find((i) => i.id === 'iS')?.status === 'done', '排定定时帖后意向也标 done');
 
   // ---- 回合②：事件唤起 → decline + add_intent（不发帖但有审计）----
   const parent = { id: 'x1', authorId: '8001', authorHandle: 'bob', authorName: 'Bob', text: '薙刀也就那样吧', shape: 'reply' as const, createdAt: NOW, rootId: 'x0', likeCount: 0, replyCount: 0, viewCount: 0 };

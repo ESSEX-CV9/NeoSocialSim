@@ -612,6 +612,69 @@
     "additionalProperties": false,
     "description": "帖子实体（贫血模型：纯数据，无行为）"
   },
+  "ScheduledPostView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number"
+      },
+      "content": {
+        "type": "string"
+      },
+      "scheduledAt": {
+        "type": "number"
+      },
+      "replyToId": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "quoteOfId": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "mediaIds": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "published",
+          "failed"
+        ]
+      },
+      "publishedPostId": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "已发时指向真正发出的帖 id。"
+      },
+      "createdAt": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "id",
+      "content",
+      "scheduledAt",
+      "replyToId",
+      "quoteOfId",
+      "mediaIds",
+      "status",
+      "publishedPostId",
+      "createdAt"
+    ],
+    "additionalProperties": false,
+    "description": "一条定时帖（待发/已发）的视图。"
+  },
   "User": {
     "type": "object",
     "properties": {

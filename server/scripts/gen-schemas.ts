@@ -19,7 +19,7 @@ const outFile = resolve(scriptDir, '..', 'src', 'core', 'openapi', 'components.g
 const ROOTS = [
   // 帖 / 时间线 / 互动 / 通知
   'PostView', 'TimelineItem', 'InteractionEvent', 'NotificationView', 'TrendItem',
-  'Post', 'MediaView', 'LinkCardView', 'UserSummary',
+  'Post', 'MediaView', 'LinkCardView', 'UserSummary', 'ScheduledPostView',
   // 账号
   'User', 'UserProfile', 'AuthResponse',
   // 世界

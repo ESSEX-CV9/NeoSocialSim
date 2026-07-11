@@ -220,6 +220,14 @@ export function Layout({ children }: { children: ReactNode }) {
           )}
           {user && (
             <NavItem
+              to="/scheduled"
+              icon="ri-timer-line"
+              activeIcon="ri-timer-fill"
+              label={t('scheduled.nav')}
+            />
+          )}
+          {user && (
+            <NavItem
               to={`/u/${user.handle}`}
               icon="ri-user-line"
               activeIcon="ri-user-fill"

@@ -50,6 +50,10 @@ interface RoundOutcome {
   submittedShape?: 'standalone' | 'reply' | 'quote';
   /** 回复/引用的对象帖 id。 */
   submittedTargetId?: string;
+  /** 定时发布：顶层帖延迟这么多分钟发（她自己选的；未设=立刻发）。 */
+  scheduleDelayMin?: number;
+  /** 定时发布成功后的定时帖 id（有值=已排定、跳过即时发布）。 */
+  scheduledId?: number;
   postId?: string;
   declined?: string;
   likes: number;
@@ -97,10 +101,13 @@ export function roundToolDefs(): ToolDefinition[] {
     {
       name: 'submit_post',
       description:
-        'Publish a new top-level post to your feed — it appears on your profile and your followers\' timelines. One submit_* call per round.',
+        'Publish a new top-level post to your feed — it appears on your profile and your followers\' timelines. One submit_* call per round. To time it for later, set delayMinutes and it goes out then instead of now.',
       input_schema: {
         type: 'object',
-        properties: { content: { type: 'string', description: 'post text (≤280 chars)' } },
+        properties: {
+          content: { type: 'string', description: 'post text (≤280 chars)' },
+          delayMinutes: { type: 'number', description: 'optional: publish this many minutes from now instead of immediately (omit or 0 = post now)' },
+        },
         required: ['content'],
       },
     },
@@ -332,6 +339,8 @@ export class RpRoundRunner {
                 if (!content) return JSON.stringify({ error: '正文为空' });
                 if (name === 'submit_post') {
                   outcome.submittedShape = 'standalone';
+                  const dm = Number(input.delayMinutes);
+                  if (Number.isFinite(dm) && dm > 0) outcome.scheduleDelayMin = dm;
                 } else {
                   const rawId = normalizePostRef(name === 'submit_reply' ? input.replyToId : input.quoteOfId);
                   const targetPost = rawId ? await ctx.view.postById(rawId) : undefined;
@@ -424,8 +433,28 @@ export class RpRoundRunner {
         maxTokens: req<number>(this.tuning, 'context.rp.maxOutputTokens'),
       });
 
+      // 定时发布分支（她给 submit_post 设了 delayMinutes）：走网站定时帖 API（与真人同一路径），
+      // 到点由服务端普通发出——不经引擎 commitPost 的话题/判档/级联（定时是罕见动作，可接受的简化）。
+      // 排定失败则 scheduledId 留空、下面即时发布分支兜底当场发出。
+      if (outcome.submitted !== undefined && outcome.scheduleDelayMin && (outcome.submittedShape ?? 'standalone') === 'standalone') {
+        const mediaIds = mediaSession.attachedIds();
+        try {
+          const sres = await this.api.createScheduledPost(entity.auth.token, {
+            content: withEmbeds(outcome.submitted, mediaSession),
+            scheduledAt: ctx.simNow + outcome.scheduleDelayMin * 60_000,
+            ...(mediaIds.length ? { mediaIds } : {}),
+          });
+          outcome.scheduledId = sres.id;
+          entity.flags.lastPostAt = ctx.simNow;
+          spendEnergy(entity, energyCosts(this.tuning).compose);
+          resetBoredom(entity, this.tuning);
+          ctx.log(`⏰ ${entity.profile.displayName} 排定定时帖（${outcome.scheduleDelayMin} 分钟后发）：「${outcome.submitted}」`);
+        } catch (err) {
+          ctx.log(`定时帖排定失败 @${handle}（改为当场发出兜底）：${String(err)}`);
+        }
+      }
       // 落地：写完即发（发布控制的完整形态属内容分层片）。形态与对象取自她的工具选择。
-      if (outcome.submitted !== undefined) {
+      if (outcome.submitted !== undefined && outcome.scheduledId === undefined) {
         const shape = outcome.submittedShape ?? 'standalone';
         const targetId = outcome.submittedTargetId;
         const mediaIds = mediaSession.attachedIds();
@@ -494,8 +523,8 @@ export class RpRoundRunner {
         }
       }
       if (trigger.kind === 'intent') {
-        // 发成了标 done；她 decline 或发帖失败都标 skipped（社交网络不补发过去的计划）。
-        this.store.setIntentStatus(uid, trigger.intent.id, outcome.postId ? 'done' : 'skipped');
+        // 发成了（当场发或排定定时帖）标 done；她 decline 或发帖失败都标 skipped（社交网络不补发过去的计划）。
+        this.store.setIntentStatus(uid, trigger.intent.id, outcome.postId || outcome.scheduledId ? 'done' : 'skipped');
       }
       if (outcome.declined !== undefined) ctx.log(`🙊 ${entity.profile.displayName} 这次不回应：${outcome.declined}`);
 

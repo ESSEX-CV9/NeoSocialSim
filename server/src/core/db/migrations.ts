@@ -366,6 +366,31 @@ const migrations: Migration[] = [
       END;
     `,
   },
+  {
+    version: 19,
+    name: 'scheduled-posts',
+    // 定时发布（网站正经功能，仿 X）：写好一条帖锁定内容，到设定的世界时间由服务端周期任务
+    // 自动发出（走正常发帖，不依赖模拟器）。真人在前端用、虚拟用户走同一 API。
+    // scheduled_at=到点发出的世界模拟时间；media_ids=JSON 数组（发出时才真正 attach）；
+    // status pending→published/failed；published_post_id 指向真正发出的帖。
+    // 与编辑器「排未来帖」（世界文件 scheduled-posts.json，模拟器发布）是两套、不共表。
+    sql: `
+      CREATE TABLE scheduled_posts (
+        id                INTEGER PRIMARY KEY AUTOINCREMENT,
+        author_id         INTEGER NOT NULL REFERENCES users(id),
+        content           TEXT    NOT NULL,
+        reply_to_id       INTEGER REFERENCES posts(id),
+        quote_of_id       INTEGER REFERENCES posts(id),
+        media_ids         TEXT    NOT NULL DEFAULT '[]',
+        scheduled_at      INTEGER NOT NULL,
+        status            TEXT    NOT NULL DEFAULT 'pending',
+        published_post_id INTEGER REFERENCES posts(id),
+        created_at        INTEGER NOT NULL
+      );
+      CREATE INDEX idx_scheduled_posts_author ON scheduled_posts(author_id, scheduled_at);
+      CREATE INDEX idx_scheduled_posts_due ON scheduled_posts(status, scheduled_at);
+    `,
+  },
 ];
 
 export function migrate(db: WorldDb): void {

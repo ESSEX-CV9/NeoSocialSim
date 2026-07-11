@@ -53,6 +53,22 @@ export class ApiClient {
   }
 
   /**
+   * 定时发布（本人 token，走网站的定时帖功能——与真人同一 API）：写好锁定内容，到 scheduledAt
+   * 这个世界时间由服务端自动发出。服务端形态是 `201 { scheduled: ScheduledPostView }`。
+   */
+  async createScheduledPost(
+    token: string,
+    input: { content: string; scheduledAt: number; replyToId?: string; quoteOfId?: string; mediaIds?: string[] },
+  ): Promise<{ id: number }> {
+    const body: Record<string, unknown> = { content: input.content, scheduledAt: input.scheduledAt };
+    if (input.replyToId) body.replyToId = Number(input.replyToId);
+    if (input.quoteOfId) body.quoteOfId = Number(input.quoteOfId);
+    if (input.mediaIds?.length) body.mediaIds = input.mediaIds.map((m) => Number(m));
+    const res = (await this.post('/api/posts/scheduled', body, token)) as { scheduled: { id: number } };
+    return { id: res.scheduled.id };
+  }
+
+  /**
    * 关键字搜图（本人 token）。返回原始候选（url/preview/source/title/width/height）——
    * 给 LLM 前须经 media-tools 整形编号，别整包塞上下文。
    */

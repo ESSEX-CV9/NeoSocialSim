@@ -1,9 +1,12 @@
 import type { MediaView, PostView, UserSummary } from '@socialsim/shared';
+import { formatWorldDateTimeCompact } from '@socialsim/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type VideoTaskView } from '../api/endpoints';
 import { useAuth } from '../auth/AuthContext';
 import { useI18n } from '../i18n/I18nContext';
+import { useCalendar } from '../world/useCalendar';
+import { useWorld } from '../world/WorldContext';
 import { Avatar } from './Avatar';
 import { IngestTaskTile } from './IngestTaskTile';
 import { MediaSearchPanel } from './MediaSearchPanel';
@@ -17,6 +20,13 @@ const MAX_MEDIA = 20;
 const MEDIA_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm';
 /** 输入框内实时高亮的片段：与发布后 PostContent 的解析口径一致（URL / #话题 / @用户名） */
 const HIGHLIGHT_RE = /https?:\/\/[^\s]+|#[^\s#@]+|@[a-zA-Z0-9_]{2,20}/g;
+
+/** 毫秒 → datetime-local 输入值（本地无时区字符串，与 new Date(value) 解析互逆）。 */
+function toLocalInput(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 interface ComposerProps {
   replyToId?: number;
@@ -40,6 +50,12 @@ export function Composer({
 }: ComposerProps) {
   const { user } = useAuth();
   const { t } = useI18n();
+  const { simNow } = useWorld();
+  const cal = useCalendar();
+  /** 定时发布：仅顶层帖/引用（回复不排程）。scheduleAt 为空=立刻发。 */
+  const canSchedule = replyToId === undefined;
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleValue, setScheduleValue] = useState('');
   const [content, setContent] = useState('');
   const [media, setMedia] = useState<MediaView[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -211,8 +227,38 @@ export function Composer({
     setTaskIds((prev) => prev.filter((x) => x !== id));
   };
 
+  const scheduling = canSchedule && scheduleOpen && scheduleValue.trim().length > 0;
+
   const submit = async () => {
     if (empty || remaining < 0 || busy || uploading || ingesting) return;
+    const mediaIds = media.length > 0 ? { mediaIds: media.map((m) => m.id) } : {};
+    if (scheduling) {
+      const scheduledAt = new Date(scheduleValue).getTime();
+      if (!Number.isFinite(scheduledAt) || scheduledAt <= simNow()) {
+        setError(t('composer.scheduleFuture'));
+        return;
+      }
+      setBusy(true);
+      setError(null);
+      try {
+        await api.createScheduledPost({
+          content: content.trim(),
+          scheduledAt,
+          ...(quoteOfId !== undefined ? { quoteOfId } : {}),
+          ...mediaIds,
+        });
+        setContent('');
+        setMedia([]);
+        setScheduleOpen(false);
+        setScheduleValue('');
+        setNotice(t('composer.scheduled', { time: formatWorldDateTimeCompact(scheduledAt, cal) }));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -220,7 +266,7 @@ export function Composer({
         content: content.trim(),
         ...(replyToId !== undefined ? { replyToId } : {}),
         ...(quoteOfId !== undefined ? { quoteOfId } : {}),
-        ...(media.length > 0 ? { mediaIds: media.map((m) => m.id) } : {}),
+        ...mediaIds,
       });
       setContent('');
       setMedia([]);
@@ -408,6 +454,30 @@ export function Composer({
             </button>
           </div>
         )}
+        {canSchedule && scheduleOpen && (
+          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-x-border bg-x-input/40 px-3 py-2 text-[13px]">
+            <i className="ri-time-line text-x-blue" />
+            <span className="text-x-dim">{t('composer.scheduleAt')}</span>
+            <input
+              type="datetime-local"
+              value={scheduleValue}
+              onChange={(e) => setScheduleValue(e.target.value)}
+              className="rounded-lg border border-x-border bg-x-bg px-2 py-1 text-x-text outline-none focus:border-x-blue"
+            />
+            <span className="text-x-dim">
+              {t('composer.worldNow', { time: formatWorldDateTimeCompact(simNow(), cal) })}
+            </span>
+            <button
+              onClick={() => {
+                setScheduleOpen(false);
+                setScheduleValue('');
+              }}
+              className="ml-auto text-x-dim transition-colors duration-200 hover:text-x-text"
+            >
+              {t('common.cancel')}
+            </button>
+          </div>
+        )}
         <div className="mt-1 flex items-center border-t border-x-border pt-3">
           <input
             ref={fileInputRef}
@@ -444,6 +514,24 @@ export function Composer({
           >
             <i className="ri-search-eye-line text-[18px]" />
           </button>
+          {canSchedule && (
+            <button
+              aria-label={t('composer.schedule')}
+              title={t('composer.schedule')}
+              onClick={() =>
+                setScheduleOpen((v) => {
+                  const next = !v;
+                  if (next && !scheduleValue) setScheduleValue(toLocalInput(simNow() + 3_600_000));
+                  return next;
+                })
+              }
+              className={`flex size-8.5 items-center justify-center rounded-full transition-colors duration-200 hover:bg-x-blue/10 ${
+                scheduleOpen ? 'bg-x-blue/10 text-x-blue' : 'text-x-blue'
+              }`}
+            >
+              <i className="ri-timer-line text-[18px]" />
+            </button>
+          )}
           <div className="ml-auto flex items-center gap-3">
             <span
               className={`text-[13px] ${
@@ -457,7 +545,7 @@ export function Composer({
               disabled={busy || uploading || ingesting || empty || remaining < 0}
               className="rounded-full bg-x-blue px-5 py-1.5 text-[15px] font-bold text-white transition-colors duration-200 hover:bg-x-blue-dark disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {buttonText}
+              {scheduling ? t('composer.scheduleSend') : buttonText}
             </button>
           </div>
         </div>
