@@ -46,6 +46,25 @@ export class WorldRuntime {
     return seededRng((hashSeed(handle) ^ (tick * 0x9e3779b1)) >>> 0);
   }
 
+  // ── 片段 novelty 账本（pools.noveltyWindowMs/noveltyPenalty 的真值源）──
+  // 世界级"最近用过哪些片段"（按片段原文，模拟时间窗口）：窗口内用过的片段组装时降权，
+  // 治全站短时间复读同一句式。内存态与 sceneHeat 同待遇——重启即弃，丢了不影响连贯。
+  private fragUsedAtSim = new Map<string, number>();
+
+  /** 记一批片段刚被用过（组装成文后调；顺手清窗口外旧账防无限膨胀）。 */
+  noteFragmentsUsed(fragTexts: string[], simNow: number, windowMs: number): void {
+    for (const t of fragTexts) this.fragUsedAtSim.set(t, simNow);
+    if (this.fragUsedAtSim.size > 2000) {
+      for (const [t, at] of this.fragUsedAtSim) if (at + windowMs < simNow) this.fragUsedAtSim.delete(t);
+    }
+  }
+
+  /** 某片段原文在窗口内用过吗（assembler 的 recentlyUsed 闭包接这里）。 */
+  fragmentUsedWithin(fragText: string, simNow: number, windowMs: number): boolean {
+    const at = this.fragUsedAtSim.get(fragText);
+    return at !== undefined && at + windowMs > simNow;
+  }
+
   // ── 内容节奏护栏（设计 m5-llm-usage-budget.md §5）──
   // 两个按**真实时间**回填的令牌桶（顶层帖/回复与引用）：时钟倍率决定世界时间过多快，
   // 护栏决定作者屏幕上每真实小时冒多少条——20 倍速 ≠ 20 倍帖子。桶随世界会话重建即满。

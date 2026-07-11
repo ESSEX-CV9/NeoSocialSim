@@ -58,15 +58,20 @@ export class AmbientChatter implements System {
 
       const pool = candidates[Math.floor(rng() * candidates.length)]!;
       const topic = pickTopic(pool, rng);
+      const scene = pool.dimensions['作品'];
+      const noveltyWindowMs = req<number>(this.tuning, 'pools.noveltyWindowMs');
       const res = assembleDetailed(bindPoolToTopic(pool, topic), {
         pools: this.pools(),
         rng,
         exprVarDefault: req<number>(this.tuning, 'pools.exprVarDefault'),
         optionalProb: req<number>(this.tuning, 'pools.optionalProb'),
+        // novelty 降权接世界账本：水贴是复读最高危的路径（同池同模板高频抽）。
+        recentlyUsed: (t) => this.runtime.fragmentUsedWithin(t, simNow, noveltyWindowMs),
+        noveltyPenalty: req<number>(this.tuning, 'pools.noveltyPenalty'),
+        ...(scene ? { topic: scene } : {}),
       });
       if (!res) continue;
-
-      const scene = pool.dimensions['作品'];
+      this.runtime.noteFragmentsUsed(res.fragments, simNow, noveltyWindowMs);
       const tier = classifyTier({ drivingMode: 'ambient', topicHeat: this.runtime.sceneHeatOf(scene) }, this.tuning);
       const spec: CommitSpec = {
         text: res.text,

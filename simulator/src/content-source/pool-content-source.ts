@@ -38,6 +38,7 @@ export class PoolContentSource implements ContentSource {
           rng,
           pools,
           tuning,
+          { topic: snarkScene, runtime: ctx.runtime, simNow: ctx.simNow },
         );
         if (content) {
           return { text: content.text, source: 'pool', mode: '元吐槽', poolId: content.poolId, grammar: content.grammar };
@@ -52,7 +53,8 @@ export class PoolContentSource implements ContentSource {
     const bound = bindPoolToTopic(pool, topic);
     const frags = { ...(bound.fragments ?? {}) };
     for (const g of GENRES) if (g !== genre) frags[`段落-${g}`] = []; // 其余体裁置空→只用所选体裁
-    const content = assembleFrom(entity, { ...bound, fragments: frags }, rng, pools, tuning);
+    const content = assembleFrom(entity, { ...bound, fragments: frags }, rng, pools, tuning,
+      { topic: topic?.scene, runtime: ctx.runtime, simNow: ctx.simNow });
     if (!content) return null;
     const out: RenderedContent = { text: content.text, source: 'pool', poolId: content.poolId, grammar: content.grammar };
     if (content.scene !== undefined) out.scene = content.scene;
@@ -69,7 +71,8 @@ export class PoolContentSource implements ContentSource {
     const mode = modeForIntent(intent, tuning);
     const pool = selectPool(req.entity, 'reply', mode, rng, pools, tuning);
     if (!pool) return null;
-    const content = assembleFrom(req.entity, bindPoolToTopic(pool, req.topic), rng, pools, tuning);
+    const content = assembleFrom(req.entity, bindPoolToTopic(pool, req.topic), rng, pools, tuning,
+      { topic: req.topic?.scene ?? req.parentPost?.scene, runtime: ctx.runtime, simNow: ctx.simNow });
     if (!content) return null;
     const replyScene = req.topic?.scene ?? req.parentPost?.scene ?? content.scene;
     const out: RenderedContent = { text: content.text, source: 'pool', poolId: content.poolId, grammar: content.grammar };

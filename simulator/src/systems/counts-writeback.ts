@@ -162,7 +162,7 @@ export class CountsWriteback implements System {
     let made = 0;
     for (let i = 0; i < n; i++) {
       const stance = pickAmbientStance(this.tuning, rng);
-      const text = this.assembleFoldedText(p.topic, stance, pools, rng);
+      const text = this.assembleFoldedText(p.topic, stance, pools, rng, tick.simTime);
       if (!text) break; // 无可用 reply 模板池：宁缺毋滥（数字仍是显示数）
       const poster = await this.ambient.lease(topicInfo, stance, used, tick.simTime, rng, this.worldLanguage);
       if (!poster) break;
@@ -188,11 +188,12 @@ export class CountsWriteback implements System {
   }
 
   /** 模板拼一条折叠回复正文（氛围号无实体——用中性模板替身走选池/组装；选不出返回 null）。 */
-  private assembleFoldedText(topicName: string, stance: ReturnType<typeof pickAmbientStance>, pools: LoadedPools, rng: () => number): string | null {
+  private assembleFoldedText(topicName: string, stance: ReturnType<typeof pickAmbientStance>, pools: LoadedPools, rng: () => number, simNow: number): string | null {
     const mode = stance === 'neutral' ? undefined : modeForIntent(stance, this.tuning);
     const pool = selectPool(foldedStubEntity(), 'reply', mode, rng, pools, this.tuning);
     if (!pool) return null;
-    const content = assembleFrom(foldedStubEntity(), bindPoolToTopic(pool, { scene: topicName, bindings: { 话题: topicName } }), rng, pools, this.tuning);
+    const content = assembleFrom(foldedStubEntity(), bindPoolToTopic(pool, { scene: topicName, bindings: { 话题: topicName } }), rng, pools, this.tuning,
+      { topic: topicName, ...(this.runtime ? { runtime: this.runtime, simNow } : {}) });
     return content?.text ?? null;
   }
 }

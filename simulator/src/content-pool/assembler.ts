@@ -7,7 +7,9 @@ import { POOL_DIM_SHAPE, type Fragment, type Grammar, type GrammarSlot, type Loa
  *   （**池级覆盖优先、退回共享组件库**）→ 解析内联占位符 `{key}` / `{key:variant}` → 拼接。
  * 注入 RNG（[0,1)）即可复现；给定同一种子，输出确定。
  *
- * Phase 1 简化：片段在槽内**等权随机**抽（alignment / novelty / topicRelevance 加权待状态机层接真值）；
+ * 片段选择：alignment 软加权（说话人腔调）+ novelty 降权（窗口内用过的片段少复读，真值由调用方
+ * 经 recentlyUsed 闭包提供）+ topic 过滤（声明了 `topics` 的片段只在当前话题命中时可选，
+ * 在 fragmentsFor 源头一次生效——可填性判定/选组件/占位符全跟着走）。
  * 占位符的 faction variant 暂按基础组件名解析（faction 注册表未建，variant 限定先忽略）。
  */
 
@@ -37,6 +39,12 @@ export interface AssembleContext {
   alignmentMatchWithin?: number | undefined;
   /** 平均轴距 ≥ 此值算 mismatch（缺省 75）。 */
   alignmentMismatchBeyond?: number | undefined;
+  /** 当前话题/场景名：声明了 `topics` 的片段只在命中时可选；缺省=话题受限片段一律不可选。 */
+  topic?: string | undefined;
+  /** novelty 真值：某片段原文最近是否用过（窗口维护在调用方，如 WorldRuntime）。 */
+  recentlyUsed?: ((fragText: string) => boolean) | undefined;
+  /** 近期用过的片段权重乘数（调用方从 tuning.pools.noveltyPenalty 取）；缺省 1=不降权。 */
+  noveltyPenalty?: number | undefined;
 }
 
 /**
@@ -58,6 +66,17 @@ function alignmentMatchFactor(frag: Fragment, ctx: AssembleContext): number {
   if (avg <= (ctx.alignmentMatchWithin ?? 35)) return w.match;
   if (avg >= (ctx.alignmentMismatchBeyond ?? 75)) return w.mismatch;
   return w.neutral;
+}
+
+/** 片段综合权重：alignment 匹配 × novelty（窗口内用过的乘 noveltyPenalty，治短时间复读）。 */
+function fragWeight(frag: Fragment, ctx: AssembleContext): number {
+  const novelty = ctx.noveltyPenalty !== undefined && ctx.recentlyUsed?.(frag.text) ? ctx.noveltyPenalty : 1;
+  return alignmentMatchFactor(frag, ctx) * novelty;
+}
+
+/** 话题过滤：声明了 `topics` 的片段只在当前话题（ctx.topic）命中时可选。 */
+function topicEligible(frags: Fragment[], ctx: AssembleContext): Fragment[] {
+  return frags.filter((f) => !f.topics?.length || (ctx.topic !== undefined && f.topics.includes(ctx.topic)));
 }
 
 const SHAPES: readonly PoolShape[] = ['standalone', 'reply', 'quote'];
@@ -112,7 +131,7 @@ export function assemble(pool: Pool, ctx: AssembleContext): string | null {
 
 /** 组装并返回追溯信息（语法 + 所选片段）；供 PostingSystem 吐 poolId / entryId 轨迹。 */
 export function assembleDetailed(pool: Pool, ctx: AssembleContext): AssembleResult | null {
-  const fragmentsFor = (name: string): Fragment[] => pool.fragments?.[name] ?? ctx.pools.components[name] ?? [];
+  const fragmentsFor = (name: string): Fragment[] => topicEligible(pool.fragments?.[name] ?? ctx.pools.components[name] ?? [], ctx);
   const exprVarDefault = ctx.exprVarDefault ?? NEUTRAL_PROB;
   const optionalProb = ctx.optionalProb ?? NEUTRAL_PROB;
   const slotFillable = (s: GrammarSlot): boolean => s.components.some((c) => fragmentsFor(c).length > 0);
@@ -245,8 +264,8 @@ function pickSlot(
   const frags = fragmentsFor(component);
   if (!frags.length) return null;
   for (let i = 0; i < MAX_FRAGMENT_TRIES; i++) {
-    // 按说话人 alignment 对片段加权（无说话人时 alignmentMatchFactor 恒返回 1 = 等权）。
-    const frag = weightedPick(frags, (f) => alignmentMatchFactor(f, ctx), ctx.rng) ?? frags[0]!;
+    // 按说话人 alignment × novelty 对片段加权（无说话人/无 novelty 真值时退化为等权）。
+    const frag = weightedPick(frags, (f) => fragWeight(f, ctx), ctx.rng) ?? frags[0]!;
     const resolved = resolvePlaceholders(frag.text, fragmentsFor, ctx, 0);
     if (resolved !== null) return { raw: frag.text, text: resolved };
   }
@@ -272,8 +291,8 @@ function resolvePlaceholders(
       failed = true;
       return '';
     }
-    // 内联占位符（含两级组装里嵌套的句子角色）也按说话人 alignment 加权，使腔调差异落到实际句子上。
-    const frag = weightedPick(frags, (f) => alignmentMatchFactor(f, ctx), ctx.rng) ?? frags[0]!;
+    // 内联占位符（含两级组装里嵌套的句子角色）也按 alignment × novelty 加权，使腔调与新鲜度落到实际句子上。
+    const frag = weightedPick(frags, (f) => fragWeight(f, ctx), ctx.rng) ?? frags[0]!;
     const nested = resolvePlaceholders(frag.text, fragmentsFor, ctx, depth + 1);
     if (nested === null) {
       failed = true;

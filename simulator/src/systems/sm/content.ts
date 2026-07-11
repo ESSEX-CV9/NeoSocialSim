@@ -2,6 +2,7 @@ import type { Fragment, LoadedPools, Pool, PoolShape } from '@socialsim/shared';
 import type { TuningService } from '../../tuning/tuning-service.js';
 import type { Entity } from '../../ecs/types.js';
 import type { PostTopic, ReplyIntent } from '../../state/inner-state.js';
+import type { WorldRuntime } from './world-runtime.js';
 import { assembleDetailed, poolShape, weightedPick } from '../../content-pool/assembler.js';
 import { req } from './util.js';
 import { moodBaseline } from '../../state/param-engine.js';
@@ -93,14 +94,22 @@ export interface AssembledContent {
   mode?: string;
 }
 
-/** 用真引擎从 pool 组装一条内容（按说话人 alignment 加权选片段，让腔调可辨）；失败返回 null。 */
+/**
+ * 用真引擎从 pool 组装一条内容（按说话人 alignment 加权选片段，让腔调可辨）；失败返回 null。
+ * opts（可选）：topic=当前话题名（消费片段 `topics` 过滤）；runtime+simNow=接通 novelty 降权
+ * （窗口内全站用过的片段少复读，pools.noveltyWindowMs/noveltyPenalty）并回写使用账本。
+ */
 export function assembleFrom(
   entity: Entity,
   pool: Pool,
   rng: () => number,
   pools: LoadedPools,
   tuning: TuningService,
+  opts?: { topic?: string | undefined; runtime?: WorldRuntime; simNow?: number },
 ): AssembledContent | null {
+  const novelty = opts?.runtime && opts.simNow !== undefined
+    ? { runtime: opts.runtime, simNow: opts.simNow, windowMs: req<number>(tuning, 'pools.noveltyWindowMs') }
+    : null;
   const res = assembleDetailed(pool, {
     pools,
     rng,
@@ -111,8 +120,16 @@ export function assembleFrom(
     alignmentWeights: req<{ match: number; neutral: number; mismatch: number }>(tuning, 'pools.alignmentMatchWeight'),
     alignmentMatchWithin: req<number>(tuning, 'pools.alignmentMatchWithin'),
     alignmentMismatchBeyond: req<number>(tuning, 'pools.alignmentMismatchBeyond'),
+    ...(opts?.topic !== undefined ? { topic: opts.topic } : {}),
+    ...(novelty
+      ? {
+          recentlyUsed: (t: string) => novelty.runtime.fragmentUsedWithin(t, novelty.simNow, novelty.windowMs),
+          noveltyPenalty: req<number>(tuning, 'pools.noveltyPenalty'),
+        }
+      : {}),
   });
   if (!res) return null;
+  if (novelty) novelty.runtime.noteFragmentsUsed(res.fragments, novelty.simNow, novelty.windowMs);
   const out: AssembledContent = { text: res.text, grammar: res.grammar, poolId: pool.id };
   const scene = pool.dimensions['作品'];
   const mode = pool.dimensions['模式'];

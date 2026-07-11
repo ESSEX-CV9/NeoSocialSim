@@ -176,7 +176,7 @@ async function run(): Promise<void> {
     persist: () => {},
     recordPublished: () => {},
   };
-  const fakeRuntime = { rngFor: () => () => 0.42 };
+  const fakeRuntime = { rngFor: () => () => 0.42, fragmentUsedWithin: () => false, noteFragmentsUsed: () => {} };
   const api2 = new FakeApi();
   api2.userPosts.set('kol_c', [{ id: 'pf', likeCount: 0, replyCount: 10 }]);
   // reply 模板池 fixture（复用全局 grammars/components；折叠正文从这里拼）。
