@@ -146,28 +146,6 @@ export class AdminController {
     reply.status(204).send();
   };
 
-  // --- Content Pools ---
-
-  getContentPools = async (_req: FastifyRequest, reply: FastifyReply) => {
-    reply.send(this.service.getContentPools());
-  };
-
-  addToPool = async (
-    req: FastifyRequest<{ Body: { poolType: string; key: string; items: string[] } }>,
-    reply: FastifyReply,
-  ) => {
-    this.service.addToPool(req.body.poolType as 'scene' | 'topic', req.body.key, req.body.items);
-    reply.send({ ok: true });
-  };
-
-  clearPool = async (
-    req: FastifyRequest<{ Params: { poolType: string; key: string } }>,
-    reply: FastifyReply,
-  ) => {
-    this.service.clearPool(req.params.poolType as 'scene' | 'topic', req.params.key);
-    reply.status(204).send();
-  };
-
   // --- Users ---
 
   listUsers = async (_req: FastifyRequest, reply: FastifyReply) => {

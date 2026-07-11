@@ -1,4 +1,4 @@
-﻿# M5 acceptance: admin API + snapshot + lore + NPC profiles + topics + content-pools + LLM config.
+﻿# M5 acceptance: admin API + snapshot + lore + NPC profiles + topics + LLM config.
 # Self-contained: creates a throwaway world and registers its own test accounts, then tears
 # down (restore previous active world, delete test world). Does NOT depend on any seed world.
 $ErrorActionPreference = 'Stop'
@@ -235,21 +235,6 @@ try {
   $afterDelete = Get-Admin "$api/admin/topics"
   $exists = @($afterDelete.topics) | Where-Object { $_.id -eq $topic.id }
   Assert "topic deleted" ($exists.Count -eq 0)
-
-  # === Content Pools (legacy flat string[] admin endpoints) ===
-  Write-Output "`n--- Content Pools ---"
-  Post-Admin "$api/admin/content-pools" @{ poolType = 'scene'; key = 'test-scene'; items = @('hello', 'world', 'test') } | Out-Null
-  $pools = Get-Admin "$api/admin/content-pools"
-  Assert "scene pool created" ($pools.scenePools.'test-scene'.Count -eq 3)
-
-  Post-Admin "$api/admin/content-pools" @{ poolType = 'topic'; key = 'test-topic'; items = @('topic item 1', 'topic item 2') } | Out-Null
-  $pools2 = Get-Admin "$api/admin/content-pools"
-  Assert "topic pool created" ($pools2.topicPools.'test-topic'.Count -eq 2)
-
-  Delete-Admin "$api/admin/content-pools/scene/test-scene"
-  Delete-Admin "$api/admin/content-pools/topic/test-topic"
-  $pools3 = Get-Admin "$api/admin/content-pools"
-  Assert "pools cleared" ($null -eq $pools3.scenePools.'test-scene')
 
   # === LLM Config ===
   Write-Output "`n--- LLM Config ---"

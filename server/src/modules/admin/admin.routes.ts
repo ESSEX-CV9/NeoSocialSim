@@ -125,17 +125,6 @@ const createTopicBodySchema = {
   },
 } as const;
 
-const addToPoolBodySchema = {
-  type: 'object',
-  required: ['poolType', 'key', 'items'],
-  additionalProperties: false,
-  properties: {
-    poolType: { type: 'string' },
-    key: { type: 'string' },
-    items: { type: 'array', items: { type: 'string' } },
-  },
-} as const;
-
 const createUserBodySchema = {
   type: 'object',
   required: ['handle', 'displayName'],
@@ -219,12 +208,6 @@ const userIdParamsSchema = {
   required: ['userId'],
   properties: { userId: { type: 'string' } },
 } as const;
-const poolParamsSchema = {
-  type: 'object',
-  required: ['poolType', 'key'],
-  properties: { poolType: { type: 'string' }, key: { type: 'string' } },
-} as const;
-
 export interface AdminRoutesDeps {
   adminService: AdminService;
   loreService: LoreService;
@@ -326,19 +309,6 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRoutesDeps)
     '/api/admin/topics/:id',
     admin('删话题', 'deleteTopic', { params: idParamsSchema }),
     controller.deleteTopic,
-  );
-
-  // Content Pools
-  app.get('/api/admin/content-pools', admin('读内容池（扁平 string[]）', 'getContentPools'), controller.getContentPools);
-  app.post<{ Body: { poolType: string; key: string; items: string[] } }>(
-    '/api/admin/content-pools',
-    admin('内容池增条目', 'addToContentPool', { body: addToPoolBodySchema }),
-    controller.addToPool,
-  );
-  app.delete<{ Params: { poolType: string; key: string } }>(
-    '/api/admin/content-pools/:poolType/:key',
-    admin('清某内容池', 'clearContentPool', { params: poolParamsSchema }),
-    controller.clearPool,
   );
 
   // Users

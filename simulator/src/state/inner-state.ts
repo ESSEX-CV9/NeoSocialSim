@@ -1,7 +1,7 @@
 import type { StatusEvent } from '@socialsim/shared';
 
 /**
- * NPC 运行时内态类型（数值五层的 Mood / Relationship / Memory / Attention / Activity）。
+ * NPC 运行时内态类型（Mood / Relationship / Memory / Activity；「注意力」由 activity.targetPostId/targetUserId 表达）。
  * 忠实移植自 sim-lab `engine/types.ts`，差别仅在：用户 id 在 simulator 侧一律为 string（sim-lab 用 number），
  * 故关系 map、记忆 from/to、Beefing 对手指针均用 string。
  *
@@ -78,13 +78,6 @@ export interface Activity {
   targetPostId?: string;
   /** Beefing 盯的对手 userId。 */
   targetUserId?: string;
-}
-
-/** 注意力指针：InThread/Beefing 时不为空，决定本 tick 看哪条串/盯谁。 */
-export interface Attention {
-  kind: 'post' | 'user';
-  id: string;
-  ttl: number; // sim time absolute
 }
 
 /** 话题厌倦计数项。 */

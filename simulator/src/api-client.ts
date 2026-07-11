@@ -278,10 +278,6 @@ export class ApiClient {
     return await this.patch(`/api/admin/topics/${id}`, fields, adminToken);
   }
 
-  async getContentPools(adminToken: string): Promise<{ scenePools: Record<string, string[]>; topicPools: Record<string, string[]> }> {
-    return await this.get('/api/admin/content-pools', adminToken);
-  }
-
   async getFollowers(userId: string, token: string, limit = 50): Promise<{ items: any[] }> {
     return await this.get(`/api/users/${userId}/followers?limit=${limit}`, token);
   }

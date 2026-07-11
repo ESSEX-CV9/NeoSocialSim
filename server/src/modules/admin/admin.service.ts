@@ -286,43 +286,6 @@ export class AdminService {
     if (!topicsRepo.remove(db, id)) throw new NotFoundError(`Topic ${id} not found`);
   }
 
-  // --- Content Pools ---
-
-  getContentPools(): { scenePools: Record<string, string[]>; topicPools: Record<string, string[]> } {
-    return this.loadPools();
-  }
-
-  addToPool(poolType: 'scene' | 'topic', key: string, items: string[]): void {
-    const pools = this.loadPools();
-    const target = poolType === 'scene' ? pools.scenePools : pools.topicPools;
-    if (!target[key]) target[key] = [];
-    target[key].push(...items);
-    this.savePools(pools);
-  }
-
-  clearPool(poolType: 'scene' | 'topic', key: string): void {
-    const pools = this.loadPools();
-    const target = poolType === 'scene' ? pools.scenePools : pools.topicPools;
-    delete target[key];
-    this.savePools(pools);
-  }
-
-  private poolsPath(): string {
-    const ctx = this.worldManager.current();
-    return path.join(this.worldManager.getWorldDir(ctx.worldId), 'content-pools.json');
-  }
-
-  private loadPools(): { scenePools: Record<string, string[]>; topicPools: Record<string, string[]> } {
-    const filePath = this.poolsPath();
-    if (!fs.existsSync(filePath)) return { scenePools: {}, topicPools: {} };
-    const raw = fs.readFileSync(filePath, 'utf-8').replace(/^﻿/, '');
-    return JSON.parse(raw);
-  }
-
-  private savePools(pools: { scenePools: Record<string, string[]>; topicPools: Record<string, string[]> }): void {
-    fs.writeFileSync(this.poolsPath(), JSON.stringify(pools, null, 2), 'utf-8');
-  }
-
   listUsers(): Array<{ id: number; handle: string; displayName: string; isBot: number }> {
     const { db } = this.worldManager.current();
     return db.prepare('SELECT id, handle, display_name AS displayName, is_bot AS isBot FROM users ORDER BY id').all() as any[];

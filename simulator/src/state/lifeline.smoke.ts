@@ -141,7 +141,7 @@ try {
   const fakeEntity = {
     profile: { userId: UID, handle: HANDLE, persona },
     mood: { energy: 50, valence: 0, volatility: 30, boredom: 30, confidence: 50 },
-    relationships: new Map(), memory: [], sceneSeen: new Map(), attention: null,
+    relationships: new Map(), memory: [], sceneSeen: new Map(),
     activity: { state: 'Offline', enteredAt: NOW },
     recentEvents: [],
     scheduleOverride: { activeHours: new Array(24).fill(1), until: NOW + 24 * 3_600_000 },

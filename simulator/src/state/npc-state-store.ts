@@ -17,7 +17,7 @@ import type {
 } from '@socialsim/shared';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { Entity } from '../ecs/types.js';
-import type { Activity, Attention, Edge, MemoryEntry, Mood, PostTopic, SceneSeen, ScheduleOverride } from './inner-state.js';
+import type { Activity, Edge, MemoryEntry, Mood, PostTopic, SceneSeen, ScheduleOverride } from './inner-state.js';
 import type { AttentionTier } from '../systems/sm/attention.js';
 import { applyGapMitigation } from '../systems/sm/maintain.js';
 import { logger } from '../logger.js';
@@ -76,7 +76,6 @@ interface InnerBlob {
   relationships: [string, Edge][];
   memory: MemoryEntry[];
   sceneSeen: [string, SceneSeen][];
-  attention: Attention | null;
   activity: Activity;
   /** 近身事件流水（带原文，喂 RP 上下文）。旧行无此字段，读回缺省 []。 */
   recentEvents?: StatusEvent[];
@@ -833,7 +832,6 @@ export class NpcStateStore {
         e.relationships = new Map(blob.relationships);
         e.memory = blob.memory;
         e.sceneSeen = new Map(blob.sceneSeen);
-        e.attention = blob.attention;
         e.activity = blob.activity;
         e.recentEvents = blob.recentEvents ?? [];
         e.scheduleOverride = blob.scheduleOverride ?? null;
@@ -1215,7 +1213,6 @@ export class NpcStateStore {
       relationships: [...e.relationships.entries()],
       memory: e.memory,
       sceneSeen: [...e.sceneSeen.entries()],
-      attention: e.attention,
       activity: e.activity,
       recentEvents: e.recentEvents,
       lastPostAt: e.flags.lastPostAt,

@@ -51,7 +51,6 @@ export class EntityRegistry {
       memory: [],
       sceneSeen: new Map(),
       activity: initActivity(0),
-      attention: null,
       recentEvents: [],
       scheduleOverride: null,
       recentForms: [],
