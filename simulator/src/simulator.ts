@@ -51,6 +51,7 @@ import { runStatusManage } from './agents/status.js';
 import { applyParamOps } from './prompt/up-bridge.js';
 import { req } from './systems/sm/util.js';
 import type { System, Entity, TickContext, SimulatorConfig, DrivenAccount } from './ecs/types.js';
+import { setWorldCalendar } from './prompt/world-calendar.js';
 import type { SimulatorHeartbeat } from '@socialsim/shared';
 import { logger } from './logger.js';
 
@@ -274,6 +275,8 @@ export class Simulator {
         scale: active.meta.clock.scale,
         paused: active.meta.clock.paused,
       };
+      // 世界历法（换皮式显示）随活动世界元数据每轮刷新：提示词侧日期格式化/解析从 singleton 取。
+      setWorldCalendar(active.meta.calendar);
 
       if (!this.session || this.session.worldId !== active.meta.id) {
         await this.switchWorld(active.meta.id);

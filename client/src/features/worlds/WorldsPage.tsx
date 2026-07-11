@@ -19,6 +19,9 @@ function CreateWorldForm({ onCreated }: { onCreated: () => void }) {
     locale: 'zh-CN' as 'zh-CN' | 'en',
     scale: '1',
     calendarLabel: '公历',
+    eraName: '',
+    yearOffset: '',
+    monthNames: '',
     contentRating: 'safe' as 'safe' | 'all',
   });
   const [backgroundFlow, setBackgroundFlow] = useState(false);
@@ -33,13 +36,19 @@ function CreateWorldForm({ onCreated }: { onCreated: () => void }) {
     setBusy(true);
     setError(null);
     try {
+      const months = form.monthNames.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
       await api.createWorld({
         id: form.id,
         name: form.name,
         description: form.description,
         locale: form.locale,
         clock: { scale: Number(form.scale) || 1 },
-        calendar: { label: form.calendarLabel || '公历' },
+        calendar: {
+          label: form.calendarLabel || '公历',
+          ...(form.eraName.trim() ? { eraName: form.eraName.trim() } : {}),
+          ...(form.yearOffset.trim() && Number.isFinite(Number(form.yearOffset)) ? { yearOffset: Number(form.yearOffset) } : {}),
+          ...(months.length === 12 ? { monthNames: months } : {}),
+        },
         backgroundFlow,
         contentRating: form.contentRating,
       });
@@ -50,6 +59,9 @@ function CreateWorldForm({ onCreated }: { onCreated: () => void }) {
         locale: 'zh-CN',
         scale: '1',
         calendarLabel: '公历',
+        eraName: '',
+        yearOffset: '',
+        monthNames: '',
         contentRating: 'safe',
       });
       setBackgroundFlow(false);
@@ -91,6 +103,18 @@ function CreateWorldForm({ onCreated }: { onCreated: () => void }) {
         <label className="flex flex-1 flex-col gap-1 text-[13px] text-x-dim">
           {t('worlds.calendarLabel')}
           <input value={form.calendarLabel} onChange={set('calendarLabel')} className={inputClass} />
+        </label>
+        <label className="flex flex-1 flex-col gap-1 text-[13px] text-x-dim" title={t('worlds.eraNameHint')}>
+          {t('worlds.eraName')}
+          <input value={form.eraName} onChange={set('eraName')} placeholder={t('worlds.eraNamePlaceholder')} className={inputClass} />
+        </label>
+        <label className="flex flex-1 flex-col gap-1 text-[13px] text-x-dim" title={t('worlds.yearOffsetHint')}>
+          {t('worlds.yearOffset')}
+          <input value={form.yearOffset} onChange={set('yearOffset')} type="number" step="1" placeholder="0" className={inputClass} />
+        </label>
+        <label className="flex flex-1 flex-col gap-1 text-[13px] text-x-dim" title={t('worlds.monthNamesHint')}>
+          {t('worlds.monthNames')}
+          <input value={form.monthNames} onChange={set('monthNames')} placeholder={t('worlds.monthNamesPlaceholder')} className={inputClass} />
         </label>
         <label className="flex flex-1 flex-col gap-1 text-[13px] text-x-dim">
           {t('worlds.contentRating')}

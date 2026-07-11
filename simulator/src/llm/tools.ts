@@ -1,6 +1,8 @@
 import type { LlmImage, ToolDefinition } from './types.js';
+import { formatWorldDateTimeCompact, gregorianYearOf, isCustomCalendar } from '@socialsim/shared';
 import { LIVE_TOOL_DEFS } from './tool-defs.js';
 import { shapeSearchResults } from './media-tools.js';
+import { worldCalendar } from '../prompt/world-calendar.js';
 import type { ApiClient } from '../api-client.js';
 
 /**
@@ -42,23 +44,27 @@ export interface ToolExecutorOptions {
  * 工具入参的模拟世界日期字符串 → 模拟时间 ms。格式 `YYYY-MM-DD` 或 `YYYY-MM-DD HH:mm`。
  * 手动按**本地时区**拆解（与提示词里 fmtSimTime 的口径一致）——不能用 Date.parse：
  * 纯日期串它按 UTC 解析，会跟提示词显示的时刻差出一个时区。无法解析返回 undefined（工具容错跳过该过滤）。
+ * 自定义历法世界（换皮式）：LLM 在上下文里看到的是「纪元名+世界年份」（fmtSimDateTime 产出），
+ * 回填的日期按同一口径解读——剥可选的纪元名前缀、世界年份换回公历年再拆。
  */
 export function parseSimDate(input: unknown): number | undefined {
   if (typeof input !== 'string') return undefined;
-  const m = input.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?$/);
+  let s = input.trim();
+  const cal = worldCalendar();
+  if (cal?.eraName && s.startsWith(cal.eraName)) s = s.slice(cal.eraName.length).trim();
+  const m = s.match(/^(\d{1,4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?$/);
   if (!m) return undefined;
+  const year = isCustomCalendar(cal) ? gregorianYearOf(Number(m[1]), cal) : Number(m[1]);
   const ts = new Date(
-    Number(m[1]), Number(m[2]) - 1, Number(m[3]),
+    year, Number(m[2]) - 1, Number(m[3]),
     m[4] !== undefined ? Number(m[4]) : 0, m[5] !== undefined ? Number(m[5]) : 0,
   ).getTime();
   return Number.isFinite(ts) ? ts : undefined;
 }
 
-/** 帖子时间给 LLM 看的形态（含年份——长尾检索翻的就是几个月前）。 */
+/** 帖子时间给 LLM 看的形态（含年份——长尾检索翻的就是几个月前）；自定义历法世界为「纪元名+世界年份」。 */
 export function fmtSimDateTime(ms: number): string {
-  const d = new Date(ms);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return formatWorldDateTimeCompact(ms, worldCalendar());
 }
 
 /**

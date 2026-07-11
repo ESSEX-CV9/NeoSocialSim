@@ -1,4 +1,4 @@
-import type { PostView, UserSummary } from '@socialsim/shared';
+import { formatWorldDate, isCustomCalendar, type CalendarConfig, type PostView, type UserSummary } from '@socialsim/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -18,6 +18,7 @@ import { MediaGrid } from './MediaGrid';
 import { TimeAgo } from './TimeAgo';
 import { UserHoverCard } from './UserHoverCard';
 import { useViewTracking } from './useViewTracking';
+import { useCalendar } from '../world/useCalendar';
 
 interface PostCardProps {
   post: PostView;
@@ -37,11 +38,17 @@ interface PostCardProps {
   onDeleted?: (id: number) => void;
 }
 
-/** 详情页时间行：「下午10:13 · 2026年7月2日」/「10:13 PM · Jul 2, 2026」（模拟时间） */
-function formatDetailTime(ms: number, locale: string): string {
+/** 详情页时间行：「下午10:13 · 2026年7月2日」/「10:13 PM · Jul 2, 2026」（模拟时间）；自定义历法世界日期换世界历法。 */
+function formatDetailTime(ms: number, locale: string, cal?: CalendarConfig): string {
   const d = new Date(ms);
   const mm = String(d.getMinutes()).padStart(2, '0');
   const h12 = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
+  if (isCustomCalendar(cal)) {
+    const ap = d.getHours() < 12 ? (locale === 'zh-CN' ? '上午' : 'AM') : (locale === 'zh-CN' ? '下午' : 'PM');
+    return locale === 'zh-CN'
+      ? `${ap}${h12}:${mm} · ${formatWorldDate(ms, cal)}`
+      : `${h12}:${mm} ${ap} · ${formatWorldDate(ms, cal)}`;
+  }
   if (locale === 'zh-CN') {
     const ap = d.getHours() < 12 ? '上午' : '下午';
     return `${ap}${h12}:${mm} · ${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
@@ -64,6 +71,7 @@ export function PostCard({
 }: PostCardProps) {
   const { user, setUser } = useAuth();
   const { t, locale } = useI18n();
+  const calendar = useCalendar();
   const fmtCount = useFormatCount();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -251,7 +259,7 @@ export function PostCard({
         {post.quoted && <QuotedCard quoted={post.quoted} />}
         {/* 时间 · 日期 · 浏览量行 */}
         <div className="mt-4 border-b border-x-border pb-4 text-[15px] text-x-dim">
-          {formatDetailTime(post.createdAt, locale)}
+          {formatDetailTime(post.createdAt, locale, calendar)}
           <span className="px-1">·</span>
           <span className="font-bold text-x-text">{fmtCount(post.viewCount)}</span>{' '}
           {t('post.views')}

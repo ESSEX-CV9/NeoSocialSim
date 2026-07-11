@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { WorldMeta } from '@socialsim/shared';
+import type { CalendarConfig, WorldMeta } from '@socialsim/shared';
 import type { CreateWorldInput } from '../../core/world/world-manager.js';
 import type { WorldsService } from './worlds.service.js';
 
@@ -31,7 +31,7 @@ export class WorldsController {
         description?: string;
         locale?: WorldMeta['locale'];
         contentRating?: WorldMeta['contentRating'];
-        calendar?: { label: string };
+        calendar?: CalendarConfig;
         backgroundFlow?: boolean;
       };
     }>,

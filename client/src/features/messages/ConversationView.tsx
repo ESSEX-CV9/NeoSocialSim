@@ -1,4 +1,4 @@
-import type { MessageView } from '@socialsim/shared';
+import { formatWorldDate, isCustomCalendar, type MessageView } from '@socialsim/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -14,10 +14,12 @@ import { ConversationInfoModal } from './ConversationInfoModal';
 import { useDmStream } from './DmStreamContext';
 import { MessageBubble } from './MessageBubble';
 import { MessageComposer } from './MessageComposer';
+import { useCalendar } from '../../world/useCalendar';
 
 /** 会话视图：头部对方信息 + 消息区（倒序取升序展示）+ 输入框/请求横幅/屏蔽提示 */
 export function ConversationView({ conversationId }: { conversationId: number }) {
   const { t, locale } = useI18n();
+  const calendar = useCalendar();
   const { user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -133,15 +135,17 @@ export function ConversationView({ conversationId }: { conversationId: number })
 
   const other = detail.otherParticipant;
 
-  // 渲染消息 + 跨天日期分隔条
+  // 渲染消息 + 跨天日期分隔条（自定义历法世界按世界历法显示）
   const rows: ReactNode[] = [];
   let lastDay = '';
   for (const m of ordered) {
-    const day = new Date(m.createdAt).toLocaleDateString(locale, {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
+    const day = isCustomCalendar(calendar)
+      ? formatWorldDate(m.createdAt, calendar)
+      : new Date(m.createdAt).toLocaleDateString(locale, {
+          year: 'numeric',
+          month: 'long',
+          day: 'numeric',
+        });
     if (day !== lastDay) {
       lastDay = day;
       rows.push(

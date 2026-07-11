@@ -1,4 +1,4 @@
-import type { MediaView, UserProfile, VerifiedType } from '@socialsim/shared';
+import { formatWorldYearMonth, isCustomCalendar, type MediaView, type UserProfile, type VerifiedType } from '@socialsim/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -18,6 +18,7 @@ import { professionLabel } from '../../i18n/professions';
 import { useFormatCount } from '../../i18n/formatCount';
 import { useI18n } from '../../i18n/I18nContext';
 import { EditProfileModal } from './EditProfileModal';
+import { useCalendar } from '../../world/useCalendar';
 
 type ProfileTab = 'posts' | 'replies' | 'media' | 'likes';
 
@@ -136,6 +137,7 @@ export function ProfilePage() {
   const { handle = '' } = useParams();
   const { user: viewer, setUser } = useAuth();
   const { t, locale } = useI18n();
+  const calendar = useCalendar();
   const fmt = useFormatCount();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -250,10 +252,12 @@ export function ProfilePage() {
     }
   };
 
-  const joinedDate = new Date(u.createdAt).toLocaleDateString(locale, {
-    year: 'numeric',
-    month: 'long',
-  });
+  const joinedDate = isCustomCalendar(calendar)
+    ? formatWorldYearMonth(u.createdAt, calendar)
+    : new Date(u.createdAt).toLocaleDateString(locale, {
+        year: 'numeric',
+        month: 'long',
+      });
 
   const activeList = tab === 'replies' ? replies : tab === 'likes' ? likes : null;
 
@@ -407,10 +411,12 @@ export function ProfilePage() {
                             <i className="ri-calendar-check-line text-[20px] text-x-dim" />
                             <span>
                               {t('verify.since', {
-                                date: new Date(u.verifiedAt).toLocaleDateString(locale, {
-                                  year: 'numeric',
-                                  month: 'long',
-                                }),
+                                date: isCustomCalendar(calendar)
+                                  ? formatWorldYearMonth(u.verifiedAt, calendar)
+                                  : new Date(u.verifiedAt).toLocaleDateString(locale, {
+                                      year: 'numeric',
+                                      month: 'long',
+                                    }),
                               })}
                             </span>
                           </div>

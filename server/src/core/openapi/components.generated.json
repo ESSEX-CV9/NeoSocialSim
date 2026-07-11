@@ -890,13 +890,28 @@
       "label": {
         "type": "string",
         "description": "历法名称，如 \"公历\" / \"天元历\""
+      },
+      "yearOffset": {
+        "type": "number",
+        "description": "年份换算：世界年份 = 公历年份 − 此偏移（如 2026 − 1684 = 天元 342 年）。缺省 0。"
+      },
+      "eraName": {
+        "type": "string",
+        "description": "纪元/年号名，显示在年份前（如 \"天元\"）。"
+      },
+      "monthNames": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "12 个月的自定义显示名（如 [\"初阳月\", …]；必须恰好 12 项才生效）。"
       }
     },
     "required": [
       "label"
     ],
     "additionalProperties": false,
-    "description": "仅用于展示的历法配置，如修真世界的\"天元历\""
+    "description": "历法配置（换皮式：时间骨架保持公历——一天 24 小时、一年 12 个月，自定义的只是**显示**）。 全部可选字段缺省 = 按公历显示；任一自定义字段生效即\"自定义历法\"（见 shared/calendar.ts 助手）。"
   },
   "ContentRating": {
     "type": "string",

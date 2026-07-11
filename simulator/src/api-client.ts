@@ -17,9 +17,13 @@ export interface LoginResult {
 /** 活动世界 npc 档案 = 被驱动账号的完整驱动配置（GET /api/admin/npc-profiles 形态）。 */
 export type NpcProfileDto = NpcProfile;
 
-/** GET /api/admin/worlds/active 形态：含世界 id 与时钟（流速/暂停态）。 */
+/** GET /api/admin/worlds/active 形态：含世界 id、时钟（流速/暂停态）与历法。 */
 export interface ActiveWorld {
-  meta: { id: string; clock: { simTimeMs: number; scale: number; paused: boolean } };
+  meta: {
+    id: string;
+    clock: { simTimeMs: number; scale: number; paused: boolean };
+    calendar?: { label: string; yearOffset?: number; eraName?: string; monthNames?: string[] };
+  };
   simTimeMs: number;
 }
 

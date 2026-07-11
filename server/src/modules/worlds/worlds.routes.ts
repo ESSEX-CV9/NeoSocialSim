@@ -6,6 +6,19 @@ import { WorldsService } from './worlds.service.js';
 
 const TAG = 'worlds';
 
+// 历法（换皮式，见 shared CalendarConfig）：名称 + 年份偏移 + 纪元名 + 12 个月份名。
+const calendarSchema = {
+  type: 'object',
+  required: ['label'],
+  additionalProperties: false,
+  properties: {
+    label: { type: 'string', minLength: 1, maxLength: 50 },
+    yearOffset: { type: 'integer' },
+    eraName: { type: 'string', maxLength: 20 },
+    monthNames: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 20 }, minItems: 12, maxItems: 12 },
+  },
+} as const;
+
 const createWorldBodySchema = {
   type: 'object',
   required: ['id', 'name'],
@@ -25,14 +38,7 @@ const createWorldBodySchema = {
         paused: { type: 'boolean' },
       },
     },
-    calendar: {
-      type: 'object',
-      required: ['label'],
-      additionalProperties: false,
-      properties: {
-        label: { type: 'string', minLength: 1, maxLength: 50 },
-      },
-    },
+    calendar: calendarSchema,
     backgroundFlow: { type: 'boolean' },
   },
 } as const;
@@ -45,12 +51,7 @@ const updateMetaBodySchema = {
     description: { type: 'string', maxLength: 2000 },
     locale: { type: 'string', enum: ['zh-CN', 'en'] },
     contentRating: { type: 'string', enum: ['safe', 'all'] },
-    calendar: {
-      type: 'object',
-      required: ['label'],
-      additionalProperties: false,
-      properties: { label: { type: 'string', minLength: 1, maxLength: 50 } },
-    },
+    calendar: calendarSchema,
     backgroundFlow: { type: 'boolean' },
   },
 } as const;

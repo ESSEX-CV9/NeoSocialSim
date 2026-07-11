@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ClockState, WorldMeta, WorldSummary } from '@socialsim/shared';
+import type { CalendarConfig, ClockState, WorldMeta, WorldSummary } from '@socialsim/shared';
 import { SimClock } from '../clock/clock.js';
 import { openDb, type WorldDb } from '../db/database.js';
 import { migrate } from '../db/migrations.js';
@@ -27,7 +27,7 @@ export interface CreateWorldInput {
   locale?: WorldMeta['locale'];
   /** 模拟时间起点与流速，默认：从现实当前时刻开始、1 倍速 */
   clock?: Partial<ClockState>;
-  calendar?: { label: string };
+  calendar?: CalendarConfig;
   /** 后台世界继续流逝（缺省关）。 */
   backgroundFlow?: boolean;
   contentRating?: WorldMeta['contentRating'];
@@ -213,7 +213,7 @@ export class WorldManager {
     description?: string;
     locale?: WorldMeta['locale'];
     contentRating?: WorldMeta['contentRating'];
-    calendar?: { label: string };
+    calendar?: CalendarConfig;
     backgroundFlow?: boolean;
   }): WorldMeta {
     if (!this.exists(worldId)) throw new NotFoundError(`世界 "${worldId}" 不存在`);

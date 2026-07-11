@@ -9,10 +9,19 @@ export interface ClockState {
   savedAtRealMs?: number;
 }
 
-/** 仅用于展示的历法配置，如修真世界的"天元历" */
+/**
+ * 历法配置（换皮式：时间骨架保持公历——一天 24 小时、一年 12 个月，自定义的只是**显示**）。
+ * 全部可选字段缺省 = 按公历显示；任一自定义字段生效即"自定义历法"（见 shared/calendar.ts 助手）。
+ */
 export interface CalendarConfig {
   /** 历法名称，如 "公历" / "天元历" */
   label: string;
+  /** 年份换算：世界年份 = 公历年份 − 此偏移（如 2026 − 1684 = 天元 342 年）。缺省 0。 */
+  yearOffset?: number;
+  /** 纪元/年号名，显示在年份前（如 "天元"）。 */
+  eraName?: string;
+  /** 12 个月的自定义显示名（如 ["初阳月", …]；必须恰好 12 项才生效）。 */
+  monthNames?: string[];
 }
 
 /** 世界级内容分级默认值：safe = 仅全年龄；all = 不过滤（R-18G 由实例配置单独把门） */

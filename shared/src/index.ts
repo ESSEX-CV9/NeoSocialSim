@@ -22,3 +22,4 @@ export * from './types/ambient.js';
 export * from './types/agent-prompts.js';
 export * from './types/scheduled.js';
 export * from './handle-guard.js';
+export * from './calendar.js';

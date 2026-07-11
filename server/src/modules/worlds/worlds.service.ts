@@ -1,4 +1,4 @@
-import type { ActiveWorldInfo, ClockState, WorldMeta, WorldSummary } from '@socialsim/shared';
+import type { ActiveWorldInfo, CalendarConfig, ClockState, WorldMeta, WorldSummary } from '@socialsim/shared';
 import type { CreateWorldInput, SnapshotInfo, WorldManager } from '../../core/world/world-manager.js';
 
 /** 世界管理的业务入口。本模块没有 repo——数据落在文件系统，由 WorldManager 承担。 */
@@ -28,7 +28,7 @@ export class WorldsService {
     description?: string;
     locale?: WorldMeta['locale'];
     contentRating?: WorldMeta['contentRating'];
-    calendar?: { label: string };
+    calendar?: CalendarConfig;
     backgroundFlow?: boolean;
   }): WorldMeta {
     return this.worldManager.updateMeta(worldId, patch);

@@ -3,7 +3,9 @@ import type { ApiClient } from '../api-client.js';
 import type { Entity } from '../ecs/types.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { WorldPost } from '../systems/sm/world-view.js';
+import { formatWorldMonthDay } from '@socialsim/shared';
 import { req } from '../systems/sm/util.js';
+import { worldCalendar } from './world-calendar.js';
 
 /**
  * RP/CA 上下文的「近期窗口」装配（设计 docs/llm-layer/m5-context-assembly.md §3.1 必给块）：
@@ -138,12 +140,12 @@ function toEntry(p: WorldPost, entity: Entity): ThreadEntry {
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
 
-/** 模拟时间 → 「M-D 周X HH:mm」。 */
+/** 模拟时间 → 「M-D 周X HH:mm」；自定义历法世界月份换显示名（「杏月15日 周X HH:mm」）。 */
 export function fmtSimTime(ms: number): string {
   const d = new Date(ms);
   const hh = String(d.getHours()).padStart(2, '0');
   const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${d.getMonth() + 1}-${d.getDate()} ${WEEKDAYS[d.getDay()]} ${hh}:${mm}`;
+  return `${formatWorldMonthDay(ms, worldCalendar())} ${WEEKDAYS[d.getDay()]} ${hh}:${mm}`;
 }
 
 /** 自我时间线块正文（旧→新）。[帖 N] 是帖子 id，供回合工具指认（如引用自己的旧帖）。 */
