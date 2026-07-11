@@ -173,12 +173,12 @@ async function run(): Promise<void> {
   api.worldPosts.set('x1', { id: 'x1', authorId: 8001, authorHandle: 'bob', content: '薙刀也就那样吧', replyToId: 'x0' });
   const intent3 = { id: 'i3', dueAt: NOW, note: '回一下那条阴阳怪气', status: 'pending' as const, createdAt: NOW };
   store.upsertIntent(UID, intent3);
-  // 故意抄上下文标注全文「[帖 x1]」——工具边界须归一化（活世界实测 LLM 就这么填）
-  provider.script = [[{ type: 'tool_use', id: 'r5', name: 'submit_reply', input: { content: '那样是哪样，说来听听？', replyToId: '[帖 x1]' } }]];
+  // 故意抄上下文标注全文「[post x1]」——工具边界须归一化（活世界实测 LLM 就这么填）
+  provider.script = [[{ type: 'tool_use', id: 'r5', name: 'submit_reply', input: { content: '那样是哪样，说来听听？', replyToId: '[post x1]' } }]];
   provider.calls = 0;
   const out3 = await rounds.runRound(e, ctx, { kind: 'intent', intent: intent3 });
   const lastReply = api.posts[api.posts.length - 1]!;
-  ok(out3?.postId !== undefined && lastReply.replyToId === 'x1' && lastReply.quoteOfId === undefined, '意向回合也能挂串（submit_reply，形态归她不归触发类型）；「[帖 x1]」被归一化为 x1');
+  ok(out3?.postId !== undefined && lastReply.replyToId === 'x1' && lastReply.quoteOfId === undefined, '意向回合也能挂串（submit_reply，形态归她不归触发类型）；「[post x1]」被归一化为 x1');
   ok(e.recentEvents.some((ev) => ev.kind === 'own_reply_sent' && ev.description.includes('@bob') && ev.postId === out3?.postId), '挂串产出的事件按回复形态描述且带 postId');
 
   provider.script = [[{ type: 'tool_use', id: 'r6', name: 'submit_post', input: { content: '统一回复下：人没事，在赶工。' } }]];
@@ -264,10 +264,10 @@ async function run(): Promise<void> {
   ok(outB?.declined !== undefined, '闲逛回合跑通（decline 是常态产出）');
   {
     const sys = provider.lastSystem;
-    ok(sys.includes('<feed>') && sys.includes('[帖 hp1]') && sys.includes('老吴 (@realwu)'), 'feed 块进提示词（<feed> 段 + [帖 N] + 昵称 (@handle)）');
+    ok(sys.includes('<feed>') && sys.includes('[post hp1]') && sys.includes('老吴 (@realwu)'), 'feed 块进提示词（<feed> 段 + [post N] + 昵称 (@handle)）');
     ok(sys.includes('朋友X (@friendx) 转发了'), '关注流的转发条目渲染「谁转发了」');
     ok(!sys.includes('我自己的帖不该出现'), '自己的帖不进 feed');
-    ok(sys.includes('全局补足帖') && sys.indexOf('[帖 hp1]') < sys.indexOf('[帖 gp1]'), '全局流补足去重、关注流在前');
+    ok(sys.includes('全局补足帖') && sys.indexOf('[post hp1]') < sys.indexOf('[post gp1]'), '全局流补足去重、关注流在前');
     ok(sys.includes('scrolling'), '闲逛任务块：没有义务、划过是常态（task 在 system 块流里）');
   }
 

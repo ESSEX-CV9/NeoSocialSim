@@ -62,7 +62,7 @@ export interface StatusEvent {
   fromHandle?: string;
   /**
    * 事件关联的帖子 id（回复/引用/点赞的那条帖，或自己发出的帖）。
-   * 进提示词渲染为「[帖 N]」——RP 回合的工具（submit_reply/submit_quote/like_post）凭它指认对象。
+   * 进提示词渲染为「[post N]」——RP 回合的工具（submit_reply/submit_quote/like_post）凭它指认对象。
    */
   postId?: string;
 }

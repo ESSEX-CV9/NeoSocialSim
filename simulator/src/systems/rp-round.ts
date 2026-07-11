@@ -65,11 +65,12 @@ interface RoundOutcome {
 }
 
 /**
- * 工具入参的帖子 id 归一化：LLM 常把上下文标注 `[帖 25]` 整段抄进参数——
- * 剥掉括号/「帖」字/空白，只留 id 本体（'[帖 25]' / '帖 25' / ' 25 ' → '25'）。
+ * 工具入参的帖子 id 归一化：LLM 常把上下文标注 `[post 25]` 整段抄进参数——
+ * 剥掉括号/前缀词（post，兼容旧「帖」）/空白，只留 id 本体
+ * （'[post 25]' / 'post25' / '帖 25' / ' 25 ' → '25'）。
  */
 export function normalizePostRef(input: unknown): string {
-  return String(input ?? '').replace(/[[\]【】\s]/g, '').replace(/^帖/, '');
+  return String(input ?? '').replace(/[[\]【】\s]/g, '').replace(/^(post|帖)/i, '');
 }
 
 export const ROUND_MECHANICS = `This is one round of you being online. You may publish at most one thing
@@ -80,7 +81,7 @@ this round, through exactly one of:
 - submit_quote — quote a post onto your own feed with your comment, seen
   by all your followers.
 A tool call is you tapping 发布 on your phone — text outside tool calls
-is never seen by anyone. Every post in the context is labeled [帖 N];
+is never seen by anyone. Every post in the context is labeled [post N];
 that N is the id you use to reply, quote or like.
 You may also, any number of times: like_post to like something,
 repost_post to reshare a post onto your feed as-is (when you have your
@@ -114,12 +115,12 @@ export function roundToolDefs(): ToolDefinition[] {
     {
       name: 'submit_reply',
       description:
-        'Reply under an existing post — seen only by people who open the thread. Works on any post: someone\'s reply (nested), or your own post (a follow-up). replyToId is the N from the [帖 N] label. One submit_* call per round.',
+        'Reply under an existing post — seen only by people who open the thread. Works on any post: someone\'s reply (nested), or your own post (a follow-up). replyToId is the N from the [post N] label. One submit_* call per round.',
       input_schema: {
         type: 'object',
         properties: {
           content: { type: 'string', description: 'reply text (≤280 chars)' },
-          replyToId: { type: 'string', description: 'id of the post being replied to (the N from [帖 N])' },
+          replyToId: { type: 'string', description: 'id of the post being replied to (the N from [post N])' },
         },
         required: ['content', 'replyToId'],
       },
@@ -127,12 +128,12 @@ export function roundToolDefs(): ToolDefinition[] {
     {
       name: 'submit_quote',
       description:
-        'Quote a post onto your own feed with your comment — all your followers see it. The public way to respond or spotlight a fan. quoteOfId is the N from [帖 N]. One submit_* call per round.',
+        'Quote a post onto your own feed with your comment — all your followers see it. The public way to respond or spotlight a fan. quoteOfId is the N from [post N]. One submit_* call per round.',
       input_schema: {
         type: 'object',
         properties: {
           content: { type: 'string', description: 'your comment (≤280 chars)' },
-          quoteOfId: { type: 'string', description: 'id of the quoted post (the N from [帖 N])' },
+          quoteOfId: { type: 'string', description: 'id of the quoted post (the N from [post N])' },
         },
         required: ['content', 'quoteOfId'],
       },
@@ -160,13 +161,13 @@ export function roundToolDefs(): ToolDefinition[] {
     },
     {
       name: 'like_post',
-      description: 'Like a post. postId is the N from the [帖 N] label.',
+      description: 'Like a post. postId is the N from the [post N] label.',
       input_schema: { type: 'object', properties: { postId: { type: 'string' } }, required: ['postId'] },
     },
     {
       name: 'repost_post',
       description:
-        'Reshare a post onto your feed exactly as it is — all your followers see it, credited to its author. Use it when the post speaks for itself; when you want to add your own words, use submit_quote instead. postId is the N from [帖 N].',
+        'Reshare a post onto your feed exactly as it is — all your followers see it, credited to its author. Use it when the post speaks for itself; when you want to add your own words, use submit_quote instead. postId is the N from [post N].',
       input_schema: { type: 'object', properties: { postId: { type: 'string' } }, required: ['postId'] },
     },
     {
@@ -344,7 +345,7 @@ export class RpRoundRunner {
                 } else {
                   const rawId = normalizePostRef(name === 'submit_reply' ? input.replyToId : input.quoteOfId);
                   const targetPost = rawId ? await ctx.view.postById(rawId) : undefined;
-                  if (!targetPost) return JSON.stringify({ error: `找不到帖「${rawId}」——上下文里 [帖 N] 的 N 就是 id，只填 N 本身` });
+                  if (!targetPost) return JSON.stringify({ error: `找不到帖「${rawId}」——上下文里 [post N] 的 N 就是 id，只填 N 本身` });
                   outcome.submittedShape = name === 'submit_reply' ? 'reply' : 'quote';
                   outcome.submittedTargetId = targetPost.id;
                   if (name === 'submit_reply') replyRootId = targetPost.rootId;
@@ -374,14 +375,14 @@ export class RpRoundRunner {
               }
               case 'like_post': {
                 const post = await ctx.view.postById(normalizePostRef(input.postId));
-                if (!post) return JSON.stringify({ error: '找不到该帖——上下文里 [帖 N] 的 N 就是 id，只填 N 本身' });
+                if (!post) return JSON.stringify({ error: '找不到该帖——上下文里 [post N] 的 N 就是 id，只填 N 本身' });
                 await doLike(entity, post, ctx);
                 outcome.likes++;
                 return JSON.stringify({ ok: true });
               }
               case 'repost_post': {
                 const post = await ctx.view.postById(normalizePostRef(input.postId));
-                if (!post) return JSON.stringify({ error: '找不到该帖——上下文里 [帖 N] 的 N 就是 id，只填 N 本身' });
+                if (!post) return JSON.stringify({ error: '找不到该帖——上下文里 [post N] 的 N 就是 id，只填 N 本身' });
                 if (post.authorId === entity.profile.userId) return JSON.stringify({ error: '不能转发自己的帖（想补充用 submit_post 接着说）' });
                 const done = await doRepost(entity, post, ctx);
                 if (done) outcome.reposts++;

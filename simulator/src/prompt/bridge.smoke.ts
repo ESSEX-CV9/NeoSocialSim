@@ -120,8 +120,8 @@ try {
   ok(pl.sections.find((s) => s.title === '最近发生在你身上的')?.text.includes('@bob 回复了你') === true, '近身事件块进提示词（带原文）');
   ok(!pl.system.includes('陈年旧帖'), '窗口外（超 48 模拟小时）的近身事件被滤掉');
   ok(pl.sections.some((s) => s.title === '这串对话的来龙去脉') && pl.system.includes('快了快了别催'), '串上文块含路径与自己在串里的发言');
-  ok(pl.system.includes('[帖 70]') && pl.system.includes('[帖 77]'), '自我时间线与串上文带 [帖 N] 标注（回合工具凭它指认对象）');
-  ok(pl.sections.find((s) => s.title === '最近发生在你身上的')?.text.includes('[帖 77]') === true, '带 postId 的近身事件渲染 [帖 N]');
+  ok(pl.system.includes('[post 70]') && pl.system.includes('[post 77]'), '自我时间线与串上文带 [post N] 标注（回合工具凭它指认对象）');
+  ok(pl.sections.find((s) => s.title === '最近发生在你身上的')?.text.includes('[post 77]') === true, '带 postId 的近身事件渲染 [post N]');
   ok(pl.sections.some((s) => s.title === '当下'), '当下语境块进提示词（模拟时间+活动状态）');
   ok(!prompt.sections.some((s) => s.title === '当下'), '不传 live 不出近期窗口块');
   e.recentEvents.length = 0;

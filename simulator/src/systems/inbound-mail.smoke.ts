@@ -118,7 +118,7 @@ async function run(): Promise<void> {
   const replyEv = e.recentEvents.find((x) => x.kind === 'reply_received');
   ok(replyEv?.description.includes('想看实物') === true, '事件描述带帖子全文（不用 100 字截断的 excerpt）');
   ok(replyEv?.fromHandle === 'fan' && replyEv?.fromUserId === '2', '事件带来人（Status 查好感用）');
-  ok(replyEv?.postId === '100', '事件带 postId（提示词渲染 [帖 N]，回合工具凭它指认对象）');
+  ok(replyEv?.postId === '100', '事件带 postId（提示词渲染 [post N]，回合工具凭它指认对象）');
   const likeEv = e.recentEvents.find((x) => x.kind === 'like_received');
   ok(!!likeEv && !e.flags.pendingStatusEvents.some((x) => x.kind === 'like_received'), '点赞只进流水不进 Status 批');
   ok(e.flags.pendingStatusEvents.some((x) => x.kind === 'reply_received'), '回复进 Status 批');
