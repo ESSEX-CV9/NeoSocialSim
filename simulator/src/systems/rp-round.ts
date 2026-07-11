@@ -17,6 +17,7 @@ import { assembleLiveContext } from '../prompt/live-context.js';
 import { buildPersonaPrompt, readCharacterProfile, type PromptTarget } from '../prompt/persona-prompt.js';
 import { runContextAssembly } from '../agents/ca.js';
 import { commitPost } from './sm/commit.js';
+import { dossierFor } from '../state/player-profile.js';
 import { pickPostTopic } from './sm/topic-registry.js';
 import { resolveTopPostTier, scheduleCascadeForPost } from './sm/cascade.js';
 import { doLike, doRepost } from './sm/reply.js';
@@ -39,7 +40,9 @@ import { logger } from '../logger.js';
 
 export type RoundTrigger =
   | { kind: 'intent'; intent: LifeIntent }
-  | { kind: 'react'; ev: StatusEvent; parent: WorldPost };
+  | { kind: 'react'; ev: StatusEvent; parent: WorldPost }
+  /** 闲逛回合（m5-player-presence.md §1.2）：没有任务，就是刷手机——看到什么理不理全归她，decline 是常态。 */
+  | { kind: 'browse' };
 
 interface RoundOutcome {
   submitted?: string;
@@ -204,6 +207,37 @@ export class RpRoundRunner {
     this.fire(entity, ctx, { kind: 'react', ev, parent });
   }
 
+  /** 上次闲逛回合的真实时刻（每号，瞬态——真实间隔闸；重启重排无害）。 */
+  private lastBrowseRealMs = new Map<string, number>();
+
+  /**
+   * 闲逛回合闹钟（m5-player-presence.md §1.2）：她在 Browsing 态（在线且在刷）时按节律唤起一个
+   * 没有任务的回合——刷手机，理不理归她。两道闸与 GM/内容节奏同一原则：
+   * 模拟日配额给世界手感（browsePerSimDay 期望值、随机间隔展开），真实间隔给烧钱上界
+   * （browseMinRealIntervalMinutes——时钟 20 倍 ≠ 回合 20 倍）。
+   * 闹钟落 flags.nextBrowseAtSim（瞬态）：首见先排不跑（开世界不齐射）；无 LLM 时照常推进闹钟（静默跳过）。
+   */
+  maybeRunBrowse(entity: Entity, ctx: EngineCtx, rng: () => number): void {
+    const perDay = req<number>(this.tuning, 'life.rpRound.browsePerSimDay');
+    if (perDay <= 0) return;
+    const gapMs = (24 * 3_600_000 / perDay) * (0.5 + rng()); // 期望间隔 × [0.5, 1.5) 抖动
+    if (entity.flags.nextBrowseAtSim <= 0) {
+      entity.flags.nextBrowseAtSim = ctx.simNow + gapMs;
+      return;
+    }
+    if (ctx.simNow < entity.flags.nextBrowseAtSim) return;
+    if (this.inflight.has(entity.profile.userId) || entity.flags.agentBusy) return;
+
+    // 真实间隔闸：不够间隔不跑也不推闹钟（闸一过即补跑，与 GM 被拦不丢事件同姿势）。
+    const now = Date.now();
+    const minRealMs = req<number>(this.tuning, 'life.rpRound.browseMinRealIntervalMinutes') * 60_000;
+    if (now - (this.lastBrowseRealMs.get(entity.profile.userId) ?? 0) < minRealMs) return;
+
+    entity.flags.nextBrowseAtSim = ctx.simNow + gapMs;
+    this.lastBrowseRealMs.set(entity.profile.userId, now);
+    this.fire(entity, ctx, { kind: 'browse' });
+  }
+
   private fire(entity: Entity, ctx: EngineCtx, trigger: RoundTrigger): void {
     if (this.inflight.has(entity.profile.userId) || entity.flags.agentBusy) return;
     this.inflight.add(entity.profile.userId);
@@ -240,18 +274,22 @@ export class RpRoundRunner {
         : undefined;
       const task = trigger.kind === 'intent'
         ? `Your own plan is due: you meant to post about 「${trigger.intent.note}」${boundLine ? ` (tied to 「${boundLine.title}」)` : ''}. Write and post it if you still want to — changing your mind is fine too.`
-        : `${target ? `${target.displayName ? `${target.displayName} (@${target.handle})` : `@${target.handle}`} ` : 'Someone '}replied to you (thread above). Whether and how to respond is yours to decide.`;
+        : trigger.kind === 'browse'
+          ? 'You have a spare moment and you are scrolling your feed (the feed section above is what your phone shows right now). No task, no obligation — if something genuinely catches you, react to it or say something of your own; a real person scrolls past almost everything, so declining is the most common way this ends.'
+          : `${target ? `${target.displayName ? `${target.displayName} (@${target.handle})` : `@${target.handle}`} ` : 'Someone '}replied to you (thread above). Whether and how to respond is yours to decide.`;
 
-      // CA 备料（同实时发帖路径：档案员翻窗口之外的增量）。
+      // CA 备料（同实时发帖路径：档案员翻窗口之外的增量）。对方有玩家档案则随简报入 CA（隔离关卡在 CA）。
       let material = '';
       const ca = this.llm.resolve('ca');
       if (ca) {
+        const dossier = target ? dossierFor(this.dataDir, worldId, target.handle, target.displayName) : undefined;
         try {
           const r = await runContextAssembly(ca.provider, ca.model, this.scheduler, this.api, this.adminToken, this.tuning, this.store, {
             entity,
             personaText: readCharacterProfile(this.dataDir, worldId, handle),
             live,
             taskDetail: task,
+            ...(dossier ? { counterpartDossier: dossier } : {}),
           }, { trace: this.trace, simNow: ctx.simNow });
           material = r.material;
         } catch (err) {

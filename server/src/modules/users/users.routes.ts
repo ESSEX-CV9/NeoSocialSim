@@ -27,6 +27,8 @@ const updateProfileBodySchema = {
     location: { type: ['string', 'null'], maxLength: 50 },
     birthDate: { type: ['string', 'null'], maxLength: 10 },
     profession: { type: ['string', 'null'], maxLength: 50 },
+    // 自定义粉丝数（合成注入，显示=真实关注+此值）：本地单机模拟器给玩家开放塑造世界形象。
+    injectedFollowerCount: { type: 'integer', minimum: 0 },
   },
 } as const;
 

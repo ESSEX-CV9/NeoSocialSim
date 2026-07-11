@@ -53,6 +53,13 @@ const KNOBS: Knob[] = [
     info: '心情回落速率、发帖概率、撕架门槛等世界旋钮；内容节奏档（世界每真实小时冒多少条）在 pace 组。',
     panel: 'tuning',
   },
+  {
+    key: 'aura',
+    label: '真人玩家',
+    icon: 'ri-user-star-line',
+    info: '真人玩家的光环档位（世界有多捧他的帖）与设定档（他在这世界里是谁，喂剧情 agent 与 NPC 备料）。',
+    panel: 'aura',
+  },
 ];
 
 export function WorldSetupHub(_props: PanelProps) {

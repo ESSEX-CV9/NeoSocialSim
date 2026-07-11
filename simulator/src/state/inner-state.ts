@@ -132,6 +132,8 @@ export interface RuntimeFlags {
   lastStatusWritebackAt: number;
   /** 上次事件唤起 RP 回合的 sim time（内容盲频率闸，瞬态）。 */
   lastRpReactAt: number;
+  /** 下次闲逛回合的 sim time 闹钟（0=未排；瞬态、重启重排无害。m5-player-presence.md §1.2）。 */
+  nextBrowseAtSim: number;
   /** 积累的待回写事件（自己发的帖/回复 + 收到的互动；瞬态不持久化，每 tick 统一触发点打包给 Status agent）。 */
   pendingStatusEvents: StatusEvent[];
   /**
@@ -142,7 +144,7 @@ export interface RuntimeFlags {
 }
 
 export function emptyRuntimeFlags(): RuntimeFlags {
-  return { lastPostAt: 0, lastLifeRunAt: 0, lastBeefEndAt: 0, syntheticFollowers: 0, seen: new Set(), liked: new Set(), reposted: new Set(), following: new Set(), followsToday: { day: -1, count: 0 }, agentBusy: false, lastStatusWritebackAt: 0, lastRpReactAt: 0, pendingStatusEvents: [], lastSeenNotificationId: -1 };
+  return { lastPostAt: 0, lastLifeRunAt: 0, lastBeefEndAt: 0, syntheticFollowers: 0, seen: new Set(), liked: new Set(), reposted: new Set(), following: new Set(), followsToday: { day: -1, count: 0 }, agentBusy: false, lastStatusWritebackAt: 0, lastRpReactAt: 0, nextBrowseAtSim: 0, pendingStatusEvents: [], lastSeenNotificationId: -1 };
 }
 
 export function initActivity(simTime: number): Activity {

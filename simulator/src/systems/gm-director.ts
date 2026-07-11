@@ -6,6 +6,7 @@ import { readNarrative } from '../state/lifeline-baseline.js';
 import { localDay } from '../llm/usage-store.js';
 import { readGmConfig } from './gm-config.js';
 import { KV_LAST_STORY_RUN, type StoryTrigger } from './story-runner.js';
+import { readPromotionQueue, clearPromotionQueue } from './aura-promotion.js';
 import { req } from './sm/util.js';
 import { logger } from '../logger.js';
 
@@ -58,7 +59,7 @@ export class GmDirector implements System {
   }
 
   /** 一轮唤醒检查（冒烟直调）。返回本轮成功触发的种类；没触发/被拦/失败返回 null。 */
-  async maybeWake(simNow: number): Promise<'cadence' | 'event' | null> {
+  async maybeWake(simNow: number): Promise<'cadence' | 'event' | 'humanPost' | null> {
     const worldId = this.tuning.worldId;
     if (!worldId) return null;
     const cfg = readGmConfig(this.dataDir, worldId);
@@ -73,16 +74,21 @@ export class GmDirector implements System {
     }
     const watermark = Number(wmRaw);
 
-    // 挑触发：事件到点优先（那次运行本来就是一次全面检视，节律顺带满足）。
+    // 挑触发：事件到点优先（那次运行本来就是一次全面检视，节律顺带满足）→ 真人帖起势（#10）→ 节律。
     let trigger: StoryTrigger | null = null;
     const due = readNarrative(this.dataDir, worldId).filter((e) => e.startsAt > watermark && e.startsAt <= simNow);
     if (due.length) {
       trigger = { kind: 'event', dueEvents: due };
     } else {
-      const anchor = this.cadenceAnchor();
-      const cadenceH = req<number>(this.tuning, 'gm.cadenceSimHours');
-      if (anchor !== null && simNow - anchor >= cadenceH * 3_600_000) {
-        trigger = { kind: 'cadence', sinceH: (simNow - anchor) / 3_600_000 };
+      const promo = readPromotionQueue(this.store);
+      if (promo.length) {
+        trigger = { kind: 'humanPost', posts: promo };
+      } else {
+        const anchor = this.cadenceAnchor();
+        const cadenceH = req<number>(this.tuning, 'gm.cadenceSimHours');
+        if (anchor !== null && simNow - anchor >= cadenceH * 3_600_000) {
+          trigger = { kind: 'cadence', sinceH: (simNow - anchor) / 3_600_000 };
+        }
       }
     }
     if (!trigger) return null;
@@ -105,7 +111,9 @@ export class GmDirector implements System {
       return null;
     }
 
-    // 成功：推进水位到当下（这次运行已读过全量旁白，含它自己刚写的回填）、计数、记状态行。
+    // 成功：真人帖升格候选已过导演之目，清队列（升不升由导演裁量，过目即消费——避免同批反复唤醒）。
+    if (trigger.kind === 'humanPost') clearPromotionQueue(this.store);
+    // 推进水位到当下（这次运行已读过全量旁白，含它自己刚写的回填）、计数、记状态行。
     this.store.setWorldKv(KV_EVENT_WATERMARK, String(simNow));
     this.store.setWorldKv(KV_DAILY, JSON.stringify({ day: daily.day, count: daily.count + 1 }));
     this.store.setWorldKv(KV_LAST_AUTO, JSON.stringify({
@@ -114,7 +122,8 @@ export class GmDirector implements System {
       trigger: trigger.kind,
       summary: (res.applied?.join('；') || res.summary || '无操作').slice(0, 200),
     }));
-    logger.info(`🎬 自动导演：${trigger.kind === 'event' ? '事件到点' : '节律'}触发的剧情推演完成`);
+    const reason = trigger.kind === 'event' ? '事件到点' : trigger.kind === 'humanPost' ? '真人帖起势' : '节律';
+    logger.info(`🎬 自动导演：${reason}触发的剧情推演完成`);
     return trigger.kind;
   }
 

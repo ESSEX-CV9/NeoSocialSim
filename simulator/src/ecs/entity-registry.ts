@@ -36,6 +36,7 @@ export class EntityRegistry {
         interests: p.interests ?? [],
         factions: p.factions ?? [],
         ...(p.follows?.length ? { follows: p.follows } : {}),
+        ...(p.initialRelations?.length ? { initialRelations: p.initialRelations } : {}),
         stances: p.stances ?? {},
         ...(p.poolAffinities !== undefined ? { poolAffinities: p.poolAffinities } : {}),
       },

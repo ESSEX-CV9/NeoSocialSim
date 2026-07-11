@@ -36,11 +36,16 @@ function ok(cond: boolean, msg: string): void {
 }
 const usage = { inputTokens: 1, outputTokens: 1 };
 
-/** 脚本化回合：按预置剧本逐次吐工具调用（tool_use 批）→ 收尾文本。 */
+/** 脚本化回合：按预置剧本逐次吐工具调用（tool_use 批）→ 收尾文本。捕获最近一次请求供断言。 */
 class ScriptedProvider implements LLMProvider {
   calls = 0;
   script: ContentBlock[][] = [];
-  chat(): Promise<LLMResponse> {
+  lastSystem = '';
+  lastUser = '';
+  chat(params: { system: string; messages: Array<{ content: unknown }> }): Promise<LLMResponse> {
+    this.lastSystem = params.system;
+    const first = params.messages[0]?.content;
+    this.lastUser = typeof first === 'string' ? first : JSON.stringify(first ?? '');
     const blocks = this.script[this.calls] ?? [{ type: 'text', text: '（收尾）' } as ContentBlock];
     this.calls++;
     const hasTool = blocks.some((b) => b.type === 'tool_use');
@@ -52,7 +57,11 @@ class FakeApi {
   posts: Array<{ text: string; replyToId?: string; quoteOfId?: string }> = [];
   /** getPost 可解析的世界帖（submit_reply/submit_quote 校验对象用）。 */
   worldPosts = new Map<string, { id: string; authorId: number; authorHandle: string; content: string; replyToId?: string }>();
-  getTimeline(): Promise<{ items: unknown[]; nextCursor: null }> { return Promise.resolve({ items: [], nextCursor: null }); }
+  /** 可配时间线（feed 块测试用）：home=关注流（TimelineItem 形态）、global=全局流。 */
+  timeline: { home: unknown[]; global: unknown[] } = { home: [], global: [] };
+  getTimeline(_token?: string, _limit?: number, feed: 'home' | 'global' = 'global'): Promise<{ items: unknown[]; nextCursor: null }> {
+    return Promise.resolve({ items: this.timeline[feed], nextCursor: null });
+  }
   getUserPosts(): Promise<{ items: unknown[]; nextCursor: null }> { return Promise.resolve({ items: [], nextCursor: null }); }
   getNotifications(): Promise<{ items: unknown[]; nextCursor: null }> { return Promise.resolve({ items: [], nextCursor: null }); }
   getPost(id: string): Promise<unknown> {
@@ -219,6 +228,51 @@ async function run(): Promise<void> {
   await system.update([e2], { simTime: NOW + 300_000, tickNumber: 5, deltaMs: 1000 });
   ok(spyCalls.includes('plainx'), '对照组：pure_sim 的 Composing 照走内容路由');
 
+  // ---- feed 块 + 闲逛回合（m5-player-presence.md §1.1/§1.2）----
+  api.timeline = {
+    home: [
+      { type: 'post', post: { id: 'hp1', author: { id: 7001, handle: 'realwu', displayName: '老吴' }, content: '今天团建好累', createdAt: NOW - 60_000, likeCount: 2, replyCount: 0 } },
+      { type: 'repost', repostedBy: { handle: 'friendx', displayName: '朋友X' }, post: { id: 'hp2', author: { id: 7002, handle: 'other2', displayName: '甲' }, content: '被转的原帖', createdAt: NOW - 120_000, likeCount: 5, replyCount: 1 } },
+      { type: 'post', post: { id: 'selfp', author: { id: 9301, handle: HANDLE }, content: '我自己的帖不该出现', createdAt: NOW, likeCount: 0, replyCount: 0 } },
+    ],
+    global: [
+      { id: 'hp1', author: { id: 7001, handle: 'realwu' }, content: '今天团建好累', createdAt: NOW - 60_000, likeCount: 2, replyCount: 0 },
+      { id: 'gp1', author: { id: 7003, handle: 'passerby' }, content: '全局补足帖', createdAt: NOW - 180_000, likeCount: 0, replyCount: 0 },
+    ],
+  };
+  provider.script = [[{ type: 'tool_use', id: 'rb1', name: 'decline', input: { reason: '划过去了' } }]];
+  provider.calls = 0;
+  const outB = await rounds.runRound(e, ctx, { kind: 'browse' });
+  ok(outB?.declined !== undefined, '闲逛回合跑通（decline 是常态产出）');
+  {
+    const sys = provider.lastSystem;
+    ok(sys.includes('<feed>') && sys.includes('[帖 hp1]') && sys.includes('老吴 (@realwu)'), 'feed 块进提示词（<feed> 段 + [帖 N] + 昵称 (@handle)）');
+    ok(sys.includes('朋友X (@friendx) 转发了'), '关注流的转发条目渲染「谁转发了」');
+    ok(!sys.includes('我自己的帖不该出现'), '自己的帖不进 feed');
+    ok(sys.includes('全局补足帖') && sys.indexOf('[帖 hp1]') < sys.indexOf('[帖 gp1]'), '全局流补足去重、关注流在前');
+    ok(sys.includes('scrolling'), '闲逛任务块：没有义务、划过是常态（task 在 system 块流里）');
+  }
+
+  // 闲逛闹钟两道闸（maybeRunBrowse）：首见只排闹钟；到点才唤起；真实间隔闸拦住时不推闹钟（被拦不丢）。
+  const rng05 = () => 0.5;
+  e.flags.nextBrowseAtSim = 0;
+  const callsB0 = provider.calls;
+  rounds.maybeRunBrowse(e, ctx, rng05);
+  ok(e.flags.nextBrowseAtSim > NOW && provider.calls === callsB0, '首见只排闹钟不开回合（开世界不齐射）');
+  provider.script = [[{ type: 'tool_use', id: 'rb2', name: 'decline', input: { reason: '没啥想说的' } }]];
+  provider.calls = 0;
+  e.flags.nextBrowseAtSim = NOW - 1;
+  rounds.maybeRunBrowse(e, ctx, rng05);
+  await new Promise((r) => setTimeout(r, 100));
+  ok(provider.calls > 0 && e.flags.nextBrowseAtSim > NOW, '到点唤起闲逛回合并排下一次');
+  const alarmStuck = NOW - 1;
+  e.flags.nextBrowseAtSim = alarmStuck;
+  const callsB2 = provider.calls;
+  rounds.maybeRunBrowse(e, ctx, rng05);
+  ok(provider.calls === callsB2 && e.flags.nextBrowseAtSim === alarmStuck, '真实间隔闸拦住：不跑也不推闹钟（闸一过即补跑）');
+  e.flags.nextBrowseAtSim = 0;
+  api.timeline = { home: [], global: [] };
+
   // ---- 审计 ----
   trace.close();
   const db = new Database(path.join(worldDir, 'sim-trace.db'), { readonly: true });
@@ -226,6 +280,7 @@ async function run(): Promise<void> {
   db.close();
   ok(rows.length >= 3, `每个回合都有审计（${rows.length} 行 rp_round）`);
   ok(rows.some((r) => r.summary.includes('不回应')), 'decline 也留了审计（她为什么不理）');
+  ok(rows.some((r) => r.summary.startsWith('[browse]')), '闲逛回合审计带 trigger=browse');
   const d = JSON.parse(rows[0]!.detail) as { system: string; log: unknown[]; outcome: { postId?: string } };
   ok(d.system.includes('赶工薙刀') && d.outcome.postId === 'p1', '审计 detail 含完整提示词与结果（可回放，生活线在提示词里）');
 

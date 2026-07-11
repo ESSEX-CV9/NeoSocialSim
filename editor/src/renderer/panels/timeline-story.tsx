@@ -379,7 +379,7 @@ export function StoryRunDialog({ onDone, onClose }: { onDone: () => void; onClos
 
 // ─── 自动导演（GM 导演层，docs/llm-layer/m5-gm-director.md）───
 
-const TRIGGER_LABEL: Record<string, string> = { manual: '手动', cadence: '节律', event: '事件到点' };
+const TRIGGER_LABEL: Record<string, string> = { manual: '手动', cadence: '节律', event: '事件到点', humanPost: '真人帖起势' };
 
 /**
  * 「自动导演」区（剧情维度左栏）：开关 + 长期导演方针（写世界文件 gm.json，模拟器现读即生效）

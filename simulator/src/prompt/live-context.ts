@@ -38,12 +38,28 @@ export interface ThreadEntry {
   simTime: number;
 }
 
+/** 首页时间线一条（她打开手机刷到的：关注流优先、全局补足）。 */
+export interface FeedEntry {
+  /** 原帖 id（转发条目也用底下原帖的 id——她赞/回的是原帖）。 */
+  id: string;
+  authorHandle?: string;
+  authorName?: string;
+  text: string;
+  simTime: number;
+  likeCount: number;
+  replyCount: number;
+  /** 转发条目：谁转的（渲染「某某转发了 …」）。 */
+  repostedBy?: string;
+}
+
 /** 装配好的近期窗口（喂 buildPersonaPrompt 的 live 参数与 CA 的必给简报）。 */
 export interface PromptLiveContext {
   /** 当前模拟时间（当下语境块用）。 */
   nowSim: number;
   /** 她最近发的帖（窗口内，旧→新）。 */
   selfPosts: SelfPost[];
+  /** 她首页刷到的（关注流优先 + 全局补足，新→旧）。写手块消费；CA 不消费（它有 browse_timeline 工具）。 */
+  feed?: FeedEntry[];
   /** 回复/引用时：根帖→…→被回复帖的完整路径。 */
   threadPath?: ThreadEntry[];
   /** 她自己在该串里说过、但不在路径上的发言（旧→新）。 */
@@ -90,6 +106,54 @@ export async function assembleLiveContext(
       .sort((a, b) => a.simTime - b.simTime);
   } catch {
     ctx.selfPosts = [];
+  }
+
+  // 首页时间线（feed，设计 m5-player-presence.md §1.1）：她的关注流优先（自己 token 拉 home，
+  // latest 排序含关注对象的转发条目）+ 全局流补足；剔自己的帖、按原帖 id 去重。
+  // 取数失败一律容错（发帖不因 feed 挂掉中断）——两路都失败 feed 缺省不渲染块。
+  const feedLimit = req<number>(tuning, 'context.feed.posts');
+  if (feedLimit > 0) {
+    const feed: FeedEntry[] = [];
+    const seenIds = new Set<string>();
+    const collect = (items: unknown[]): void => {
+      for (const it of items) {
+        if (feed.length >= feedLimit) return;
+        const wrap = it as { type?: string; post?: unknown; repostedBy?: { handle?: string; displayName?: string } };
+        const pv = (wrap.post ?? it) as {
+          id?: number | string;
+          author?: { id?: number | string; handle?: string; displayName?: string };
+          content?: string; createdAt?: number; likeCount?: number; replyCount?: number;
+        };
+        if (pv?.id === undefined || pv.id === null) continue;
+        const id = String(pv.id);
+        if (seenIds.has(id) || String(pv.author?.id ?? '') === entity.profile.userId) continue;
+        seenIds.add(id);
+        const reposter = wrap.type === 'repost' && wrap.repostedBy?.handle
+          ? (wrap.repostedBy.displayName ? `${wrap.repostedBy.displayName} (@${wrap.repostedBy.handle})` : `@${wrap.repostedBy.handle}`)
+          : undefined;
+        feed.push({
+          id,
+          text: pv.content ?? '',
+          simTime: pv.createdAt ?? 0,
+          likeCount: pv.likeCount ?? 0,
+          replyCount: pv.replyCount ?? 0,
+          ...(pv.author?.handle ? { authorHandle: pv.author.handle } : {}),
+          ...(pv.author?.displayName ? { authorName: pv.author.displayName } : {}),
+          ...(reposter ? { repostedBy: reposter } : {}),
+        });
+      }
+    };
+    if (entity.auth?.token) {
+      try {
+        collect(((await deps.api.getTimeline(entity.auth.token, feedLimit, 'home')).items ?? []) as unknown[]);
+      } catch { /* 关注流拉不到：全靠全局补 */ }
+    }
+    if (feed.length < feedLimit) {
+      try {
+        collect(((await deps.api.getTimeline(undefined, feedLimit, 'global')).items ?? []) as unknown[]);
+      } catch { /* 全局也失败：feed 保持已收的（可能为空） */ }
+    }
+    if (feed.length) ctx.feed = feed;
   }
 
   // 串上文：沿「回复了谁」一路向上到根帖（安全阀 context.thread.maxDepth），再补她自己在串里的其他发言。
@@ -152,6 +216,17 @@ export function fmtSimTime(ms: number): string {
 export function renderSelfTimeline(posts: SelfPost[]): string {
   return posts
     .map((p) => `-${p.id ? `[帖 ${p.id}]` : ''}（${fmtSimTime(p.simTime)}${p.isReply ? '，回复' : ''}，赞${p.likeCount} 回${p.replyCount}）${p.text}`)
+    .join('\n');
+}
+
+/** 首页时间线块正文（新→旧）。[帖 N] 是原帖 id，供回合工具指认（赞/回/引用/转发的都是原帖）。 */
+export function renderFeed(feed: FeedEntry[]): string {
+  return feed
+    .map((p) => {
+      const who = p.authorName ? `${p.authorName} (@${p.authorHandle ?? '?'})` : p.authorHandle ? `@${p.authorHandle}` : '有人';
+      const head = p.repostedBy ? `${p.repostedBy} 转发了 ${who}` : who;
+      return `- [帖 ${p.id}] ${head}（${fmtSimTime(p.simTime)}，赞${p.likeCount} 回${p.replyCount}）：${p.text}`;
+    })
     .join('\n');
 }
 

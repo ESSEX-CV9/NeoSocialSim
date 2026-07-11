@@ -159,3 +159,34 @@ export interface GmStatusResponse {
   /** 下次节律触发的预计模拟时刻（按当前节律推算；null = 还没有任何剧情运行、等首轮基线）。 */
   nextCadenceAtSim: number | null;
 }
+
+/** 光环档位（设计 design.md「拟真性防护·光环旋钮」）：控制世界对某真人玩家帖子的氛围互动力度。 */
+export type AuraTier = 'realistic' | 'gentle' | 'protagonist';
+
+/**
+ * 真人玩家册（data/worlds/<id>/aura.json）：handle（不含 @）→ 光环档位。
+ * 纯引擎读、**绝不进任何提示词**（盲评原则：LLM 不知道谁是真人、谁开了光环）。
+ * 现实档 = 现实冷漠基线（0–2 个零星反应）；温和 / 主角逐级放大 NPC 反应条数与档位。
+ * 不在册的账号引擎不理会（真人发帖等于扔进虚空——与现实一致）。
+ */
+export interface AuraConfig {
+  entries: Record<string, AuraTier>;
+}
+
+/** 真人玩家档案条目的可知层级（设计 docs/m5-player-presence.md §2.1）。 */
+export type PlayerFactVisibility = 'common' | 'insider' | 'private';
+
+/**
+ * 真人玩家档案（data/worlds/<id>/players/<handle>/profile.yaml）：玩家给自己写的元描述——
+ * 他在这个世界里是谁。剧情 agent 全读（导演全知）；NPC 侧经 CA 按层级与关系筛后进简报
+ * （common=世界常识 / insider=熟人才知道 / private=只引导检索、事实绝不写出）。
+ * 纯资料源，绝不直接进任何写手提示词；渲染时不带"真人/玩家"字样（盲评）。
+ */
+export interface PlayerProfile {
+  /** 世界里的称呼（缺省用账号昵称）。 */
+  name?: string;
+  /** 设定正文：自由文本（背景、圈内位置、性格面貌）。 */
+  persona?: string;
+  /** 分层事实条目。 */
+  facts?: { text: string; visibility: PlayerFactVisibility }[];
+}

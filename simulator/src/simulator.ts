@@ -30,13 +30,14 @@ import { CascadeScheduler } from './systems/cascade-scheduler.js';
 import { CountsWriteback } from './systems/counts-writeback.js';
 import { ScheduledPublisher } from './systems/scheduled-publisher.js';
 import { seedSyntheticFollowers } from './systems/followers.js';
-import { loadFollowingState, syncDeclaredFollows } from './systems/sm/follow.js';
+import { loadFollowingState, syncDeclaredFollows, seedInitialRelations } from './systems/sm/follow.js';
 import { TopicRegistry } from './systems/sm/topic-registry.js';
 import { AmbientRoster } from './ambient/ambient-roster.js';
 import { LifeRunner } from './systems/life-runner.js';
 import { StoryRunner } from './systems/story-runner.js';
 import { TopicLifecycle } from './systems/topic-lifecycle.js';
 import { GmDirector } from './systems/gm-director.js';
+import { AuraWatcher } from './systems/aura-watcher.js';
 import { DmRoundRunner } from './systems/dm-round.js';
 import { DmInbox } from './systems/dm-inbox.js';
 import { RpRoundRunner } from './systems/rp-round.js';
@@ -421,6 +422,17 @@ export class Simulator {
     } catch (err) {
       logger.warn(`初始关注实体化失败（下次切世界重试）：${String(err)}`);
     }
+    // 初始关系声明（m5-player-presence.md §2.4）：她开局就认识谁、什么温度——只补不删地播进关系边。
+    try {
+      await seedInitialRelations({
+        api: this.api,
+        entities: registry.getAll(),
+        ambient: ambientRoster.list().map((a) => ({ userId: a.userId, handle: a.handle })),
+        simNow: this.simNow(),
+      });
+    } catch (err) {
+      logger.warn(`初始关系播种失败（下次切世界重试）：${String(err)}`);
+    }
     // 内容来源：措辞实现按驱动模式路由。模板实现常驻；库存实现常驻（消费不依赖 LLM——货是先前补进去的）；
     // 大模型实现（CA→RP）在 provider 就绪时挂上，纯大模型账号即经路由走大模型实时生成。
     const pool = new PoolContentSource();
@@ -483,6 +495,9 @@ export class Simulator {
       // 排程帖发布器（时间轴排未来帖）：作者排在"现在之后"的待发帖（世界文件 scheduled-posts.json）到点用
       // admin 代理发帖放出——发布端的又一个内容来源，与库存/模板并列。已发账本落 npc-state.db 防重、重启安全。
       new ScheduledPublisher(this.api, this.config.adminToken, this.config.dataDir, this.tuning, this.npcState, this.traceSink),
+      // 真人帖观察器（拟真性防护，design.md「拟真性防护」）：轮询真人玩家册（aura.json）的近期顶层帖，
+      // 按光环档位排氛围反应（#9，含现实冷漠基线）+ 过闸的帖入升格队列交自动导演过目（#10）。零 LLM 派活。
+      new AuraWatcher(this.api, this.tuning, this.npcState, entityMap, runtime, topicRegistry, ambientRoster.getDefaultLanguage()),
       // 一时话题生命周期（docs/llm-layer/m5-story-agent.md §6.2）：升阶/热度衰减/退潮自动化——确定性机制，无 LLM 也跑。
       new TopicLifecycle(this.tuning, this.npcState, this.api, this.config.adminToken),
       // 自动导演（GM 导演层，docs/llm-layer/m5-gm-director.md）：零 LLM 唤醒控制器，按节律/事件到点

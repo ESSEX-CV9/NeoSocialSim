@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import fastifySwagger from '@fastify/swagger';
 import fastifySwaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
-import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride, NarrativeEvent, ConcernEntry, AmbientAnchorDef, ScheduledPost } from '@socialsim/shared';
+import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride, NarrativeEvent, ConcernEntry, AmbientAnchorDef, ScheduledPost, AuraConfig, PlayerProfile } from '@socialsim/shared';
 import { readLlmPolicy, writeLlmPolicy } from './llm-policy-files.js';
 import { readAgentPrompts, writeAgentPrompts, type AgentPromptLayer } from './agent-prompts-files.js';
 import { aggregateTimeline } from './timeline-aggregator.js';
@@ -13,6 +13,8 @@ import { NpcStateReader } from './npc-state-reader.js';
 import { readNarrative, writeNarrative } from './narrative-files.js';
 import { readConcerns, writeConcerns } from './concern-files.js';
 import { readGmFile, writeGmFile } from './gm-files.js';
+import { readAuraFile, writeAuraFile } from './aura-files.js';
+import { readPlayerFile, writePlayerFile, listPlayerHandles } from './player-files.js';
 import { readScheduled, writeScheduled } from './scheduled-files.js';
 import { readFactions, writeFactions, type FactionRivals } from './faction-files.js';
 import { readTuning, writeTuning } from './tuning-files.js';
@@ -920,6 +922,66 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
       if (!id) return reply;
       try {
         return await writeGmFile(DATA_DIR, id, req.body ?? {});
+      } catch (err) {
+        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+  );
+
+  // 真人玩家册 / 光环旋钮（design.md「拟真性防护」）：世界文件 aura.json 直读写（模拟器现读即生效）。
+  app.get(
+    '/api/aura-config',
+    { schema: { tags: ['narrative'], summary: '读真人玩家册（aura.json：handle→光环档位；缺文件=空册）', operationId: 'getAuraConfig' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readAuraFile(DATA_DIR, id);
+    },
+  );
+
+  app.put<{ Body: { entries?: Record<string, string> } }>(
+    '/api/aura-config',
+    { schema: { tags: ['narrative'], summary: '写真人玩家册（整文件替换、原子落盘，模拟器下轮观察即生效）', operationId: 'putAuraConfig' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      try {
+        return await writeAuraFile(DATA_DIR, id, (req.body ?? {}) as Partial<AuraConfig>);
+      } catch (err) {
+        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+  );
+
+  // 真人玩家档案（design.md「拟真性防护」+ m5-player-presence.md §2）：世界文件 players/<handle>/profile.yaml。
+  app.get(
+    '/api/player-profiles',
+    { schema: { tags: ['narrative'], summary: '列出有档案的真人玩家 handle', operationId: 'listPlayerProfiles' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return { handles: await listPlayerHandles(DATA_DIR, id) };
+    },
+  );
+
+  app.get<{ Params: { handle: string } }>(
+    '/api/player-profile/:handle',
+    { schema: { tags: ['narrative'], summary: '读某真人玩家档案（profile.yaml；缺文件=空档）', operationId: 'getPlayerProfile' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readPlayerFile(DATA_DIR, id, req.params.handle);
+    },
+  );
+
+  app.put<{ Params: { handle: string }; Body: Partial<PlayerProfile> }>(
+    '/api/player-profile/:handle',
+    { schema: { tags: ['narrative'], summary: '写某真人玩家档案（整档替换、原子落盘，模拟器起世界/切世界时载入）', operationId: 'putPlayerProfile' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      try {
+        return await writePlayerFile(DATA_DIR, id, req.params.handle, req.body ?? {});
       } catch (err) {
         return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
       }

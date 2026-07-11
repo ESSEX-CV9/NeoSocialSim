@@ -1,4 +1,4 @@
-import type { AgentPromptOverride, ConcernEntry, NarrativeEvent, TopicDossier, TopicViewpoint, TopicAngle, InventoryStance } from '@socialsim/shared';
+import type { AgentPromptOverride, ConcernEntry, NarrativeEvent, PlayerProfile, TopicDossier, TopicViewpoint, TopicAngle, InventoryStance } from '@socialsim/shared';
 import { INVENTORY_STANCES } from '@socialsim/shared';
 import type { LLMProvider, ToolDefinition } from '../llm/types.js';
 import type { ApiClient } from '../api-client.js';
@@ -58,6 +58,9 @@ each character's own viewpoint.`, 'role'),
   and recently retired ones (candidates for revival).
 - characters: the driven characters and what each is currently busy with
   (their private threads included — you are on the director's side).
+- notable_users (when present): platform users worth knowing about — who
+  they are and their background. They are part of this world: events may
+  touch them, and their doings may deserve attention like anyone else's.
 - concerns_state: each character's standing concerns — what they keep
   thinking about regarding specific people. Maintained by you: update a
   concern when events move it, close it when events settle it.
@@ -364,6 +367,11 @@ export interface StoryBriefing {
   /** 一时话题现状（活跃 + 近期退潮）。 */
   topics: StoryTopicState[];
   characters: StoryCharacterState[];
+  /**
+   * 平台上值得导演认识的用户（真人玩家档案全文，m5-player-presence.md §2.2——导演全知，含 private 条目）。
+   * 渲染不带"真人/玩家"字样：在导演眼里他们就是世界的一部分。
+   */
+  players?: Array<{ handle: string; profile: PlayerProfile }>;
   /** 各角色的心事档案（open 全量 + closed 条数由渲染折算）。 */
   concerns: Array<{ handle: string; entries: ConcernEntry[] }>;
   loreIndex: { filename: string; summary: string }[];
@@ -412,6 +420,17 @@ export function buildStoryUserMessage(tuning: TuningService, briefing: StoryBrie
         .join('\n')
     : '（没有被驱动的角色）';
   blocks.push(blk('characters', '角色近况', 'dynamic', chars, 'characters'));
+  // 平台人物志（真人玩家档案；导演全知含 private 条目，渲染不称"真人"）。
+  if (briefing.players?.length) {
+    const rows = briefing.players
+      .map((p) => {
+        const who = p.profile.name ? `${p.profile.name} (@${p.handle})` : `@${p.handle}`;
+        const parts = [p.profile.persona ?? '', ...(p.profile.facts ?? []).map((f) => `  - ${f.text}`)].filter(Boolean);
+        return `${who}\n${parts.join('\n') || '  （无描述）'}`;
+      })
+      .join('\n');
+    blocks.push(blk('notable_users', '平台人物志', 'dynamic', rows, 'notable_users'));
+  }
   const concernRows = briefing.concerns
     .filter((c) => c.entries.length)
     .map((c) => {

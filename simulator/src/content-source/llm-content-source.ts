@@ -12,6 +12,7 @@ import { MediaVision } from '../llm/vision.js';
 import { buildPersonaPrompt, readCharacterProfile, type PromptTarget } from '../prompt/persona-prompt.js';
 import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
 import { assembleLiveContext } from '../prompt/live-context.js';
+import { dossierFor } from '../state/player-profile.js';
 import { pickPostTopic } from '../systems/sm/topic-registry.js';
 import { req } from '../systems/sm/util.js';
 
@@ -115,16 +116,19 @@ export class LlmContentSource implements ContentSource {
 
       const task = buildTask(request, target);
 
-      // 2) CA 备料（长尾检索）：必给全量已知信息，明示窗口边界；ca 环节无可用模型/失败 → 无料生成
+      // 2) CA 备料（长尾检索）：必给全量已知信息，明示窗口边界；ca 环节无可用模型/失败 → 无料生成。
+      //    对方有玩家档案则随简报入 CA（按层级与关系证据筛后进材料，m5-player-presence.md §2.3）。
       let material = '';
       const ca = this.llm.resolve('ca');
       if (ca) {
+        const dossier = target ? dossierFor(this.dataDir, worldId, target.handle, target.displayName) : undefined;
         try {
           const r = await runContextAssembly(ca.provider, ca.model, this.scheduler, this.api, this.adminToken, ctx.tuning, ctx.store, {
             entity,
             personaText: readCharacterProfile(this.dataDir, worldId, entity.profile.handle),
             live,
             taskDetail: task,
+            ...(dossier ? { counterpartDossier: dossier } : {}),
           }, { trace: ctx.trace, simNow: ctx.simNow });
           material = r.material;
         } catch (err) {

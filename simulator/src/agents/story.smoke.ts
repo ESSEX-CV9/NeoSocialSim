@@ -111,6 +111,13 @@ async function run(): Promise<void> {
   ok(!!storyCtx && storyCtx.blocks.some((b) => b.key === 'research.role'), 'A8 story 上下文注册进 schema（含研究助理块）');
   ok(!!storyCtx && storyCtx.tools.some((t) => t.name === 'request_research') && storyCtx.tools.length === 10, 'A9 工具面 10 件含 request_research 与心事两件');
   ok(msg.includes('<concerns_state>') && msg.includes('送测机还发不发') && msg.includes('另有 1 桩已了结') && !msg.includes('早就过去了'), 'A10 心事现状渲染（open 全文/closed 只计数）');
+  const msgPlayers = buildStoryUserMessage(tuning, {
+    ...briefing,
+    players: [{ handle: 'realwu', profile: { name: '老吴', persona: '器材摄影师', facts: [{ text: '同人画手转行', visibility: 'private' }] } }],
+  });
+  ok(msgPlayers.includes('<notable_users>') && msgPlayers.includes('老吴 (@realwu)') && msgPlayers.includes('同人画手转行'), 'A11 平台人物志渲染（导演全知含 private）');
+  ok(!/真人|玩家/.test(msgPlayers.slice(msgPlayers.indexOf('<notable_users>'), msgPlayers.indexOf('</notable_users>') + 1)), 'A11b 人物志不含"真人/玩家"字样');
+  ok(!msg.includes('<notable_users>'), 'A11c 无玩家档案不渲染人物志');
 
   console.log('B. 工具执行器');
   const topicCalls: Array<{ kind: string; payload: unknown }> = [];

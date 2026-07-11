@@ -10,7 +10,7 @@ import { req } from '../systems/sm/util.js';
 import { blk, renderXml, applyPromptOverrides, fillPlaceholders, type PromptBlock } from './blocks.js';
 import { resolveAgentOverride } from './agent-prompt-config.js';
 import { resolveContentLanguage } from './content-language.js';
-import { fmtSimTime, gateLifeLines, renderLifeLines, renderRecentEvents, renderSelfTimeline, renderThread, type PromptLiveContext } from './live-context.js';
+import { fmtSimTime, gateLifeLines, renderFeed, renderLifeLines, renderRecentEvents, renderSelfTimeline, renderThread, type PromptLiveContext } from './live-context.js';
 import { logger } from '../logger.js';
 
 /**
@@ -379,6 +379,12 @@ export function buildPersonaPrompt(
       blocks.push(blk('rp.live.selfPosts', '你最近发过的', 'dynamic', renderSelfTimeline(live.selfPosts),
         'recent_posts', `自我时间线（近 ${live.selfPosts.length} 条）`));
     }
+    // 首页时间线（设计 m5-player-presence.md §1.1）：她打开手机看到的流——关注流优先、全局补足。
+    // 真人的帖自然混在其中；刷到什么理不理全归她（引擎只端时间线，不做主）。
+    if (live.feed?.length) {
+      blocks.push(blk('rp.live.feed', '你首页刷到的', 'dynamic', renderFeed(live.feed),
+        'feed', `首页时间线（关注流优先，${live.feed.length} 条）`));
+    }
     const eventsText = renderRecentEvents(entity.recentEvents, live.nowSim, windowMs);
     if (eventsText) {
       blocks.push(blk('rp.live.events', '最近发生在你身上的', 'dynamic', eventsText, 'recent_events', '近身事件流水'));
@@ -422,7 +428,7 @@ export function buildPersonaPrompt(
   let system = renderXml(finalBlocks);
   if (system.length > cap) {
     for (const b of finalBlocks) {
-      if (b.key === 'rp.live.selfPosts' || b.key === 'rp.live.events') {
+      if (b.key === 'rp.live.selfPosts' || b.key === 'rp.live.events' || b.key === 'rp.live.feed') {
         const lines = b.text.split('\n');
         b.text = lines.slice(Math.floor(lines.length / 2)).join('\n');
       }

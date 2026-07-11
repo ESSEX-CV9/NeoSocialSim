@@ -130,6 +130,7 @@ export class UsersService {
       ...(patch.location !== undefined ? { location: emptyToNull(patch.location) } : {}),
       ...(patch.birthDate !== undefined ? { birthDate: emptyToNull(patch.birthDate) } : {}),
       ...(patch.profession !== undefined ? { profession: emptyToNull(patch.profession) } : {}),
+      ...(patch.injectedFollowerCount !== undefined ? { injectedFollowerCount: patch.injectedFollowerCount } : {}),
     });
     return this.getProfileById(userId);
   }

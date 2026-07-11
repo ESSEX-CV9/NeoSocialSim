@@ -198,6 +198,7 @@ export const usersRepo = {
       location?: string | null;
       birthDate?: string | null;
       profession?: string | null;
+      injectedFollowerCount?: number;
     },
   ): void {
     if (patch.displayName !== undefined) {
@@ -229,6 +230,9 @@ export const usersRepo = {
     }
     if (patch.profession !== undefined) {
       db.prepare('UPDATE users SET profession = ? WHERE id = ?').run(patch.profession, userId);
+    }
+    if (patch.injectedFollowerCount !== undefined) {
+      db.prepare('UPDATE users SET injected_follower_count = ? WHERE id = ?').run(Math.max(0, Math.round(patch.injectedFollowerCount)), userId);
     }
   },
 };

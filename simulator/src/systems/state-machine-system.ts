@@ -179,8 +179,12 @@ async function stepFsm(entity: Entity, ctx: EngineCtx): Promise<void> {
       if (!online) { setState(entity, 'Lurking', simNow); break; }
       if (entity.mood.energy < tired) { setState(entity, 'Lurking', simNow); break; }
       // 纯 LLM 退出确定性触发与互动（设计 §4.1/§4.3）：不掷骰子发帖、不替她赞/回。
-      // 她的动作只来自意向闹钟与事件唤起的 RP 回合；FSM 只维持在线节律供观察。
-      if (isAgentDriven(entity)) break;
+      // 她的动作来自意向闹钟、事件唤起与闲逛回合（m5-player-presence.md §1.2——她在刷的时刻
+      // 按节律唤起一个没有任务的回合，刷到什么理不理归她）；FSM 维持在线节律。
+      if (isAgentDriven(entity)) {
+        ctx.rpRounds?.maybeRunBrowse(entity, ctx, rng);
+        break;
+      }
       if (rng() < pBrowsingToComposing(entity, simNow, tuning)) { setState(entity, 'Composing', simNow); break; }
       // 浏览只顺手点赞（回复量已改由推送级联配给）；被回复而进串接话由 receiveReply 触发。
       await browseAndReact(entity, ctx, rng);

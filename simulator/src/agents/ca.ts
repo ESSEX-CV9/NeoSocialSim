@@ -61,6 +61,10 @@ history naturally, the way a real person remembers their own past.`, 'role'),
 - lore_index and archive_index: tables of contents for world-lore files
   and the character's archived past. They are pointers only — read the
   full text with your tools before citing anything from them.
+- counterpart_dossier (when present): background material about the person
+  this task involves. Each fact is tagged with who could plausibly know
+  it — the boundaries section says how the tags gate what you may brief.
+  The untagged sketch at its top counts as [common knowledge].
 - task: what the writer is about to do. For replies it names the other
   person and quotes the post being replied to.`, 'environment'),
     blk('how_to_work', '工作方式', 'static',
@@ -84,7 +88,15 @@ each with where it came from (post date / archive / lore file).
     blk('boundaries', '边界', 'static',
       `Entries marked private (未公开) may guide where you search, but the facts
 themselves must never appear in the briefing — the writer's post must not
-leak them.`, 'boundaries'),
+leak them.
+When a counterpart_dossier is present, its tags gate the briefing:
+- [common knowledge] facts are public reputation — use freely when relevant.
+- [known only to close acquaintances] facts may enter the briefing ONLY when
+  the material you retrieved (past interactions between the two accounts,
+  relationship notes) shows the subject actually knows this person; a
+  stranger's briefing must not contain them.
+- [private — guides your search, never appears in the briefing] facts follow
+  the same rule as 未公开 entries above.`, 'boundaries'),
     blk('examples', '好坏例', 'static',
       `<example>
 Task: reply to @old_fan_88, who asked what became of the naginata prop.
@@ -131,6 +143,26 @@ export interface CaBriefing {
   loreIndex?: { filename: string; summary: string }[];
   /** 索引卡：ta 已归档生活线的一行式索引。runContextAssembly 从 store 装配。 */
   archivedLines?: LifeLineEntry[];
+  /**
+   * 对方档案材料（设计 m5-player-presence.md §2.3）：本次任务涉及的那个人若有玩家档案，
+   * 调用方读出后填此字段。CA 按层级标注与检索到的关系证据决定下发多少——信息隔离的关卡在 CA。
+   * 渲染不带"真人/玩家"字样（盲评）。
+   */
+  counterpartDossier?: { handle: string; name?: string; persona?: string; facts?: { text: string; visibility: 'common' | 'insider' | 'private' }[] };
+}
+
+/** 对方档案材料的渲染（层级标注为英文脚手架；正文保持原语言）。导出供冒烟断言。 */
+export function renderCounterpartDossier(d: NonNullable<CaBriefing['counterpartDossier']>): string {
+  const who = d.name ? `${d.name} (@${d.handle})` : `@${d.handle}`;
+  const lines: string[] = [`About ${who}:`];
+  if (d.persona) lines.push(d.persona);
+  const TAG: Record<string, string> = {
+    common: '[common knowledge]',
+    insider: '[known only to close acquaintances]',
+    private: '[private — guides your search, never appears in the briefing]',
+  };
+  for (const f of d.facts ?? []) lines.push(`- ${TAG[f.visibility]} ${f.text}`);
+  return lines.join('\n');
 }
 
 /** 归档生活线条目全文渲染（检索工具命中后给 CA 看的形态）。 */
@@ -168,6 +200,9 @@ export function buildCaUserMessage(tuning: TuningService, briefing: CaBriefing, 
       .map((l) => `- ${l.archiveSummary ?? l.title}（${fmtSimDateTime(l.startedAt)} 起）`)
       .join('\n');
     blocks.push(blk('archive_index', '归档索引', 'dynamic', lines, 'archive_index'));
+  }
+  if (briefing.counterpartDossier) {
+    blocks.push(blk('counterpart_dossier', '对方档案材料', 'dynamic', renderCounterpartDossier(briefing.counterpartDossier), 'counterpart_dossier'));
   }
   blocks.push(blk('task', '本次任务', 'dynamic', taskDetail, 'task'));
   blocks.push(blk('instructions', '分工说明', 'static',

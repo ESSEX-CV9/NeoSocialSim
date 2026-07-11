@@ -6,6 +6,8 @@ import { readNarrative, writeNarrative } from './narrative-files.js';
 import { readNpcDoc, writeNpcDoc, isNpcDoc } from './npc-rp-files.js';
 import { readLlmPolicy, writeLlmPolicy } from './llm-policy-files.js';
 import { readGmFile, writeGmFile } from './gm-files.js';
+import { readAuraFile, writeAuraFile } from './aura-files.js';
+import { readPlayerFile, writePlayerFile, listPlayerHandles } from './player-files.js';
 
 /**
  * 编辑器后端文件层冒烟（纯本地）：参数注册表读写 + 服务端三道闸校验 + 关系档读写
@@ -108,6 +110,25 @@ async function run(): Promise<void> {
   ok(g1.enabled === true && g1.standingGuidance === '日常向为主。', '写 gm.json：开关与方针（裁剪空白）读回');
   const g2 = await writeGmFile(dataDir, WORLD, { standingGuidance: '' });
   ok(g2.enabled === false && g2.standingGuidance === undefined, '缺 enabled 归 false、空方针不落字段');
+
+  // ---- 真人玩家册 / 光环（aura.json，design.md「拟真性防护」）----
+  const a0 = await readAuraFile(dataDir, WORLD);
+  ok(Object.keys(a0.entries).length === 0, '无 aura.json → 空册');
+  const a1 = await writeAuraFile(dataDir, WORLD, { entries: { '@Alice': 'protagonist', bob: 'gentle', junk: 'bogus' as never } });
+  ok(a1.entries.alice === 'protagonist' && a1.entries.bob === 'gentle', '写 aura.json：handle 归一化小写、@ 剥除、档位读回');
+  ok(!('junk' in a1.entries), '非法档位条目被丢弃');
+
+  // ---- 真人玩家档案（players/<handle>/profile.yaml，m5-player-presence.md §2）----
+  const pp0 = await readPlayerFile(dataDir, WORLD, 'realwu');
+  ok(Object.keys(pp0).length === 0, '无档 → 空档');
+  const pp1 = await writePlayerFile(dataDir, WORLD, '@RealWu', {
+    name: '老吴', persona: '  器材摄影师  ',
+    facts: [{ text: '圈内小有名气', visibility: 'common' }, { text: '坏层级', visibility: 'bogus' as never }],
+  });
+  ok(pp1.name === '老吴' && pp1.persona === '器材摄影师' && (pp1.facts ?? []).length === 1, '写档案：name/persona 裁空白、非法层级条目丢弃');
+  const handles = await listPlayerHandles(dataDir, WORLD);
+  ok(handles.includes('realwu'), '列出有档案的玩家 handle（归一化小写）');
+  ok((await readPlayerFile(dataDir, WORLD, 'realwu')).facts?.[0]?.visibility === 'common', '读回层级正确');
 }
 
 run()

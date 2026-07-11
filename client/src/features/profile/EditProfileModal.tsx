@@ -27,6 +27,8 @@ export function EditProfileModal({ onClose }: { onClose: () => void }) {
   const [location, setLocation] = useState(user?.location ?? '');
   const [birthDate, setBirthDate] = useState(user?.birthDate ?? '');
   const [profession, setProfession] = useState(user?.profession ?? '');
+  const initialFollowers = String((user as { followerCount?: number })?.followerCount ?? '');
+  const [followerCount, setFollowerCount] = useState(initialFollowers);
   const [avatar, setAvatar] = useState<MediaPatch>(undefined);
   const [banner, setBanner] = useState<MediaPatch>(undefined);
   const [cropping, setCropping] = useState<CropTask | null>(null);
@@ -84,6 +86,10 @@ export function EditProfileModal({ onClose }: { onClose: () => void }) {
         profession: profession.length > 0 ? profession : null,
         ...(avatar !== undefined ? { avatarMediaId: avatar.id } : {}),
         ...(banner !== undefined ? { bannerMediaId: banner.id } : {}),
+        // 自定义粉丝数：仅在改动过且为合法非负整数时提交（绝对写入，避免未触碰即重写造成漂移）
+        ...(followerCount !== initialFollowers && /^\d+$/.test(followerCount.trim())
+          ? { injectedFollowerCount: Number(followerCount.trim()) }
+          : {}),
       });
       setUser(res.user);
       void queryClient.invalidateQueries({ queryKey: ['user', user.handle] });
@@ -255,6 +261,18 @@ export function EditProfileModal({ onClose }: { onClose: () => void }) {
                     </option>
                   ))}
                 </select>
+              </label>
+              <label className="flex flex-col gap-1 text-[13px] text-x-dim">
+                {t('profile.followerCount')}
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={followerCount}
+                  onChange={(e) => setFollowerCount(e.target.value)}
+                  className={inputClass}
+                />
+                <span className="text-[12px] text-x-dim">{t('profile.followerCountHint')}</span>
               </label>
             </div>
           </>

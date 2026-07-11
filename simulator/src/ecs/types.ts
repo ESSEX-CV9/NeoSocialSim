@@ -31,6 +31,8 @@ export interface ProfileComponent {
   factions: string[];
   /** 初始关注名单（档案 follows：handle 列表）；会话建立时只补不删实体化，见 systems/sm/follow.ts。 */
   follows?: string[];
+  /** 初始关系声明（handle→好感/熟悉度）；会话建立时只在边不存在时播种，见 systems/sm/follow.ts seedInitialRelations。 */
+  initialRelations?: { handle: string; affinity: number; salience: number }[];
   /** 立场（争议轴 → 位置）；缺省由 factions 派生，状态机层消费。 */
   stances: Record<string, number>;
   /** 池亲和权重表（场景名/维度值 → 权重）；选池加权用。缺省走中性默认权重。 */

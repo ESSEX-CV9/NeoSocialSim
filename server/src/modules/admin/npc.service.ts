@@ -78,6 +78,19 @@ export class NpcService {
             )],
           }
         : {}),
+      // 初始关系声明：handle 规范化（去 @、剔自己），好感夹 -100..100、熟悉度夹 0..1；空数组不落盘。
+      ...(Array.isArray(input.initialRelations) && input.initialRelations.length
+        ? {
+            initialRelations: input.initialRelations
+              .filter((r): r is { handle: string; affinity: number; salience: number } => !!r && typeof r.handle === 'string')
+              .map((r) => ({
+                handle: r.handle.trim().replace(/^@/, ''),
+                affinity: Math.max(-100, Math.min(100, num(r.affinity, 0))),
+                salience: Math.max(0, Math.min(1, num(r.salience, 0))),
+              }))
+              .filter((r) => r.handle && r.handle.toLowerCase() !== user.handle.toLowerCase()),
+          }
+        : {}),
       chronotype,
       ...(input.postingArchetype !== undefined && ARCHETYPES.has(input.postingArchetype) ? { postingArchetype: input.postingArchetype } : {}),
       ...(input.personaOverrides !== undefined ? { personaOverrides: input.personaOverrides } : {}),

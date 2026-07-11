@@ -80,6 +80,24 @@
     "maxDrainPerTick": 20,
     "batchMaxJobs": 12
   },
+  "aura": {
+    "_note": "拟真性防护（设计 design.md「拟真性防护」）：世界怎么对待真人玩家发的帖。真人玩家册在世界文件 aura.json（handle→档位，纯引擎读、绝不进提示词）。观察器按真实时间轮询册内真人的近期顶层帖，只处理没见过的新帖。checkIntervalRealMs=轮询节流（真实毫秒）；scanLimitPerHandle=每个真人每次拉几条近期顶层帖。tierPolicy=光环三档→(注意力档 tier + 排几条氛围反应 reactionCount)：现实档=现实冷漠基线(0–2 零星反应)、温和/主角逐级放大。firstDelaySimMin/delaySimMin=这些反应的错峰模拟分钟(缺省沿用 cascade 的手感，此处留可覆盖)。promote=真人帖升格为话题(#10，须先过机械前置闸才惊动自动导演，且导演得给理由才升；须自动导演开关 gm.enabled 开)：minFollowers=作者粉丝下限、minInteractions=该帖真实互动(赞+回复+转发)下限、cooldownSimHours=距上次升格的冷却、maxActiveTopics=活跃话题超此数则不再升(容量闸)。",
+    "checkIntervalRealMs": 60000,
+    "scanLimitPerHandle": 10,
+    "tierPolicy": {
+      "realistic":   { "tier": "low",  "reactionCount": [0, 2] },
+      "gentle":      { "tier": "mid",  "reactionCount": [2, 4] },
+      "protagonist": { "tier": "high", "reactionCount": [4, 8] }
+    },
+    "firstDelaySimMin": { "min": 1, "max": 15 },
+    "delaySimMin": { "min": 3, "max": 40 },
+    "promote": {
+      "minFollowers": 200,
+      "minInteractions": 30,
+      "cooldownSimHours": 72,
+      "maxActiveTopics": 12
+    }
+  },
   "_moodNote": "情绪各维的 范围/基线/自衰减 已迁至通用参数注册表 global-config/params.json（唯一出处）。此处只留情绪专属机制：energy/boredom 专属动态、insecurity 对 valence 事件的放大、事件增减表 events。",
   "mood": {
     "insecurityValenceMult": 0.01,
@@ -286,8 +304,9 @@
     "examplesCharCap": 20000
   },
   "context": {
-    "_note": "上下文组装（docs/llm-layer/m5-context-assembly.md 总则）：必给信息厚给、每环节只有 上下文总闸(contextCharCap,字符,宽松只防失控) + 产出上限(maxOutputTokens) 两类上限，不在代码散设微型截断。recentWindow=近期窗口（必给与 CA 按需检索的分界，条数/模拟小时先到者为准）；recentEventsCap=每角色近身事件流水条数上限；thread=串上文取数安全阀（maxDepth=向上取父帖的最大层数、repliesLimit=取自己在串内发言的翻查条数）。",
+    "_note": "上下文组装（docs/llm-layer/m5-context-assembly.md 总则）：必给信息厚给、每环节只有 上下文总闸(contextCharCap,字符,宽松只防失控) + 产出上限(maxOutputTokens) 两类上限，不在代码散设微型截断。recentWindow=近期窗口（必给与 CA 按需检索的分界，条数/模拟小时先到者为准）；feed.posts=写手「首页时间线」块条数（她关注流优先+全局补足，真人的帖自然混入，m5-player-presence.md §1.1；0=关）；recentEventsCap=每角色近身事件流水条数上限；thread=串上文取数安全阀（maxDepth=向上取父帖的最大层数、repliesLimit=取自己在串内发言的翻查条数）。",
     "recentWindow": { "posts": 20, "simHours": 48 },
+    "feed": { "posts": 12 },
     "recentEventsCap": 50,
     "thread": { "maxDepth": 30, "repliesLimit": 50 },
     "rp": { "contextCharCap": 60000, "maxOutputTokens": 1024, "maxSteps": 8 },
@@ -316,7 +335,7 @@
     "minsSinceLastPostCap": 10080
   },
   "life": {
-    "_note": "生活线推演（docs/llm-layer/m5-context-assembly.md §3.4/§4）。三节奏：cadenceSimHours=常规每多少模拟小时推演一次；staleBeforePostSimHours=发帖前发现距上次推演超此值先补推演；gapSimHours=开世界/跳钟后 gap 超此值一次性补推演。halfLlmEnabled=半 LLM 账号也做推演（工具面不含意向表——调度归引擎；关掉省 LLM 调用，半 LLM 生活线回到空白）。maxActiveLines=进行中条目数上限（推演工具超限拒开新线，提示先归档）。concurrency=推演队列并发。contextCharCap/maxOutputTokens/maxSteps=推演环节的两类上限与循环安全阀。rpRound=纯 LLM 的 RP 回合：maxSteps=回合工具循环安全阀；reactMinIntervalSimMin=事件唤起回合的频率闸（内容盲，只看频率）。",
+    "_note": "生活线推演（docs/llm-layer/m5-context-assembly.md §3.4/§4）。三节奏：cadenceSimHours=常规每多少模拟小时推演一次；staleBeforePostSimHours=发帖前发现距上次推演超此值先补推演；gapSimHours=开世界/跳钟后 gap 超此值一次性补推演。halfLlmEnabled=半 LLM 账号也做推演（工具面不含意向表——调度归引擎；关掉省 LLM 调用，半 LLM 生活线回到空白）。maxActiveLines=进行中条目数上限（推演工具超限拒开新线，提示先归档）。concurrency=推演队列并发。contextCharCap/maxOutputTokens/maxSteps=推演环节的两类上限与循环安全阀。rpRound=纯 LLM 的 RP 回合：maxSteps=回合工具循环安全阀；reactMinIntervalSimMin=事件唤起回合的频率闸（内容盲，只看频率）；browsePerSimDay=每模拟日闲逛回合数（她闲下来刷手机、看到什么理不理归她，m5-player-presence.md §1.2；期望值随机间隔展开，0=关）；browseMinRealIntervalMinutes=两次闲逛回合的最小真实间隔（时钟高倍率下的烧钱上界，与 GM/内容节奏同一原则）。",
     "halfLlmEnabled": true,
     "cadenceSimHours": 24,
     "staleBeforePostSimHours": 36,
@@ -326,7 +345,7 @@
     "contextCharCap": 60000,
     "maxOutputTokens": 4096,
     "maxSteps": 12,
-    "rpRound": { "maxSteps": 8, "reactMinIntervalSimMin": 20, "intentMaxLateSimHours": 6 }
+    "rpRound": { "maxSteps": 8, "reactMinIntervalSimMin": 20, "intentMaxLateSimHours": 6, "browsePerSimDay": 3, "browseMinRealIntervalMinutes": 20 }
   },
   "status": {
     "_note": "Status 回写统一打包：LLM 档账号（pure_llm / half_llm）的事件（自己发的帖/回复、收到的互动）攒进待回写列表，每 tick 检查——距上次回写 ≥ minIntervalSimMin 且（攒够 minPendingEvents 或最老事件 ≥ maxEventAgeSimMin）才打包调一次 Status agent。maxPendingEvents=列表上限（满丢最旧）。",

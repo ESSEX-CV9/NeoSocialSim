@@ -6,6 +6,7 @@ import type { TuningService } from '../tuning/tuning-service.js';
 import type { TraceSink } from '../trace/trace-sink.js';
 import type { NpcStateStore } from '../state/npc-state-store.js';
 import { readNarrative, readConcerns } from '../state/lifeline-baseline.js';
+import { listPlayerProfiles } from '../state/player-profile.js';
 import { loadTopicDossiers } from './sm/topic-dossier-files.js';
 import { resolveContentLanguage } from '../prompt/content-language.js';
 import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
@@ -26,11 +27,25 @@ export const KV_LAST_STORY_RUN = 'story.lastRunAtSim';
 /** 近期退潮话题进上下文的条数上限（复活候选，多了没有判断价值）。 */
 const RETIRED_IN_CONTEXT = 8;
 
-/** 本次剧情运行的触发来源（设计 docs/llm-layer/m5-gm-director.md）：手动=编辑器按钮；节律/事件到点=自动导演。 */
+/**
+ * 一条"火了的真人帖"候选（升格为话题的输入，#10）。作者信息以昵称 (@handle) 呈现——盲评：不带
+ * 「真人」标记，导演只当是平台上一条正在起势的帖。followers/interactions 是判它够不够格的数值。
+ */
+export interface HumanPostCandidate {
+  postId: string;
+  authorHandle: string;
+  authorName?: string;
+  text: string;
+  followers: number;
+  interactions: number;
+}
+
+/** 本次剧情运行的触发来源（设计 docs/llm-layer/m5-gm-director.md）：手动=编辑器按钮；节律/事件到点/真人帖起势=自动导演。 */
 export type StoryTrigger =
   | { kind: 'manual' }
   | { kind: 'cadence'; sinceH: number }
-  | { kind: 'event'; dueEvents: NarrativeEvent[] };
+  | { kind: 'event'; dueEvents: NarrativeEvent[] }
+  | { kind: 'humanPost'; posts: HumanPostCandidate[] };
 
 /** 最近导演运行摘要的环形记录（world_kv；只是提示词与状态行用的速览，完整过程在 gm_agent_log）。 */
 const KV_RECENT_RUNS = 'gm.recentRuns';
@@ -66,6 +81,11 @@ function autoReasonText(trigger: StoryTrigger): string | undefined {
   }
   if (trigger.kind === 'event') {
     return `Automatic run — scheduled events due: the following narrative events have just arrived. Judge their aftermath: whether they set the platform talking (a topic), weigh on someone's mind (a concern), or call for follow-up events.\n${trigger.dueEvents.map((e) => `- 【${e.title}】${e.text}`).join('\n')}`;
+  }
+  if (trigger.kind === 'humanPost') {
+    return `Automatic run — a post is gaining real traction. The following post is drawing genuine engagement on the platform. Consider, ONLY if it truly warrants it, promoting it into a trending topic (build the full dossier, audience words required). Promoting an ordinary user's post is a RARE event — most such posts run their course and fade; do it only when there is a clear reason the platform would latch onto this one. Otherwise leave it be.\n${trigger.posts
+      .map((p) => `- ${p.authorName ? `${p.authorName} (@${p.authorHandle})` : `@${p.authorHandle}`}（${p.followers} followers, ${p.interactions} interactions）：「${p.text}」`)
+      .join('\n')}`;
   }
   return undefined;
 }
@@ -168,6 +188,7 @@ export class StoryRunner {
           guidance: req.guidance ?? null,
           trigger: trigger.kind,
           ...(trigger.kind === 'event' ? { dueEvents: trigger.dueEvents.map((e) => e.title) } : {}),
+          ...(trigger.kind === 'humanPost' ? { humanPosts: trigger.posts.map((p) => `@${p.authorHandle}:${p.postId}`) } : {}),
           userMessage: result.userMessage,
           log: result.log,
           research: researchRuns,
@@ -241,6 +262,9 @@ export class StoryRunner {
       entries: readConcerns(this.dataDir, worldId, e.profile.handle),
     }));
 
+    // 平台人物志（真人玩家档案全文——导演全知，m5-player-presence.md §2.2）。
+    const players = listPlayerProfiles(this.dataDir, worldId);
+
     // lore 索引卡（失败容错为空，照 CA 姿势）
     let loreIndex: { filename: string; summary: string }[] = [];
     try {
@@ -268,6 +292,7 @@ export class StoryRunner {
       narrative: readNarrative(this.dataDir, worldId),
       topics,
       characters,
+      ...(players.length ? { players } : {}),
       concerns,
       loreIndex,
       nowSim: simNow,

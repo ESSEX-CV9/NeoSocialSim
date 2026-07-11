@@ -50,6 +50,8 @@ interface FormState {
   interests: string;
   factions: string;
   follows: string;
+  /** 初始关系：她开局就认识谁、什么温度（好感 -100..100、熟悉度 0..1）。 */
+  initialRelations: { handle: string; affinity: number; salience: number }[];
   affinities: { key: string; weight: number }[];
   chronotype: Chronotype;
   customHours: boolean;
@@ -83,6 +85,7 @@ function fromProfile(p: NpcProfile): FormState {
     interests: (p.interests ?? []).join(', '),
     factions: (p.factions ?? []).join(', '),
     follows: (p.follows ?? []).join(', '),
+    initialRelations: (p.initialRelations ?? []).map((r) => ({ handle: r.handle, affinity: r.affinity, salience: r.salience })),
     affinities: Object.entries(p.poolAffinities ?? {}).map(([key, weight]) => ({ key, weight })),
     chronotype: p.chronotype ?? 'balanced',
     customHours: Array.isArray(p.activeHours) && p.activeHours.length === 24,
@@ -159,6 +162,9 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
       const interests = form.interests.split(',').map((s) => s.trim()).filter(Boolean);
       const factions = form.factions.split(',').map((s) => s.trim()).filter(Boolean);
       const follows = form.follows.split(/[,，\s]+/).map((s) => s.trim().replace(/^@/, '')).filter(Boolean);
+      const initialRelations = form.initialRelations
+        .map((r) => ({ handle: r.handle.trim().replace(/^@/, ''), affinity: Math.round(r.affinity), salience: r.salience }))
+        .filter((r) => r.handle);
       const poolAffinities: Record<string, number> = {};
       for (const a of form.affinities) if (a.key.trim()) poolAffinities[a.key.trim()] = a.weight;
       const behaviorOverrides: Record<string, number> = {};
@@ -179,6 +185,7 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
         interests,
         factions,
         ...(follows.length ? { follows } : {}),
+        ...(initialRelations.length ? { initialRelations } : {}),
         // 档案是整替语义：language 面板没有编辑位，不透传会被保存洗掉（follows 同理已随表单带上）。
         ...(profile.language ? { language: profile.language } : {}),
         poolAffinities,
@@ -283,6 +290,42 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
       <div {...infoOn('它一开始就关注着谁（handle 名单）：谁是谁的老粉本来就是人设的一部分。模拟器起世界时把名单变成真实关注边——只补不删，跑起来自然长出的关注不会被洗掉。')}>
         <Field label="关注名单（逗号分隔的 @handle；开世界实体化成真实关注）">
           <input className={`${input} w-full`} value={form.follows} onChange={(e) => patch({ follows: e.target.value })} placeholder="如 manman_cos, benchlab_mai" />
+        </Field>
+      </div>
+      <div {...infoOn('她开局就认识谁、什么温度（对象可以是真人玩家或别的 NPC）。好感 -100..100（冷/热），熟悉度 0..1（陌生/老熟人）。开世界只在这条关系还没有时播种一次——跑出来的感情不会被它覆盖。')}>
+        <Field label="初始关系（她开局就认识谁；好感 -100..100 / 熟悉度 0..1）">
+          {form.initialRelations.map((r, i) => (
+            <div key={i} className="flex items-center gap-2 mb-1">
+              <input
+                className={`${input} w-40`}
+                value={r.handle}
+                placeholder="@handle（真人或 NPC）"
+                onChange={(e) => patch({ initialRelations: form.initialRelations.map((x, j) => (j === i ? { ...x, handle: e.target.value } : x)) })}
+              />
+              <label className="text-[11px] text-(--dim)">好感</label>
+              <input
+                type="number" min={-100} max={100} className={`${input} w-16`}
+                value={r.affinity}
+                onChange={(e) => patch({ initialRelations: form.initialRelations.map((x, j) => (j === i ? { ...x, affinity: Number(e.target.value) } : x)) })}
+              />
+              <label className="text-[11px] text-(--dim)">熟悉</label>
+              <input
+                type="number" min={0} max={1} step={0.1} className={`${input} w-16`}
+                value={r.salience}
+                onChange={(e) => patch({ initialRelations: form.initialRelations.map((x, j) => (j === i ? { ...x, salience: Number(e.target.value) } : x)) })}
+              />
+              <button type="button" className="text-(--dim) hover:text-(--pink) cursor-pointer" title="删除" onClick={() => patch({ initialRelations: form.initialRelations.filter((_, j) => j !== i) })}>
+                <i className="ri-close-line" />
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="mt-0.5 px-2 py-0.5 rounded border border-(--border) text-(--dim) hover:text-(--text) cursor-pointer text-xs"
+            onClick={() => patch({ initialRelations: [...form.initialRelations, { handle: '', affinity: 20, salience: 0.5 }] })}
+          >
+            <i className="ri-add-line" /> 加一条初始关系
+          </button>
         </Field>
       </div>
 

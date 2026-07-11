@@ -286,6 +286,8 @@ export interface CascadeReaction {
   poolOnly: boolean;
   nextAtSim: number;
   language?: string;
+  /** 通用氛围反应（真人无话题帖的光环反应，aura-watcher）：无话题、挑任一 sim/氛围号发通用模板回复。 */
+  generic?: boolean;
 }
 
 /** 入队一条反应（id/state 由库生成）。 */
@@ -298,6 +300,7 @@ export interface NewCascadeReaction {
   poolOnly: boolean;
   nextAtSim: number;
   language?: string;
+  generic?: boolean;
 }
 
 interface CascadeReactionRow {
@@ -312,6 +315,7 @@ interface CascadeReactionRow {
   state: string;
   created_at_sim: number;
   language: string | null;
+  generic: number;
 }
 
 function rowToCascadeReaction(r: CascadeReactionRow): CascadeReaction {
@@ -325,6 +329,7 @@ function rowToCascadeReaction(r: CascadeReactionRow): CascadeReaction {
     poolOnly: r.pool_only !== 0,
     nextAtSim: r.next_at_sim,
     ...(r.language ? { language: r.language } : {}),
+    ...(r.generic ? { generic: true } : {}),
   };
 }
 
@@ -449,7 +454,8 @@ export class NpcStateStore {
           next_at_sim INTEGER NOT NULL,
           state TEXT NOT NULL DEFAULT 'pending',
           created_at_sim INTEGER NOT NULL,
-          language TEXT
+          language TEXT,
+          generic INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_cascade_due ON cascade_reaction (state, next_at_sim);
         CREATE TABLE IF NOT EXISTS world_kv (
@@ -512,6 +518,12 @@ export class NpcStateStore {
         const intentCols = db.pragma('table_info(life_intent)') as Array<{ name: string }>;
         if (!intentCols.some((c) => c.name === 'dm_to')) db.exec('ALTER TABLE life_intent ADD COLUMN dm_to TEXT');
         db.pragma('user_version = 12'); // v12=+life_intent.dm_to（主动私聊意向）
+      }
+      // v13：cascade_reaction 加 generic 列（真人无话题帖的光环通用反应，aura-watcher）。旧行默认 0=既有话题反应不变。
+      if ((db.pragma('user_version', { simple: true }) as number) < 13) {
+        const casCols = db.pragma('table_info(cascade_reaction)') as Array<{ name: string }>;
+        if (!casCols.some((c) => c.name === 'generic')) db.exec('ALTER TABLE cascade_reaction ADD COLUMN generic INTEGER NOT NULL DEFAULT 0');
+        db.pragma('user_version = 13'); // v13=+cascade_reaction.generic（光环通用反应）
       }
       this.upsertStmt = db.prepare(`
         INSERT INTO npc_state
@@ -1131,8 +1143,8 @@ export class NpcStateStore {
     if (!this.db || !rows.length) return;
     try {
       const stmt = this.db.prepare(`
-        INSERT INTO cascade_reaction (root_post_id, parent_post_id, topic, tier, depth, pool_only, next_at_sim, created_at_sim, language)
-        VALUES (@root_post_id, @parent_post_id, @topic, @tier, @depth, @pool_only, @next_at_sim, @created_at_sim, @language)
+        INSERT INTO cascade_reaction (root_post_id, parent_post_id, topic, tier, depth, pool_only, next_at_sim, created_at_sim, language, generic)
+        VALUES (@root_post_id, @parent_post_id, @topic, @tier, @depth, @pool_only, @next_at_sim, @created_at_sim, @language, @generic)
       `);
       const tx = this.db.transaction((rs: NewCascadeReaction[]) => {
         for (const r of rs) {
@@ -1146,6 +1158,7 @@ export class NpcStateStore {
             next_at_sim: r.nextAtSim,
             created_at_sim: r.nextAtSim,
             language: r.language ?? null,
+            generic: r.generic ? 1 : 0,
           });
         }
       });

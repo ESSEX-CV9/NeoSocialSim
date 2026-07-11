@@ -14,6 +14,7 @@ import { fmtSimDateTime } from '../llm/tools.js';
 import { WorldView } from './sm/world-view.js';
 import { runContextAssembly } from '../agents/ca.js';
 import { buildPersonaPrompt, readCharacterProfile, type PromptTarget } from '../prompt/persona-prompt.js';
+import { dossierFor } from '../state/player-profile.js';
 import { assembleLiveContext } from '../prompt/live-context.js';
 import { resolveAgentOverride } from '../prompt/agent-prompt-config.js';
 import { blk, renderXml, applyPromptOverrides, applyToolOverrides, type PromptBlock } from '../prompt/blocks.js';
@@ -201,15 +202,18 @@ export class DmRoundRunner {
       live.lifeLines = this.store.listLifeLines(uid);
 
       // CA 备料（同 RP 回合姿势：档案员翻窗口之外的增量——双人旧往来对私聊尤其要紧）。
+      // 对方有玩家档案则随简报入 CA（她私下认不认识你，按层级与关系证据由 CA 筛，m5-player-presence.md §2.3）。
       let material = '';
       const caRes = this.llm.resolve('ca');
       if (caRes) {
+        const dossier = dossierFor(this.dataDir, worldId, wake.otherHandle, wake.otherName);
         try {
           const r = await runContextAssembly(caRes.provider, caRes.model, this.scheduler, this.api, this.adminToken, this.tuning, this.store, {
             entity,
             personaText: readCharacterProfile(this.dataDir, worldId, handle),
             live,
             taskDetail: `${task}${theirLatest ? ` Their latest: 「${theirLatest.content}」` : ''}`,
+            ...(dossier ? { counterpartDossier: dossier } : {}),
           }, { trace: this.trace, simNow: ctx.simNow });
           material = r.material;
         } catch (err) {

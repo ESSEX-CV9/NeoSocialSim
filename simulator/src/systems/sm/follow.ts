@@ -121,6 +121,56 @@ export async function syncDeclaredFollows(deps: {
   return pairs.length;
 }
 
+/**
+ * 声明式初始关系 → 关系边（NpcProfile.initialRelations，设计 m5-player-presence.md §2.4）。
+ * 对象可以是真人玩家或别的 NPC；handle 本地解析不到就查公开 API，查无此人跳过。
+ * **只在该关系边不存在时播种、绝不覆盖**——跑出来的感情大于初始声明（重启后已有边保持不动）。
+ * 返回实际播种的边数（冒烟断言用）。
+ */
+export async function seedInitialRelations(deps: {
+  api: ApiClient;
+  entities: Entity[];
+  ambient: Array<{ userId: string; handle: string }>;
+  simNow: number;
+}): Promise<number> {
+  const idByHandle = new Map<string, string>();
+  for (const e of deps.entities) idByHandle.set(e.profile.handle.toLowerCase(), e.profile.userId);
+  for (const a of deps.ambient) idByHandle.set(a.handle.toLowerCase(), a.userId);
+
+  const resolve = async (rawHandle: string): Promise<string | null> => {
+    const handle = rawHandle.replace(/^@/, '').trim();
+    if (!handle) return null;
+    const hit = idByHandle.get(handle.toLowerCase());
+    if (hit) return hit;
+    try {
+      const res = (await deps.api.getUserByHandle(handle)) as { user?: { id: number | string } };
+      if (res.user?.id !== undefined) {
+        const id = String(res.user.id);
+        idByHandle.set(handle.toLowerCase(), id);
+        return id;
+      }
+    } catch { /* 查无此人 */ }
+    return null;
+  };
+
+  let seeded = 0;
+  for (const e of deps.entities) {
+    for (const rel of e.profile.initialRelations ?? []) {
+      const otherId = await resolve(rel.handle);
+      if (!otherId || otherId === e.profile.userId) continue;
+      if (e.relationships.has(otherId)) continue; // 已有边（互动跑出来的或上次播的）→ 不覆盖
+      e.relationships.set(otherId, {
+        affinity: Math.max(-100, Math.min(100, rel.affinity)),
+        salience: Math.max(0, Math.min(1, rel.salience)),
+        lastInteractedAt: deps.simNow,
+      });
+      seeded++;
+    }
+  }
+  if (seeded) logger.info(`初始关系：播种 ${seeded} 条关系边（已有边不覆盖）`);
+  return seeded;
+}
+
 function underDailyCap(entity: Entity, ctx: EngineCtx): boolean {
   const day = Math.floor(ctx.simNow / 86_400_000);
   const f = entity.flags.followsToday;

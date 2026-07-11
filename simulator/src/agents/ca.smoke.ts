@@ -177,6 +177,24 @@ async function run(): Promise<void> {
   const noCards = buildCaUserMessage(tuning, { ...briefing, loreIndex: [], archivedLines: [] });
   ok(!noCards.includes('<lore_index>') && !noCards.includes('<archive_index>'), '空索引卡不渲染空块');
 
+  // ---- 对方档案材料段（真人玩家档案，m5-player-presence.md §2.3）：分层标注 + 无档不渲染 ----
+  const withDossier = buildCaUserMessage(tuning, {
+    ...briefing,
+    counterpartDossier: {
+      handle: 'realwu', name: '老吴', persona: '器材摄影师，接约拍',
+      facts: [
+        { text: '圈内小有名气', visibility: 'common' },
+        { text: '三年前和 aeri 合作过一次外拍', visibility: 'insider' },
+        { text: '其实是同人画手转行', visibility: 'private' },
+      ],
+    },
+  });
+  ok(withDossier.includes('<counterpart_dossier>') && withDossier.includes('老吴 (@realwu)'), '对方档案段渲染（昵称 (@handle)，无"真人/玩家"字样）');
+  ok(!/真人|玩家/.test(withDossier.slice(withDossier.indexOf('<counterpart_dossier>'), withDossier.indexOf('</counterpart_dossier>') + 1)), '档案段不含"真人/玩家"标记（盲评）');
+  ok(withDossier.includes('[common knowledge] 圈内小有名气'), 'common 层标注');
+  ok(withDossier.includes('[known only to close acquaintances] 三年前和 aeri') && withDossier.includes('[private'), 'insider/private 层各带英文标注');
+  ok(!noCards.includes('<counterpart_dossier>'), '无对方档案不渲染该段');
+
   // ---- runContextAssembly：自装配索引卡 + agentic 循环跑通 ----
   const provider = new FakeCaProvider();
   const scheduler = new LLMScheduler();

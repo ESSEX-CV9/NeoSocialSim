@@ -209,3 +209,23 @@ export function pickPostTopic(reg: TopicRegistry, factions: string[], interests:
   }
   return bestSignal?.name ?? firstFan;
 }
+
+/**
+ * 纯文本 → 话题（供真人帖等无阵营/兴趣身份的语境分类，aura-watcher #9）：返回文本里信号
+ * （话题名 / 关键词）命中最多的注册话题，**不做阵营/立场过滤**（真人没有圈子身份）。
+ * 与 pickPostTopic 的区别：那个是"某账号会给自己的帖打哪个话题标"（受 fan/passerby 关系约束），
+ * 这个只问"这段文字在聊哪个话题"。平手取热度高者。无信号 → undefined（这帖不明确属任何话题，走通用反应）。
+ */
+export function matchTopicByText(reg: TopicRegistry, text: string): string | undefined {
+  const hay = text.toLowerCase();
+  let best: { name: string; hits: number; heat: number } | undefined;
+  for (const topic of reg.all()) {
+    const signals = new Set([topic.name, ...topic.keywords]);
+    let hits = 0;
+    for (const s of signals) if (s && hay.includes(s.toLowerCase())) hits++;
+    if (hits > 0 && (!best || hits > best.hits || (hits === best.hits && topic.heat > best.heat))) {
+      best = { name: topic.name, hits, heat: topic.heat };
+    }
+  }
+  return best?.name;
+}

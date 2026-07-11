@@ -112,6 +112,12 @@ export interface NpcProfile {
   factions: string[];
   /** 初始关注名单（handle 列表，作者的手笔——谁是谁的老粉本来就是人设）。模拟器起世界时只补不删地实体化成真实关注边。 */
   follows?: string[];
+  /**
+   * 初始关系声明（她开局就认识谁、什么温度；对象可以是真人玩家也可以是别的 NPC）。
+   * affinity=好感 -100..100、salience=熟悉度 0..1（与引擎 Edge 同词汇）。
+   * 模拟器起世界时只在该关系边不存在时播种、绝不覆盖——跑出来的感情大于初始声明。
+   */
+  initialRelations?: { handle: string; affinity: number; salience: number }[];
   /** 可选：争议轴上的位置 -1..1；缺省由 factions 派生（互动定向用，状态机层消费）。 */
   stances?: Record<string, number>;
   /** 池亲和权重表（池 id / 维度值 → 权重）：选池加权用。 */

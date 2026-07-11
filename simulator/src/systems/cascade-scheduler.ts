@@ -112,6 +112,33 @@ export class CascadeScheduler implements System {
     const threadUsed = await this.threadUsedAuthors(r.rootPostId);
     const branchRef = { rootPostId: r.rootPostId, ...(r.topic ? { topic: r.topic } : {}), tier: r.tier, depth: r.depth, poolOnly: r.poolOnly, ...(r.language ? { language: r.language } : {}) };
 
+    // 光环通用反应（真人无话题帖，aura-watcher）：无话题、无立场。不混转发（无话题实质不该被转）。
+    // mid/high 档先试派半 LLM 实时写（看着父帖写、无话题门槛——温和/主角光环配得上正经回复，
+    // m5-player-presence.md §1.3）；凑不出或低档（poolOnly）落 pure_sim 模板；都凑不出就少几条（"0 就是 0"）。
+    if (r.generic) {
+      if (!r.poolOnly) {
+        const half = this.pickGenericReactor(threadUsed, r.language ?? this.worldLanguage, rng, 'half_llm');
+        if (half) {
+          // 半 LLM 实时 CA→RP（几十秒级），脱钩执行不阻塞 drain；agentBusy 已在挑人时排除。
+          void renderAndCommitReply(half, parent, ctx, rng).catch((err) =>
+            logger.error(`generic half-LLM reply failed @${half.profile.handle}:`, err),
+          );
+          this.store.advanceCascadeReaction(r.id, 'done');
+          return;
+        }
+      }
+      const reactor = this.pickGenericReactor(threadUsed, r.language ?? this.worldLanguage, rng, 'pure_sim');
+      if (reactor) {
+        const res = await renderAndCommitReply(reactor, parent, ctx, rng, { poolOnly: true, forcedIntent: 'earnest' });
+        if (res) {
+          this.store.advanceCascadeReaction(r.id, 'done');
+          return;
+        }
+      }
+      this.store.advanceCascadeReaction(r.id, 'aborted');
+      return;
+    }
+
     // 转发混入（m5-behavior-parity §2）：热帖的延迟反应按比例出转发——零成本的"在传播"信号。
     // 只在顶层反应位（depth 0）出，楼中楼照旧回复；挑不出合适的转发人就落回回复路径，不浪费反应位。
     if (r.depth === 0 && rng() < req<number>(this.tuning, 'cascade.repostShare')) {
@@ -229,6 +256,23 @@ export class CascadeScheduler implements System {
       if (usesLlmContent(e) && e.flags.agentBusy) return false; // 半 LLM 占线不派活
       if ((e.profile.language ?? wantLang) !== wantLang) return false;
       return stancesForAccount(topic, e.profile.handle, e.profile.factions, e.profile.interests, this.rivals).stances.length > 0;
+    });
+    return cands.length ? cands[Math.floor(rng() * cands.length)] ?? null : null;
+  }
+
+  /**
+   * 光环通用反应的说话人（无话题/无立场要求，有 token、本串没用过、语言对）：
+   * mode='half_llm' 挑不占线的半 LLM（mid/high 通用位的实时正经回复）；mode='pure_sim' 挑底噪号（模板）。
+   * 氛围号不走此路（非 Entity，无内态）。
+   */
+  private pickGenericReactor(threadUsed: Set<string>, wantLang: string, rng: () => number, mode: 'pure_sim' | 'half_llm'): Entity | null {
+    const cands = [...this.entityMap.values()].filter((e) => {
+      if (e.profile.drivingMode !== mode) return false;
+      if (mode === 'half_llm' && e.flags.agentBusy) return false;
+      if (!e.auth?.token) return false;
+      if (threadUsed.has(e.profile.userId)) return false;
+      if ((e.profile.language ?? wantLang) !== wantLang) return false;
+      return true;
     });
     return cands.length ? cands[Math.floor(rng() * cands.length)] ?? null : null;
   }

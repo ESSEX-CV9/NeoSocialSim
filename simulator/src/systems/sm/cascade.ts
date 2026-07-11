@@ -52,6 +52,8 @@ export function scheduleCascadeForPost(opts: {
   countRange?: [number, number];
   firstDelay?: { min: number; max: number };
   gap?: { min: number; max: number };
+  /** 光环通用反应（真人无话题帖，aura-watcher）：无话题、点火时挑任一底噪号发通用模板回复。 */
+  generic?: boolean;
 }): number {
   const { store, tuning, rng, simNow, tier, rootPostId } = opts;
   const byTier = req<Record<string, [number, number]>>(tuning, 'cascade.reactionsByTier');
@@ -61,6 +63,8 @@ export function scheduleCascadeForPost(opts: {
 
   const first = opts.firstDelay ?? req<{ min: number; max: number }>(tuning, 'cascade.firstDelaySimMin');
   const gap = opts.gap ?? req<{ min: number; max: number }>(tuning, 'cascade.delaySimMin');
+  // 低档只用模板（通用与话题反应同律）；mid/high 的通用位可派半 LLM 看着父帖实时写
+  // （m5-player-presence.md §1.3——温和/主角光环下的真人无话题帖也配得上正经回复）。
   const poolOnly = tier === 'low' && req<boolean>(tuning, 'cascade.lowTierPoolOnly');
 
   const rows: NewCascadeReaction[] = [];
@@ -75,6 +79,7 @@ export function scheduleCascadeForPost(opts: {
       poolOnly,
       nextAtSim: Math.round(at),
       ...(opts.language ? { language: opts.language } : {}),
+      ...(opts.generic ? { generic: true } : {}),
     });
     at += sampleGapMs(gap, rng);
   }

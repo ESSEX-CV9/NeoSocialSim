@@ -39,6 +39,8 @@
     "smoke:repost": "tsx src/systems/sm/repost.smoke.ts",
     "smoke:video": "tsx src/llm/video.smoke.ts",
     "smoke:dm": "tsx src/systems/dm.smoke.ts",
+    "smoke:aura": "tsx src/systems/aura-watcher.smoke.ts",
+    "smoke:presence": "tsx src/systems/player-presence.smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

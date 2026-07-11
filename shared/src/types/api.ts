@@ -37,6 +37,8 @@ export interface UpdateProfileRequest {
   birthDate?: string | null;
   /** 专业类别 key；null = 清除 */
   profession?: string | null;
+  /** 自定义粉丝数（合成注入，≥0）：显示粉丝数 = 真实关注数 + 此值。本地单机给玩家塑造世界形象。 */
+  injectedFollowerCount?: number;
 }
 
 export interface CreatePostRequest {
