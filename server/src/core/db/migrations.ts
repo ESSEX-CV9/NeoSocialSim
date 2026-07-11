@@ -323,6 +323,49 @@ const migrations: Migration[] = [
       ALTER TABLE posts ADD COLUMN folded INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    version: 18,
+    name: 'fts5-search-index',
+    // 站内搜索 LIKE → FTS5 全文索引（外部内容表 + 触发器同步）。
+    // trigram 分词器：中文无词边界，按三字符滑窗建索引——查询词 ≥3 字符走 MATCH（子串语义），
+    // 更短的查询 FTS 结构性帮不上忙，search.repo 回落 LIKE。
+    // 软删除的帖子留在索引里（deleted 只是标记位翻转，不动 content），查询侧照旧过滤 deleted=0。
+    sql: `
+      CREATE VIRTUAL TABLE posts_fts USING fts5(
+        content,
+        content='posts', content_rowid='id',
+        tokenize='trigram'
+      );
+      INSERT INTO posts_fts(rowid, content) SELECT id, content FROM posts;
+      CREATE TRIGGER posts_fts_ai AFTER INSERT ON posts BEGIN
+        INSERT INTO posts_fts(rowid, content) VALUES (new.id, new.content);
+      END;
+      CREATE TRIGGER posts_fts_ad AFTER DELETE ON posts BEGIN
+        INSERT INTO posts_fts(posts_fts, rowid, content) VALUES ('delete', old.id, old.content);
+      END;
+      CREATE TRIGGER posts_fts_au AFTER UPDATE OF content ON posts BEGIN
+        INSERT INTO posts_fts(posts_fts, rowid, content) VALUES ('delete', old.id, old.content);
+        INSERT INTO posts_fts(rowid, content) VALUES (new.id, new.content);
+      END;
+
+      CREATE VIRTUAL TABLE users_fts USING fts5(
+        handle, display_name,
+        content='users', content_rowid='id',
+        tokenize='trigram'
+      );
+      INSERT INTO users_fts(rowid, handle, display_name) SELECT id, handle, display_name FROM users;
+      CREATE TRIGGER users_fts_ai AFTER INSERT ON users BEGIN
+        INSERT INTO users_fts(rowid, handle, display_name) VALUES (new.id, new.handle, new.display_name);
+      END;
+      CREATE TRIGGER users_fts_ad AFTER DELETE ON users BEGIN
+        INSERT INTO users_fts(users_fts, rowid, handle, display_name) VALUES ('delete', old.id, old.handle, old.display_name);
+      END;
+      CREATE TRIGGER users_fts_au AFTER UPDATE OF handle, display_name ON users BEGIN
+        INSERT INTO users_fts(users_fts, rowid, handle, display_name) VALUES ('delete', old.id, old.handle, old.display_name);
+        INSERT INTO users_fts(rowid, handle, display_name) VALUES (new.id, new.handle, new.display_name);
+      END;
+    `,
+  },
 ];
 
 export function migrate(db: WorldDb): void {
