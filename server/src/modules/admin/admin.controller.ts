@@ -168,7 +168,7 @@ export class AdminController {
   };
 
   createUser = async (
-    req: FastifyRequest<{ Body: { handle: string; displayName: string; password?: string } }>,
+    req: FastifyRequest<{ Body: { handle: string; displayName: string; password?: string; isBot?: boolean } }>,
     reply: FastifyReply,
   ) => {
     reply.status(201).send(this.service.createBotUser(req.body));

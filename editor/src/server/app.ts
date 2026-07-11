@@ -48,6 +48,9 @@ export const DATA_DIR = process.env.SOCIALSIM_DATA_DIR ?? path.resolve(__dirname
 export const SIM_CONTROL = (process.env.SOCIALSIM_CONTROL_URL ?? 'http://127.0.0.1:5177').replace(/\/$/, '');
 /** 社交站 admin key（与社交站同源，基础设施配置）：代理建号 / 写 NPC 档案等 admin 端点时携带。 */
 export const ADMIN_KEY = process.env.SOCIALSIM_ADMIN_KEY ?? 'dev-admin-key';
+/** 社交站【前端】地址（玩家浏览器打开的网页；非 API :3000）：真人「进去玩」拼登录 URL 用。
+ *  用 localhost（Vite 绑 IPv6 localhost，见 CLAUDE.md 环境注意）。 */
+export const WEB_URL = (process.env.SOCIALSIM_WEB_URL ?? 'http://localhost:5173').replace(/\/$/, '');
 
 /** 携带 admin key 调社交站 admin 端点。返回 { status, json }，社交站不可达回 502。 */
 async function adminFetch(
@@ -155,6 +158,7 @@ async function registerEditorSwagger(app: FastifyInstance): Promise<void> {
         { name: 'trace', description: '决策轨迹：只读 sim-trace.db + SSE 推流' },
         { name: 'pools', description: '内容池：读写世界文件夹三层池文件 + 预览（代理模拟器活引擎）' },
         { name: 'npc', description: 'NPC 设计器：建号 + 读写 NPC 档案（代理社交站 admin，带 key）' },
+        { name: 'players', description: '真人玩家账号台：列/建真人号 + 免密登录票（代理社交站 admin）' },
         { name: 'lore', description: '设定文档：读写活动世界 lore/*.md（代理社交站 admin，带 key）' },
         { name: 'meta', description: '健康检查' },
       ],
@@ -1096,6 +1100,35 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
         reply.status(400);
         return { error: String(err) };
       }
+    },
+  );
+
+  // --- 真人玩家账号台（真人编辑页）：列/建真人号 + 免密登录票 ---
+  // 列号复用社交站 admin 列账号（带 isBot，前端默认只显真人 is_bot=0）。
+  app.get(
+    '/api/players',
+    { schema: { tags: ['players'], summary: '列全部账号（带 isBot，代理 admin）', operationId: 'listPlayers' } },
+    (_req, reply) => adminFetch('/api/admin/users', { method: 'GET' }, reply),
+  );
+
+  // 建真人号：代理 admin 建号并强制 isBot=false（真人号，跳过拟真命名限制）。
+  app.post<{ Body: { handle?: string; displayName?: string; password?: string } }>(
+    '/api/players',
+    { schema: { tags: ['players'], summary: '建真人账号（is_bot=0，代理 admin）', operationId: 'createPlayer' } },
+    (req, reply) => adminFetch('/api/admin/users', { method: 'POST', body: { ...(req.body ?? {}), isBot: false } }, reply),
+  );
+
+  // 免密「进去玩」：为该账号换一张 login-as 票，拼成社交站前端登录 URL 返回，供 renderer 打开系统浏览器。
+  app.post<{ Params: { userId: string } }>(
+    '/api/players/:userId/login-ticket',
+    { schema: { tags: ['players'], summary: '取该账号的免密登录 URL（login-as 票据 → 前端 #login）', operationId: 'playerLoginTicket' } },
+    async (req, reply) => {
+      const token = await loginAsToken(Number(req.params.userId));
+      if (!token) {
+        reply.status(502);
+        return { error: 'login-as failed' };
+      }
+      return { url: `${WEB_URL}/#login=${encodeURIComponent(token)}` };
     },
   );
 

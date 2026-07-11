@@ -54,10 +54,11 @@ export const WORKSPACES: WorkspaceDef[] = [
     id: 'npc',
     name: '建角色',
     icon: 'ri-user-settings-line',
-    info: '一个个把角色建出来：身份、数值、人设，以及各状态下怎么说话（下行桥）。栏头下拉可换出社交图谱看关注网。',
+    info: '一个个把角色建出来：身份、数值、人设，以及各状态下怎么说话（下行桥）；社交图谱看你搭出来的关注网。',
     columns: [
       { label: '角色', panel: 'npc' },
-      { label: '下行桥', panel: 'bridge', width: 560 },
+      { label: '下行桥', panel: 'bridge', width: 500 },
+      { label: '社交图谱', panel: 'graph', width: 340 },
     ],
   },
   {
@@ -67,7 +68,8 @@ export const WORKSPACES: WorkspaceDef[] = [
     info: '跑模拟前看清：给定状态拼出的完整提示词、真跑一次的产出、agent 怎么跑。',
     columns: [
       { label: '提示词预览', panel: 'prompt-preview' },
-      { label: 'Agent 记录', panel: 'agent-runs', width: 420 },
+      { label: '预览器', panel: 'preview', width: 440 },
+      { label: 'Agent 记录', panel: 'agent-runs', width: 400 },
     ],
   },
   {
@@ -87,8 +89,9 @@ export const WORKSPACES: WorkspaceDef[] = [
     info: '看世界在干什么、为什么：时间线、人口册、库存、数据统计、决策轨迹。',
     columns: [
       { label: '时间轴', panel: 'timeline' },
-      { label: '人口/库存', panel: 'roster', width: 320 },
-      { label: '数据统计', panel: 'stats', width: 320 },
+      { label: '人口册', panel: 'roster', width: 300 },
+      { label: '库存', panel: 'inventory', width: 300 },
+      { label: '数据统计', panel: 'stats', width: 300 },
     ],
   },
   {

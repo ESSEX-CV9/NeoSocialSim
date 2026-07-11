@@ -8,6 +8,8 @@ declare global {
     editor: {
       /** 编辑器后端地址，renderer 一切数据从此处取。 */
       backendUrl: string;
+      /** 在系统默认浏览器打开外部 URL（真人「进去玩」）。 */
+      openExternal: (url: string) => Promise<void>;
     };
   }
 }

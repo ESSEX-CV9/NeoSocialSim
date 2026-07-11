@@ -4,7 +4,8 @@ import { WorkspaceView } from './shell/WorkspaceView.js';
 import { InfoBar } from './shell/InfoBar.js';
 import { WorldMenu } from './shell/WorldMenu.js';
 import { useActiveWorld } from './hooks/useActiveWorld.js';
-import { loadShellLayout, useShellState } from './state/layout-store.js';
+import { loadShellLayout, resetWorkspaceLayout, useShellState } from './state/layout-store.js';
+import { infoOn } from './state/info-store.js';
 import { workspaceById } from './workspaces/workspaces.js';
 
 /**
@@ -19,7 +20,9 @@ function formatTime(ms: number): string {
 
 export function App() {
   const world = useActiveWorld();
-  const { workspace } = useShellState();
+  const { workspace, layouts } = useShellState();
+  const ov = layouts[workspace];
+  const hasOverride = !!ov && (Object.keys(ov.panels).length > 0 || Object.keys(ov.widths).length > 0);
 
   // 跟随活动世界加载外壳布局；world.id 变化时重载。
   useEffect(() => {
@@ -42,6 +45,18 @@ export function App() {
           </div>
         )}
         <div className="flex-1" />
+        <button
+          onClick={() => resetWorkspaceLayout(workspace)}
+          disabled={!hasOverride}
+          {...infoOn('把当前工作区的分栏与栏宽退回默认布局（不影响其它工作区）。')}
+          className={`flex items-center gap-1 px-2 h-7 rounded border text-xs ${
+            hasOverride
+              ? 'border-(--border) text-(--dim) hover:text-(--text) hover:border-(--blue) cursor-pointer'
+              : 'border-(--border) text-(--dim) opacity-40 cursor-default'
+          }`}
+        >
+          <i className="ri-layout-grid-line" /> 恢复默认布局
+        </button>
       </header>
 
       {/* 主区：rail + 工作区容器 */}

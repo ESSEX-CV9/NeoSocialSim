@@ -130,9 +130,10 @@ const createUserBodySchema = {
   required: ['handle', 'displayName'],
   additionalProperties: false,
   properties: {
-    handle: { type: 'string', description: '须拟真，禁止 sim_/bot/npc/序号后缀等暴露虚拟身份的命名' },
+    handle: { type: 'string', description: '虚拟号须拟真（禁止 sim_/bot/npc/序号后缀等暴露虚拟身份的命名）；真人号不限' },
     displayName: { type: 'string' },
     password: { type: 'string', description: '不给则随机生成并在响应返回' },
+    isBot: { type: 'boolean', description: '缺省 true=虚拟号（is_bot=1）；false=真人号（is_bot=0，跳过拟真命名限制）' },
   },
 } as const;
 
@@ -369,9 +370,9 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRoutesDeps)
     }),
     controller.getGraph,
   );
-  app.post<{ Body: { handle: string; displayName: string; password?: string } }>(
+  app.post<{ Body: { handle: string; displayName: string; password?: string; isBot?: boolean } }>(
     '/api/admin/users',
-    admin('代理建号（设 is_bot=1）', 'createAdminUser', {
+    admin('代理建号（缺省 is_bot=1；isBot:false 建真人号）', 'createAdminUser', {
       body: createUserBodySchema,
       response: {
         201: {

@@ -397,9 +397,10 @@ export class AdminService {
     return { nodes, edges };
   }
 
-  /** 代理建号：创建 is_bot=1 的虚拟账号，拒绝暴露虚拟身份的命名约定。
-   *  未提供 password 时随机生成并在响应中返回（roster 需凭证登录驱动）。 */
-  createBotUser(input: { handle: string; displayName: string; password?: string }): {
+  /** 代理建号：默认 is_bot=1 的虚拟账号（拒绝暴露虚拟身份的命名约定）；
+   *  isBot=false 建真人号（is_bot=0，跳过拟真命名限制——真人爱叫啥叫啥）。
+   *  未提供 password 时随机生成并在响应中返回（roster 需凭证登录驱动 / 真人可凭其登录）。 */
+  createBotUser(input: { handle: string; displayName: string; password?: string; isBot?: boolean }): {
     id: number;
     handle: string;
     displayName: string;
@@ -408,11 +409,12 @@ export class AdminService {
     const { db, clock } = this.worldManager.current();
     const handle = (input.handle ?? '').trim();
     const displayName = (input.displayName ?? '').trim();
+    const isBot = input.isBot !== false; // 缺省 true=虚拟号
 
     if (!/^[a-zA-Z0-9_]{2,20}$/.test(handle)) {
       throw new ValidationError('handle 只能由字母、数字、下划线组成（2-20 字符）');
     }
-    if (looksLikeBotHandle(handle)) {
+    if (isBot && looksLikeBotHandle(handle)) {
       throw new ValidationError(`handle "${handle}" 含暴露虚拟身份的命名约定，须用拟真名称`);
     }
     if (!displayName) throw new ValidationError('displayName 不能为空');
@@ -425,8 +427,8 @@ export class AdminService {
     }
 
     const r = db
-      .prepare('INSERT INTO users (handle, display_name, password_hash, is_bot, created_at) VALUES (?, ?, ?, 1, ?)')
-      .run(handle, displayName, hashPassword(password), clock.now());
+      .prepare('INSERT INTO users (handle, display_name, password_hash, is_bot, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(handle, displayName, hashPassword(password), isBot ? 1 : 0, clock.now());
 
     return { id: Number(r.lastInsertRowid), handle, displayName, password };
   }

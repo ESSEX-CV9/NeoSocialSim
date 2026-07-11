@@ -30,6 +30,8 @@ export function IdentityTab({ userId, handle, worldId }: { userId: number; handl
   const [verified, setVerified] = useState<VerifiedType>('none');
   const [verifiedAtInput, setVerifiedAtInput] = useState('');
   const [verifiedAtDirty, setVerifiedAtDirty] = useState(false);
+  const [followerCount, setFollowerCount] = useState('');
+  const [initialFollowerCount, setInitialFollowerCount] = useState('');
   const [avatarMediaId, setAvatarMediaId] = useState<number | null>(null);
   const [bannerMediaId, setBannerMediaId] = useState<number | null>(null);
   const [picking, setPicking] = useState<'avatar' | 'banner' | null>(null);
@@ -43,6 +45,8 @@ export function IdentityTab({ userId, handle, worldId }: { userId: number; handl
     setVerified(u.verified);
     setVerifiedAtInput(msToLocalInput(u.verifiedAt));
     setVerifiedAtDirty(false);
+    setFollowerCount(String(u.followerCount));
+    setInitialFollowerCount(String(u.followerCount));
     setAvatarMediaId(u.avatarMediaId);
     setBannerMediaId(u.bannerMediaId);
   }
@@ -85,6 +89,10 @@ export function IdentityTab({ userId, handle, worldId }: { userId: number; handl
         verified,
         ...(verified !== 'none' && verifiedAtDirty && Number.isFinite(verifiedAtMs)
           ? { verifiedAt: verifiedAtMs }
+          : {}),
+        // 自定义粉丝数：仅改动过且为合法非负整数时提交（绝对写入，避免未触碰即重写造成漂移；与客户端「编辑资料」同口径）。
+        ...(followerCount !== initialFollowerCount && /^\d+$/.test(followerCount.trim())
+          ? { injectedFollowerCount: Number(followerCount.trim()) }
           : {}),
       });
       const data = (await res.json().catch(() => ({}))) as { user?: UserProfile; error?: string };
@@ -161,6 +169,17 @@ export function IdentityTab({ userId, handle, worldId }: { userId: number; handl
           <p className="text-(--dim) text-[11px] mt-1">世界内的模拟时间；不改则保持原值，新设认证未填时取世界当前时间。</p>
         </Field>
       )}
+      <Field label="自定义粉丝数">
+        <input
+          type="number"
+          min={0}
+          step={1}
+          className={`${input} w-44`}
+          value={followerCount}
+          onChange={(e) => setFollowerCount(e.target.value)}
+        />
+        <p className="text-(--dim) text-[11px] mt-1">主页显示的粉丝数直接设成这个值；真实关注仍会在其上累加。不改则保持原样。</p>
+      </Field>
 
       <div className="flex items-center gap-2 pt-1">
         <button className={btnPrimary} disabled={busy} onClick={() => void save()}>

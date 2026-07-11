@@ -93,6 +93,22 @@ export function setColumnWidth(ws: string, col: number, width: number): void {
   patchLayout(ws, (l) => ({ ...l, widths: { ...l.widths, [col]: Math.round(width) } }));
 }
 
+/** 恢复某工作区的默认布局：清掉它的换格/宽度覆盖，退回 workspaces 定义的默认三栏。 */
+export function resetWorkspaceLayout(ws: string): void {
+  if (!state.layouts[ws]) return; // 本就是默认，无改动
+  const next = { ...state.layouts };
+  delete next[ws];
+  state = { ...state, layouts: next };
+  emit();
+  scheduleSave();
+}
+
+/** 某工作区当前是否有布局覆盖（供 UI 决定「恢复默认」是否可点）。 */
+export function hasWorkspaceOverride(ws: string): boolean {
+  const l = state.layouts[ws];
+  return !!l && (Object.keys(l.panels).length > 0 || Object.keys(l.widths).length > 0);
+}
+
 export function useShellState(): ShellState {
   return useSyncExternalStore(
     (l) => {

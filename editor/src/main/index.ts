@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { watch, type FSWatcher } from 'node:fs';
 import { fork, type ChildProcess } from 'node:child_process';
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
 
 /** 编辑器后端端口（基础设施配置，与具体世界无关）。 */
 const EDITOR_BACKEND_PORT = Number(process.env.EDITOR_BACKEND_PORT ?? 5176);
@@ -84,6 +84,11 @@ function createWindow(): void {
     void win.loadFile(join(__dirname, '../renderer/index.html'));
   }
 }
+
+// 在系统默认浏览器打开外部 URL（真人「进去玩」打开社交站前端登录页）；只放行 http(s)。
+ipcMain.handle('open-external', (_e, url: unknown) => {
+  if (typeof url === 'string' && /^https?:\/\//i.test(url)) return shell.openExternal(url);
+});
 
 void app.whenReady().then(() => {
   startBackend();
