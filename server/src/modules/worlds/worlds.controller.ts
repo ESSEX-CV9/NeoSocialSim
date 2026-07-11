@@ -32,6 +32,7 @@ export class WorldsController {
         locale?: WorldMeta['locale'];
         contentRating?: WorldMeta['contentRating'];
         calendar?: { label: string };
+        backgroundFlow?: boolean;
       };
     }>,
     reply: FastifyReply,

@@ -28,6 +28,8 @@ export interface CreateWorldInput {
   /** 模拟时间起点与流速，默认：从现实当前时刻开始、1 倍速 */
   clock?: Partial<ClockState>;
   calendar?: { label: string };
+  /** 后台世界继续流逝（缺省关）。 */
+  backgroundFlow?: boolean;
   contentRating?: WorldMeta['contentRating'];
 }
 
@@ -104,6 +106,7 @@ export class WorldManager {
         description: meta.description,
         locale: meta.locale,
         active: meta.id === this.activeWorldId(),
+        backgroundFlow: meta.backgroundFlow === true,
       });
     }
     return result;
@@ -130,6 +133,7 @@ export class WorldManager {
         paused: input.clock?.paused ?? false,
       },
       calendar: input.calendar ?? { label: '公历' },
+      backgroundFlow: input.backgroundFlow ?? false,
       contentRating: input.contentRating ?? 'safe',
       createdAtRealMs: Date.now(),
     };
@@ -158,6 +162,7 @@ export class WorldManager {
     }
 
     const meta = this.readMeta(worldId);
+    this.applyBackgroundFlow(meta);
     const db = openDb(path.join(this.worldDir(worldId), 'world.db'));
     try {
       migrate(db);
@@ -182,11 +187,24 @@ export class WorldManager {
     this.activatedListeners.push(cb);
   }
 
-  /** 把当前世界的时钟快照写回 world.json */
+  /** 把当前世界的时钟快照写回 world.json（带真实时间戳，供后台流逝在下次激活时补算） */
   persistClock(): void {
     if (!this.context) return;
-    this.context.meta.clock = this.context.clock.snapshot();
+    this.context.meta.clock = { ...this.context.clock.snapshot(), savedAtRealMs: Date.now() };
     this.writeMeta(this.context.meta);
+  }
+
+  /**
+   * 后台世界继续流逝（世界级选项，缺省关=挂起即冻结）：激活时把挂起期间（含服务停机）
+   * 欠下的模拟时间按流速一次性补上。暂停中的世界不补；旧 world.json 无时间戳的首次不补。
+   * 快照恢复（restoreSnapshot）不走此处——回滚就是要回到过去，不能又被推回现在。
+   */
+  private applyBackgroundFlow(meta: WorldMeta): void {
+    const saved = meta.clock.savedAtRealMs;
+    if (meta.backgroundFlow !== true || meta.clock.paused || !saved) return;
+    const gapRealMs = Date.now() - saved;
+    if (gapRealMs <= 0) return;
+    meta.clock.simTimeMs = Math.floor(meta.clock.simTimeMs + gapRealMs * meta.clock.scale);
   }
 
   /** 更新世界元数据（不含时钟，时钟用 clockControl） */
@@ -196,6 +214,7 @@ export class WorldManager {
     locale?: WorldMeta['locale'];
     contentRating?: WorldMeta['contentRating'];
     calendar?: { label: string };
+    backgroundFlow?: boolean;
   }): WorldMeta {
     if (!this.exists(worldId)) throw new NotFoundError(`世界 "${worldId}" 不存在`);
     const meta = this.readMeta(worldId);
@@ -204,6 +223,7 @@ export class WorldManager {
     if (patch.locale !== undefined) meta.locale = patch.locale;
     if (patch.contentRating !== undefined) meta.contentRating = patch.contentRating;
     if (patch.calendar !== undefined) meta.calendar = patch.calendar;
+    if (patch.backgroundFlow !== undefined) meta.backgroundFlow = patch.backgroundFlow;
     this.writeMeta(meta);
     if (this.context?.worldId === worldId) this.context.meta = meta;
     return meta;

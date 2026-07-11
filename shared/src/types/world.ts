@@ -5,6 +5,8 @@ export interface ClockState {
   /** 流速：1 = 与现实同速，60 = 现实 1 秒过模拟 1 分钟，0 不合法（用 paused 表达暂停） */
   scale: number;
   paused: boolean;
+  /** 快照写盘那一刻的真实时间（unix 毫秒）；「后台世界继续流逝」激活时据此补算挂起期间的模拟时间。旧文件无此字段 = 不补。 */
+  savedAtRealMs?: number;
 }
 
 /** 仅用于展示的历法配置，如修真世界的"天元历" */
@@ -28,6 +30,8 @@ export interface WorldMeta {
   locale: 'zh-CN' | 'en';
   clock: ClockState;
   calendar: CalendarConfig;
+  /** 后台世界继续流逝（缺省关=挂起即冻结）：开启后，世界被切走/服务停机期间的真实时间在下次激活时按流速一次性补上。 */
+  backgroundFlow?: boolean;
   /** 媒体搜索内容分级默认值（旧世界缺省按 safe） */
   contentRating: ContentRating;
   /** 创建时的真实时间（unix 毫秒），仅作管理信息，与模拟时间无关 */
@@ -41,6 +45,8 @@ export interface WorldSummary {
   description: string;
   locale: WorldMeta['locale'];
   active: boolean;
+  /** 后台世界继续流逝（世界管理页就地开关用） */
+  backgroundFlow: boolean;
 }
 
 /** GET /api/admin/worlds/active 的响应 */

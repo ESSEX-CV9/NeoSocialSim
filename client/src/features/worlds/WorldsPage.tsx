@@ -21,6 +21,7 @@ function CreateWorldForm({ onCreated }: { onCreated: () => void }) {
     calendarLabel: '公历',
     contentRating: 'safe' as 'safe' | 'all',
   });
+  const [backgroundFlow, setBackgroundFlow] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -39,6 +40,7 @@ function CreateWorldForm({ onCreated }: { onCreated: () => void }) {
         locale: form.locale,
         clock: { scale: Number(form.scale) || 1 },
         calendar: { label: form.calendarLabel || '公历' },
+        backgroundFlow,
         contentRating: form.contentRating,
       });
       setForm({
@@ -50,6 +52,7 @@ function CreateWorldForm({ onCreated }: { onCreated: () => void }) {
         calendarLabel: '公历',
         contentRating: 'safe',
       });
+      setBackgroundFlow(false);
       onCreated();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -97,6 +100,15 @@ function CreateWorldForm({ onCreated }: { onCreated: () => void }) {
           </select>
         </label>
       </div>
+      <label className="flex items-center gap-2 text-[13px] text-x-dim" title={t('worlds.backgroundFlowHint')}>
+        <input
+          type="checkbox"
+          checked={backgroundFlow}
+          onChange={(e) => setBackgroundFlow(e.target.checked)}
+          className="h-4 w-4 accent-x-blue"
+        />
+        {t('worlds.backgroundFlow')}
+      </label>
       {error && <div className="text-sm text-x-red">{error}</div>}
       <button
         type="submit"
@@ -121,6 +133,11 @@ export function WorldsPage() {
   const reload = () => {
     void queryClient.invalidateQueries({ queryKey: ['worlds'] });
     void refresh();
+  };
+
+  const toggleBackgroundFlow = async (id: string, next: boolean) => {
+    await api.updateWorld(id, { backgroundFlow: next });
+    void queryClient.invalidateQueries({ queryKey: ['worlds'] });
   };
 
   const activate = async (id: string) => {
@@ -179,6 +196,18 @@ export function WorldsPage() {
                 </div>
                 {w.description && <div className="truncate text-sm text-x-dim">{w.description}</div>}
               </div>
+              <button
+                onClick={() => void toggleBackgroundFlow(w.id, !w.backgroundFlow)}
+                title={t('worlds.backgroundFlowHint')}
+                className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors duration-200 ${
+                  w.backgroundFlow
+                    ? 'border-x-blue text-x-blue'
+                    : 'border-x-border text-x-dim hover:bg-x-input'
+                }`}
+              >
+                <i className={w.backgroundFlow ? 'ri-time-fill' : 'ri-time-line'} />
+                {t('worlds.backgroundFlow')}
+              </button>
               {w.active ? (
                 <span className="flex items-center gap-1.5 rounded-full bg-x-green/15 px-3 py-1 text-sm font-bold text-x-green">
                   <i className="ri-circle-fill text-[6px]" />

@@ -33,6 +33,7 @@ const createWorldBodySchema = {
         label: { type: 'string', minLength: 1, maxLength: 50 },
       },
     },
+    backgroundFlow: { type: 'boolean' },
   },
 } as const;
 
@@ -50,6 +51,7 @@ const updateMetaBodySchema = {
       additionalProperties: false,
       properties: { label: { type: 'string', minLength: 1, maxLength: 50 } },
     },
+    backgroundFlow: { type: 'boolean' },
   },
 } as const;
 

@@ -29,6 +29,7 @@ export class WorldsService {
     locale?: WorldMeta['locale'];
     contentRating?: WorldMeta['contentRating'];
     calendar?: { label: string };
+    backgroundFlow?: boolean;
   }): WorldMeta {
     return this.worldManager.updateMeta(worldId, patch);
   }

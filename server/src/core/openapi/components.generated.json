@@ -831,6 +831,10 @@
       "calendar": {
         "$ref": "CalendarConfig#"
       },
+      "backgroundFlow": {
+        "type": "boolean",
+        "description": "后台世界继续流逝（缺省关=挂起即冻结）：开启后，世界被切走/服务停机期间的真实时间在下次激活时按流速一次性补上。"
+      },
       "contentRating": {
         "$ref": "ContentRating#",
         "description": "媒体搜索内容分级默认值（旧世界缺省按 safe）"
@@ -866,6 +870,10 @@
       },
       "paused": {
         "type": "boolean"
+      },
+      "savedAtRealMs": {
+        "type": "number",
+        "description": "快照写盘那一刻的真实时间（unix 毫秒）；「后台世界继续流逝」激活时据此补算挂起期间的模拟时间。旧文件无此字段 = 不补。"
       }
     },
     "required": [
@@ -920,6 +928,10 @@
       },
       "active": {
         "type": "boolean"
+      },
+      "backgroundFlow": {
+        "type": "boolean",
+        "description": "后台世界继续流逝（世界管理页就地开关用）"
       }
     },
     "required": [
@@ -927,7 +939,8 @@
       "name",
       "description",
       "locale",
-      "active"
+      "active",
+      "backgroundFlow"
     ],
     "additionalProperties": false,
     "description": "世界列表项（含是否为当前活动世界）"

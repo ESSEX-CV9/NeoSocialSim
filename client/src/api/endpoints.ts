@@ -182,8 +182,11 @@ export const api = {
     locale?: 'zh-CN' | 'en';
     clock?: { simTimeMs?: number; scale?: number; paused?: boolean };
     calendar?: { label: string };
+    backgroundFlow?: boolean;
     contentRating?: 'safe' | 'all';
   }) => http<{ world: WorldMeta }>('POST', '/api/admin/worlds', input),
+  updateWorld: (id: string, patch: { backgroundFlow?: boolean; calendar?: { label: string } }) =>
+    http<{ world: WorldMeta }>('PATCH', `/api/admin/worlds/${id}`, patch),
   activateWorld: (id: string) =>
     http<ActiveWorldInfo>('POST', `/api/admin/worlds/${id}/activate`, {}),
   activeWorld: () => http<ActiveWorldInfo>('GET', '/api/admin/worlds/active'),
