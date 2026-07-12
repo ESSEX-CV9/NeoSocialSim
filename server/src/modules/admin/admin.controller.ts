@@ -217,6 +217,30 @@ export class AdminController {
     reply.send(await this.service.testLlmConnection(req.body));
   };
 
+  getLlmPrices = async (_req: FastifyRequest, reply: FastifyReply) => {
+    reply.send(this.service.getLlmPrices());
+  };
+
+  getLlmPolicy = async (_req: FastifyRequest, reply: FastifyReply) => {
+    reply.send(this.service.getLlmPolicy());
+  };
+
+  saveLlmPolicy = async (req: FastifyRequest<{ Body: unknown }>, reply: FastifyReply) => {
+    reply.send(this.service.saveLlmPolicy(req.body));
+  };
+
+  getLlmUsage = async (req: FastifyRequest<{ Querystring: { days?: string; world?: string } }>, reply: FastifyReply) => {
+    reply.send(this.service.getLlmUsage(Number(req.query.days ?? 7) || 7, req.query.world || undefined));
+  };
+
+  getLlmUsageSince = async (
+    req: FastifyRequest<{ Querystring: { providerId?: string; sinceMs?: string } }>,
+    reply: FastifyReply,
+  ) => {
+    if (!req.query.providerId) return reply.code(400).send({ error: { code: 'VALIDATION', message: 'providerId required' } });
+    return reply.send(this.service.getLlmUsageSince(req.query.providerId, Number(req.query.sinceMs ?? 0) || 0));
+  };
+
   // --- Simulator ---
 
   simulatorStatus = async (_req: FastifyRequest, reply: FastifyReply) => {

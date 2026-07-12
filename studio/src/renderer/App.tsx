@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { LlmConfigPanel, UsagePanel } from '@socialsim/ui';
 import { useI18n } from './i18n/I18nContext';
+import { studioLlmApi } from './llm-api';
 import type { MessageKey } from './i18n/messages';
 import {
   DEFAULT_PORTS,
@@ -130,7 +132,7 @@ function StudioApp() {
               />
             )}
             {section === 'worlds' && <WorldsView />}
-            {section === 'settings' && <SettingsView />}
+            {section === 'settings' && <SettingsView activeWorld={activeWorld} />}
           </div>
           <LogDock services={services} entries={entries} onClear={() => setEntries([])} />
         </div>
@@ -842,7 +844,7 @@ function errText(e: unknown, t: (k: MessageKey) => string): string {
 
 type SettingsTab = 'media' | 'video' | 'llm' | 'prefs';
 
-function SettingsView() {
+function SettingsView({ activeWorld }: { activeWorld: ActiveWorld | null }) {
   const { t } = useI18n();
   const [tab, setTab] = useState<SettingsTab>('media');
   const tabs: { id: SettingsTab; key: MessageKey; descKey: MessageKey }[] = [
@@ -877,6 +879,8 @@ function SettingsView() {
         <MediaSettings />
       ) : tab === 'video' ? (
         <VideoSettings />
+      ) : tab === 'llm' ? (
+        <LlmSettings activeWorld={activeWorld} />
       ) : (
         <div className="rounded-xl p-4" style={{ background: 'var(--panel)', border: '1px solid var(--border)' }}>
           <div className="flex items-center gap-2 text-sm font-semibold">
@@ -1446,6 +1450,37 @@ function VideoSettings() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function LlmSettings({ activeWorld }: { activeWorld: ActiveWorld | null }) {
+  const { t, locale } = useI18n();
+  const [sub, setSub] = useState<'config' | 'usage'>('config');
+  const world = activeWorld ? { id: activeWorld.id, name: activeWorld.name } : null;
+  return (
+    <div>
+      <div className="mb-3 flex gap-1.5">
+        {(['config', 'usage'] as const).map((s) => (
+          <button
+            key={s}
+            onClick={() => setSub(s)}
+            className="rounded-md px-2.5 py-1 text-xs"
+            style={{
+              background: sub === s ? 'var(--panel3)' : 'transparent',
+              border: `1px solid ${sub === s ? 'var(--border2)' : 'var(--border)'}`,
+              color: sub === s ? 'var(--text)' : 'var(--dim)',
+            }}
+          >
+            {t(s === 'config' ? 'llm.config' : 'llm.usage')}
+          </button>
+        ))}
+      </div>
+      {sub === 'config' ? (
+        <LlmConfigPanel api={studioLlmApi} activeWorld={world} locale={locale} />
+      ) : (
+        <UsagePanel api={studioLlmApi} activeWorld={world} locale={locale} />
+      )}
     </div>
   );
 }

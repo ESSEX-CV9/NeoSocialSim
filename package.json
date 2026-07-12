@@ -5,6 +5,7 @@
   "description": "本地社交媒体模拟器：先做一个真实可用的仿 X 网站，再在其 API 之上构建多世界模拟引擎",
   "workspaces": [
     "shared",
+    "ui",
     "server",
     "client",
     "simulator",

@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 
+/* 共享面板（@socialsim/ui，如 LLM 配置/用量）在 node_modules 里，Tailwind v4 默认不扫——显式加源。 */
+@source '../../../ui/src';
+
 /* X / Twitter 同款深色配色（对齐 docs/editor-mockup.html）。 */
 :root {
   --bg: #000;

@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 
+/* 共享面板（@socialsim/ui）在 node_modules 里，Tailwind v4 默认不扫 node_modules——显式加源，否则其 class 不生成。 */
+@source '../../../ui/src';
+
 /* X / Twitter 同款深色配色（与 editor 一致）。 */
 :root {
   --bg: #000;
@@ -17,6 +20,7 @@
   --amber: #f5a623;
   --red: #f4212e;
   --purple: #a970ff;
+  --pink: #f91880;
   --chip: #202327;
 }
 

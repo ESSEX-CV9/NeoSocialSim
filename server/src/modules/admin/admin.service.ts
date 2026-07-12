@@ -9,7 +9,8 @@ import { hashPassword } from '../auth/password.js';
 import { postsRepo } from '../posts/posts.repo.js';
 import { followsRepo } from '../follows/follows.repo.js';
 import { usersRepo } from '../users/users.repo.js';
-import { normalizeLlmConfig, looksLikeBotHandle, type SimulatorHeartbeat, type SimulatorStatus, type LlmConfigFile, type LlmProviderEntry } from '@socialsim/shared';
+import { normalizeLlmConfig, normalizeLlmPolicy, looksLikeBotHandle, type SimulatorHeartbeat, type SimulatorStatus, type LlmConfigFile, type LlmProviderEntry, type LlmWorldPolicy, type LlmPriceTable } from '@socialsim/shared';
+import { UsageReader } from './usage-reader.js';
 
 // --- Topic types & repo ---
 
@@ -543,6 +544,52 @@ export class AdminService {
     if (input.media !== undefined) existing.media = input.media;
     if (input.usdToCny !== undefined) existing.usdToCny = input.usdToCny;
     this.writeRawConfig(normalizeLlmConfig(existing));
+  }
+
+  // --- LLM 资费表 / 世界级策略 / 用量（供 studio 与编辑器的 LLM 面板；studio 凭 admin key 直连）---
+
+  /** 内置资费表（data/global-config/llm-prices.json）；缺失/解析失败返回空表。 */
+  getLlmPrices(): LlmPriceTable {
+    try {
+      const raw = fs.readFileSync(path.join(config.dataDir, 'global-config', 'llm-prices.json'), 'utf-8').replace(/^﻿/, '');
+      return JSON.parse(raw) as LlmPriceTable;
+    } catch {
+      return { asOf: '', entries: [] };
+    }
+  }
+
+  private llmPolicyPath(worldId: string): string {
+    return path.join(config.dataDir, 'worlds', worldId, 'llm-policy.json');
+  }
+
+  /** 读活动世界的 LLM 策略覆盖（无文件/解析失败=空对象，全跟随全局）。 */
+  getLlmPolicy(): LlmWorldPolicy {
+    const worldId = this.worldManager.current().worldId;
+    try {
+      const raw = fs.readFileSync(this.llmPolicyPath(worldId), 'utf-8').replace(/^﻿/, '');
+      return normalizeLlmPolicy(JSON.parse(raw));
+    } catch {
+      return {};
+    }
+  }
+
+  /** 写活动世界的 LLM 策略覆盖（规范化落盘、无 BOM）；模拟器 fs watch 即热载。 */
+  saveLlmPolicy(raw: unknown): LlmWorldPolicy {
+    const worldId = this.worldManager.current().worldId;
+    const policy = normalizeLlmPolicy(raw);
+    const file = this.llmPolicyPath(worldId);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(policy, null, 2), 'utf-8');
+    return policy;
+  }
+
+  getLlmUsage(days: number, world?: string): unknown {
+    const reader = new UsageReader(config.dataDir);
+    return { rows: reader.recentDays(days, world), worlds: reader.worlds() };
+  }
+
+  getLlmUsageSince(providerId: string, sinceMs: number): unknown {
+    return { byModel: new UsageReader(config.dataDir).sinceByModel(providerId, sinceMs) };
   }
 
   /**

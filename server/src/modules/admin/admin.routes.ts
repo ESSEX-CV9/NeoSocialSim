@@ -428,6 +428,24 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRoutesDeps)
     admin('测试连接（按协议真发一个最小请求）', 'testLlmConnection', { body: testLlmBodySchema }),
     controller.testLlm,
   );
+  // LLM 资费表 / 世界级策略 / 用量（供 studio 的 LLM 面板；编辑器仍用自己后端的同名路由）
+  app.get('/api/admin/llm-prices', admin('内置资费表', 'getLlmPrices'), controller.getLlmPrices);
+  app.get('/api/admin/llm-policy', admin('读活动世界 LLM 策略覆盖', 'getLlmPolicy'), controller.getLlmPolicy);
+  app.put<{ Body: Record<string, unknown> }>(
+    '/api/admin/llm-policy',
+    admin('存活动世界 LLM 策略覆盖', 'saveLlmPolicy', { body: freeformObjectBodySchema }),
+    controller.saveLlmPolicy,
+  );
+  app.get<{ Querystring: { days?: string; world?: string } }>(
+    '/api/admin/llm-usage',
+    admin('LLM 用量聚合（近 N 日）', 'getLlmUsage'),
+    controller.getLlmUsage,
+  );
+  app.get<{ Querystring: { providerId?: string; sinceMs?: string } }>(
+    '/api/admin/llm-usage/since',
+    admin('LLM 用量按模型（自某时刻）', 'getLlmUsageSince'),
+    controller.getLlmUsageSince,
+  );
 
 
   // Simulator status (no auth — editor polls GET, simulator posts heartbeat; localhost infra)
