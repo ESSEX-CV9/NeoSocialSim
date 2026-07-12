@@ -178,7 +178,7 @@ export function AgentRunsPanel(_props: PanelProps) {
     <div className="flex h-full min-h-0 text-xs text-(--text)">
       {/* 左：列表 + kind 过滤 */}
       <div className="w-90 shrink-0 flex flex-col border-r border-(--border) bg-(--glass-2) backdrop-blur-md min-h-0">
-        <div className="flex items-center gap-1 px-3 py-2 border-b border-(--border)">
+        <div className="flex flex-wrap items-center gap-1 px-3 py-2 border-b border-(--border)">
           <i className="ri-robot-2-line text-(--accent)" />
           <span className="font-semibold">{t('agentruns.title')}</span>
           <span className="text-(--text-dim)">{merged.length}</span>

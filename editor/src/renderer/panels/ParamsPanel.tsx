@@ -68,7 +68,7 @@ export function ParamsPanel(_props: PanelProps) {
     <div className="flex h-full min-h-0 text-(--text)">
       {/* 左：参数列表 */}
       <div className="w-56 shrink-0 border-r border-(--border) bg-(--glass-2) backdrop-blur-md flex flex-col">
-        <div className="flex items-center gap-1.5 px-3 py-2 border-b border-(--border) text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-(--border) text-xs">
           <i className="ri-sliders-line text-(--accent)" />
           <span className="font-semibold">{t('params.title')}</span>
           <span className="text-(--text-dim)">{items.length}</span>

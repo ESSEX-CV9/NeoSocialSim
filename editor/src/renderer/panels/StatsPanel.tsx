@@ -58,7 +58,7 @@ export function StatsPanel(_props: PanelProps) {
 
   return (
     <div className="flex flex-col h-full text-(--text)">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md text-xs">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md text-xs">
         <i className="ri-bar-chart-box-line text-(--accent)" />
         <span className="font-semibold">{t('stats.title')}</span>
         {stats && <span className="text-(--text-dim)">{t('stats.simTime', { time: formatSimTime(stats.now) })}</span>}

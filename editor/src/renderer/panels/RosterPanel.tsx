@@ -80,7 +80,7 @@ export function RosterPanel(_props: PanelProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col text-xs text-(--text)">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md">
         <i className="ri-group-2-line text-(--accent)" />
         <span className="font-semibold">{t('roster.title')}</span>
         <span className="text-(--text-dim)">{t('roster.stats', { anchor: anchorCount, longtail: entries.length - anchorCount })}</span>
@@ -189,7 +189,7 @@ function AnchorsSection({ backend, anchors, simOnline, onChanged }: { backend: s
 
   return (
     <div className="border-b border-(--border)">
-      <div className="flex items-center gap-2 px-3 py-1.5 bg-(--glass-2) backdrop-blur-md">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 bg-(--glass-2) backdrop-blur-md">
         <button onClick={() => setOpen((v) => !v)} className="text-(--text-dim) hover:text-(--text) cursor-pointer">
           <i className={open ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} />
         </button>
@@ -221,7 +221,7 @@ function AnchorsSection({ backend, anchors, simOnline, onChanged }: { backend: s
       )}
       {open &&
         rows.map((a, i) => (
-          <div key={i} className="flex items-center gap-1.5 px-3 py-1.5 border-t border-(--border)">
+          <div key={i} className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-t border-(--border)">
             <input
               value={a.displayName}
               onChange={(e) => edit(i, { displayName: e.target.value })}
@@ -316,7 +316,7 @@ function EntryRow({ entry, backend, simOnline, onChanged }: { entry: AmbientEntr
 
   return (
     <div className="px-3 py-2 border-b border-(--border)">
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <span className="font-semibold">{entry.displayName}</span>
         <span className="text-(--text-dim)">@{entry.handle}</span>
         {entry.anchor && <span className="px-1 rounded text-[10px] border border-(--accent) text-(--accent)">{t('roster.badge.anchor')}</span>}

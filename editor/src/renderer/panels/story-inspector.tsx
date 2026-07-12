@@ -29,7 +29,7 @@ export function StoryInspector({ sel }: { sel: StorySelection }) {
           : { key: 'inspector.story.pill.line', tone: 'neutral', accent: true };
   return (
     <div className="text-xs text-(--text) overflow-y-auto h-full">
-      <div className="flex items-center gap-2 px-3 py-2.5 border-b border-(--border) bg-(--glass-2) backdrop-blur-md">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 border-b border-(--border) bg-(--glass-2) backdrop-blur-md">
         <Chip tone={pill.tone} className={pill.accent ? accentChip : undefined}>{t(pill.key)}</Chip>
         <b className="text-[13px] truncate">{x.label}</b>
         <span className="text-(--text-dim) shrink-0">{sel.laneName}</span>

@@ -113,19 +113,22 @@ export function IdentityTab({ userId, handle, worldId }: { userId: number; handl
 
   return (
     <div className="space-y-3 p-3 max-w-2xl">
-      {/* 横幅 + 头像 */}
+      {/* 横幅 + 头像（头像叠在横幅左下、下缘外探，故外层不裁剪；裁剪只作用在横幅图层） */}
       <div>
-        <div className="relative rounded-lg overflow-hidden border border-(--border) bg-(--card) h-28">
-          {bannerMediaId != null ? (
-            <img src={mediaFileUrl(bannerMediaId, worldId)} alt="" className="w-full h-full object-cover" />
-          ) : (
-            <div className="w-full h-full grid place-items-center text-(--text-dim) text-xs">{t('npc.identity.noBanner')}</div>
-          )}
-          <Button size="sm" icon="ri-image-edit-line" className="absolute top-1 right-1" onClick={() => setPicking('banner')}>
+        <div className="relative h-28 mb-4">
+          {/* 横幅裁剪层（圆角 + overflow-hidden 只裹横幅图，不裹头像） */}
+          <div className="absolute inset-0 rounded-lg overflow-hidden border border-(--border) bg-(--card)">
+            {bannerMediaId != null ? (
+              <img src={mediaFileUrl(bannerMediaId, worldId)} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <div className="w-full h-full grid place-items-center text-(--text-dim) text-xs">{t('npc.identity.noBanner')}</div>
+            )}
+          </div>
+          <Button size="sm" icon="ri-image-edit-line" className="absolute top-1 right-1 z-10" onClick={() => setPicking('banner')}>
             {t('npc.identity.changeBanner')}
           </Button>
-          {/* 头像叠在横幅左下 */}
-          <div className="absolute bottom-0 left-3 translate-y-1/3">
+          {/* 头像叠在横幅左下、下缘外探（外层无 overflow-hidden 故完整显示） */}
+          <div className="absolute -bottom-4 left-3 z-10">
             <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-(--surface) bg-(--card) grid place-items-center">
               {avatarMediaId != null ? (
                 <img src={mediaFileUrl(avatarMediaId, worldId)} alt="" className="w-full h-full object-cover" />

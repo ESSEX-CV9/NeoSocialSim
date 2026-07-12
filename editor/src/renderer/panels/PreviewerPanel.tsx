@@ -32,7 +32,7 @@ export function PreviewerPanel(_props: PanelProps) {
   }
   return (
     <div className="flex flex-col h-full text-(--text)">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md text-xs">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md text-xs">
         <i className="ri-eye-line text-(--accent)" />
         <span className="font-semibold">{t('previewer.title')}</span>
         {st.sample && (

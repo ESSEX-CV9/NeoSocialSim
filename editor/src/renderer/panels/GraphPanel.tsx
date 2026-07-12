@@ -311,7 +311,7 @@ export function GraphPanel(_props: PanelProps) {
 
   return (
     <div className="flex flex-col h-full text-(--text)">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border) text-xs">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-(--border) text-xs">
         <i className="ri-share-line text-(--accent)" />
         <span className="font-semibold">{t('graph.title')}</span>
         {count && <span className="text-(--text-dim)">{t('graph.count', { nodes: count.nodes, edges: count.edges })}</span>}

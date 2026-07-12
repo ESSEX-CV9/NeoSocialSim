@@ -87,7 +87,7 @@ export function MediaLibraryPanel(_props: PanelProps) {
   return (
     <div className="flex h-full min-h-0 text-(--text)">
       <div className="flex-1 min-w-0 flex flex-col">
-        <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md text-xs">
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md text-xs">
           <i className="ri-image-2-line text-(--accent)" />
           <span className="font-semibold">{t('media.title')}</span>
           <span className="text-(--text-dim)">{items.length} / {total}</span>

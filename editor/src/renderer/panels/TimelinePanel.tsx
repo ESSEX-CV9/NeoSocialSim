@@ -822,7 +822,7 @@ export function TimelinePanel(_props: PanelProps) {
   return (
     <div className="flex flex-col h-full text-(--text)">
       {/* 工具条 */}
-      <div className="flex items-center gap-1.5 px-3 py-2 border-b border-(--border) text-xs">
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-(--border) text-xs">
         <i className="ri-time-line text-(--accent)" />
         <span className="font-semibold">{t('timeline.title')}</span>
         {/* 纵轴维度：账号（帖子与互动）｜剧情（旁白+生活线+意向） */}
@@ -962,7 +962,7 @@ export function TimelinePanel(_props: PanelProps) {
             </div>
           ) : (
           <div className="shrink-0 flex flex-col border-r border-(--border) bg-(--card)" style={{ width: ROSTER_W }}>
-            <div className="flex items-center gap-1.5 px-3 py-2 border-b border-(--border) text-xs font-semibold text-(--text-dim)">
+            <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-(--border) text-xs font-semibold text-(--text-dim)">
               <span>{t('timeline.tracks')}</span>
               <span><span className="text-(--accent)">{lanes.length}</span>/{allLanes.length}</span>
               <button onClick={() => setLaneFilter(null)} className="ml-auto text-(--accent) hover:underline cursor-pointer" title={t('timeline.selectAll.title')}>

@@ -205,7 +205,7 @@ export function AgentPromptsPanel(_props: PanelProps) {
   return (
     <div className="h-full flex flex-col text-xs text-(--text)">
       {/* 顶栏 */}
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md flex-wrap">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md flex-wrap">
         <Segmented
           value={layer}
           onChange={setLayer}

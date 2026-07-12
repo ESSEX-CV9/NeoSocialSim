@@ -291,7 +291,7 @@ export function LorePanel(_props: PanelProps) {
           <div className="flex-1 grid place-items-center text-(--text-dim) text-sm">{t('lore.pickOrNew')}</div>
         ) : (
           <>
-            <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border)">
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-(--border)">
               <span className="text-xs truncate" title={sel}>{sel}</span>
               {dirty && <span className="text-(--warn) text-xs" title={t('lore.unsaved')}>●</span>}
               <div className="ml-auto flex items-center gap-1.5">

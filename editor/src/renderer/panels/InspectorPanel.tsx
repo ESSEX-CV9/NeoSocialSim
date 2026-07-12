@@ -122,7 +122,7 @@ export function InspectorPanel(_props: PanelProps) {
   const title = block.kind === 'follow' ? t('inspector.title.follow') : t('inspector.title.post', { id: block.post.id });
   return (
     <div className="text-xs text-(--text) overflow-y-auto h-full">
-      <div className="flex items-center gap-2 px-3 py-2.5 border-b border-(--border) bg-(--glass-2) backdrop-blur-md">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 border-b border-(--border) bg-(--glass-2) backdrop-blur-md">
         <Chip tone={pill.tone} className={pill.accent ? accentChip : undefined}>{t(pill.key)}</Chip>
         <b className="text-[13px]">{title}</b>
         <IconButton icon="ri-close-line" className="ml-auto" onClick={() => setSelectedBlock(null)} title={t('inspector.clearSelection')} />
@@ -189,7 +189,7 @@ function RelatedPost({ id, label, icon }: { id: number; label: string; icon: str
 
   return (
     <div className="mt-1">
-      <div className="flex items-center gap-1.5 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md">
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md">
         <i className={`${icon} text-(--accent)`} />
         <b className="text-[12px]">{label}</b>
         <span className="text-(--text-dim) font-mono ml-auto">#{id}</span>
@@ -231,7 +231,7 @@ function TraceWhy({ trace, loading }: { trace: StoredSimTraceEvent | null; loadi
   const { t } = useI18n();
   return (
     <div className="mt-1">
-      <div className="flex items-center gap-1.5 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md">
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md">
         <i className="ri-flow-chart text-(--accent)" />
         <b className="text-[12px]">{t('inspector.trace.title')}</b>
       </div>
@@ -260,7 +260,7 @@ function FollowDetail({ block }: { block: FollowBlock }) {
   const { t } = useI18n();
   return (
     <>
-      <div className="flex items-center gap-1.5 px-3 py-3 border-b border-(--border)">
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-3 border-b border-(--border)">
         <Avatar handle={block.entity} name={block.actorName} size={20} />
         <span className="font-semibold">{block.actorName}</span>
         <i className="ri-arrow-right-line text-(--text-dim)" /> {t('inspector.follow.followedVerb')}

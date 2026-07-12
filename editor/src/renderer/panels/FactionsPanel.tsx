@@ -113,7 +113,7 @@ export function FactionsPanel(_props: PanelProps) {
 
   return (
     <div className="flex flex-col h-full text-(--text)">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border) text-xs">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-(--border) text-xs">
         <i className="ri-sword-line text-(--accent)" />
         <span className="font-semibold">{t('factions.title')}</span>
         <span className="text-(--text-dim)">{t('factions.circleCount', { n: factions.length })}</span>
