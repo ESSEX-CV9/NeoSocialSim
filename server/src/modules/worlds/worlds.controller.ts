@@ -72,7 +72,7 @@ export class WorldsController {
     req: FastifyRequest<{ Body: { name: string; description?: string } }>,
     reply: FastifyReply,
   ) => {
-    const info = this.service.createSnapshot(req.body.name, req.body.description);
+    const info = await this.service.createSnapshot(req.body.name, req.body.description);
     reply.status(201).send(info);
   };
 

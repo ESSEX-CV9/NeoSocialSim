@@ -1,4 +1,13 @@
-import type { ServiceId, ServiceMeta, StatusPayload, LogPayload, StudioConfig } from '../common/types';
+import type {
+  ServiceId,
+  ServiceMeta,
+  StatusPayload,
+  LogPayload,
+  StudioConfig,
+  WorldSummary,
+  SnapshotInfo,
+  ActiveWorld,
+} from '../common/types';
 
 export {};
 
@@ -16,6 +25,16 @@ declare global {
       getConfig: () => Promise<StudioConfig>;
       setConfig: (cfg: StudioConfig) => Promise<StudioConfig>;
       openExternal: (url: string) => Promise<void>;
+      listWorlds: () => Promise<WorldSummary[]>;
+      activeWorld: () => Promise<ActiveWorld | null>;
+      activateWorld: (id: string) => Promise<void>;
+      copyWorld: (id: string, newId: string) => Promise<void>;
+      listSnapshots: (id: string) => Promise<SnapshotInfo[]>;
+      createSnapshot: (name: string, desc?: string) => Promise<void>;
+      restoreSnapshot: (id: string, name: string) => Promise<void>;
+      deleteSnapshot: (id: string, name: string) => Promise<void>;
+      setBaseline: (id: string) => Promise<void>;
+      restoreBaseline: (id: string) => Promise<void>;
       onStatus: (cb: (p: StatusPayload) => void) => () => void;
       onLog: (cb: (p: LogPayload) => void) => () => void;
     };

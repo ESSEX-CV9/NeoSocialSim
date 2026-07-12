@@ -2,7 +2,10 @@ import { join, resolve, dirname } from 'node:path';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { ProcessManager } from './process-manager';
+import { ServerAdmin } from './admin';
 import { SERVICES, DEFAULT_PORTS, type ServiceId, type PortMap, type StudioConfig } from '../common/types';
+
+const BASELINE = 'baseline';
 
 /** 仓库根目录：dev 下 main 运行在 <repo>/studio/out/main，故上溯三级；可用环境变量覆盖（供打包期）。 */
 const repoRoot = process.env.SOCIALSIM_REPO_ROOT || resolve(__dirname, '../../..');
@@ -11,6 +14,20 @@ const CONFIG_PATH = join(repoRoot, 'data', 'studio-config.json');
 
 let ports: PortMap = loadPorts();
 let manager: ProcessManager | null = null;
+const admin = new ServerAdmin(() => ports);
+
+/** 快照/复原/复制前先停模拟器（避开 npc-state.db 占用），操作完若原先在跑则重启。外部占用的模拟器无法停→报错。 */
+async function withSimulatorStopped<T>(fn: () => Promise<T>): Promise<T> {
+  const st = manager?.statusOf('simulator');
+  const running = !!st && (st.status === 'running' || st.status === 'starting');
+  if (running && st!.external) throw new Error('SIM_EXTERNAL');
+  if (running) await manager!.stopAndWait('simulator');
+  try {
+    return await fn();
+  } finally {
+    if (running) await manager!.start('simulator');
+  }
+}
 
 function sanitizePort(v: unknown, fallback: number): number {
   const n = Math.floor(Number(v));
@@ -90,6 +107,32 @@ function registerIpc(win: BrowserWindow): void {
   ipcMain.handle('studio:stop-all', () => manager?.stopAll());
   ipcMain.handle('studio:get-config', (): StudioConfig => ({ ports }));
   ipcMain.handle('studio:set-config', (_e, cfg: StudioConfig): StudioConfig => ({ ports: savePorts(cfg?.ports ?? {}) }));
+
+  // ── 世界管理（调 server /api/admin/worlds*；快照/复原/复制前先停模拟器）──
+  ipcMain.handle('studio:worlds', () => admin.listWorlds());
+  ipcMain.handle('studio:active-world', () => admin.activeWorld());
+  ipcMain.handle('studio:world-activate', (_e, id: string) => admin.activate(id));
+  ipcMain.handle('studio:world-copy', (_e, id: string, newId: string) =>
+    withSimulatorStopped(() => admin.copyWorld(id, newId)),
+  );
+  ipcMain.handle('studio:snapshots', (_e, id: string) => admin.listSnapshots(id));
+  ipcMain.handle('studio:snapshot-create', (_e, name: string, desc?: string) =>
+    withSimulatorStopped(() => admin.createSnapshot(name, desc)),
+  );
+  ipcMain.handle('studio:snapshot-restore', (_e, id: string, name: string) =>
+    withSimulatorStopped(() => admin.restoreSnapshot(id, name)),
+  );
+  ipcMain.handle('studio:snapshot-delete', (_e, id: string, name: string) => admin.deleteSnapshot(id, name));
+  // 基线 = 名为 baseline 的快照。设为基线 = 覆盖式重建；复原到基线 = 还原它。
+  ipcMain.handle('studio:baseline-set', (_e, id: string) =>
+    withSimulatorStopped(async () => {
+      await admin.deleteSnapshot(id, BASELINE).catch(() => {}); // 无则忽略
+      await admin.createSnapshot(BASELINE, '基线');
+    }),
+  );
+  ipcMain.handle('studio:baseline-restore', (_e, id: string) =>
+    withSimulatorStopped(() => admin.restoreSnapshot(id, BASELINE)),
+  );
   ipcMain.handle('studio:open-external', (_e, url: unknown) => {
     if (typeof url === 'string' && /^https?:\/\//i.test(url)) return shell.openExternal(url);
   });

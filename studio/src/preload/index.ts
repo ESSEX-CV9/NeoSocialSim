@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { ServiceId, ServiceMeta, StatusPayload, LogPayload, StudioConfig } from '../common/types';
+import type { ServiceId, ServiceMeta, StatusPayload, LogPayload, StudioConfig, WorldSummary, SnapshotInfo, ActiveWorld } from '../common/types';
 
 /** renderer 经 window.studio 管理受管服务；一切进程操作走主进程 IPC。 */
 contextBridge.exposeInMainWorld('studio', {
@@ -14,6 +14,17 @@ contextBridge.exposeInMainWorld('studio', {
   getConfig: (): Promise<StudioConfig> => ipcRenderer.invoke('studio:get-config'),
   setConfig: (cfg: StudioConfig): Promise<StudioConfig> => ipcRenderer.invoke('studio:set-config', cfg),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('studio:open-external', url),
+  // 世界管理
+  listWorlds: (): Promise<WorldSummary[]> => ipcRenderer.invoke('studio:worlds'),
+  activeWorld: (): Promise<ActiveWorld | null> => ipcRenderer.invoke('studio:active-world'),
+  activateWorld: (id: string): Promise<void> => ipcRenderer.invoke('studio:world-activate', id),
+  copyWorld: (id: string, newId: string): Promise<void> => ipcRenderer.invoke('studio:world-copy', id, newId),
+  listSnapshots: (id: string): Promise<SnapshotInfo[]> => ipcRenderer.invoke('studio:snapshots', id),
+  createSnapshot: (name: string, desc?: string): Promise<void> => ipcRenderer.invoke('studio:snapshot-create', name, desc),
+  restoreSnapshot: (id: string, name: string): Promise<void> => ipcRenderer.invoke('studio:snapshot-restore', id, name),
+  deleteSnapshot: (id: string, name: string): Promise<void> => ipcRenderer.invoke('studio:snapshot-delete', id, name),
+  setBaseline: (id: string): Promise<void> => ipcRenderer.invoke('studio:baseline-set', id),
+  restoreBaseline: (id: string): Promise<void> => ipcRenderer.invoke('studio:baseline-restore', id),
   onStatus: (cb: (p: StatusPayload) => void): (() => void) => {
     const handler = (_e: unknown, p: StatusPayload): void => cb(p);
     ipcRenderer.on('studio:status-event', handler);

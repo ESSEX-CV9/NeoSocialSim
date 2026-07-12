@@ -42,7 +42,7 @@ export class WorldsService {
     return this.worldManager.copyWorld(sourceId, newId);
   }
 
-  createSnapshot(name: string, description?: string): SnapshotInfo {
+  createSnapshot(name: string, description?: string): Promise<SnapshotInfo> {
     return this.worldManager.createSnapshot(name, description);
   }
 

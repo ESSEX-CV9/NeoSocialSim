@@ -14,6 +14,22 @@ export interface WorldContext {
   meta: WorldMeta;
 }
 
+/** SQLite 库的三件套后缀（主库 + WAL + 共享内存索引）。快照/复原按整套拷/删以保持崩溃一致性。 */
+const DB_SIDECARS = ['', '-wal', '-shm'] as const;
+
+/** 拷贝一个 SQLite 库的三件套（存在才拷）。调用方须保证无并发写者（快照前先停模拟器）。 */
+function copyDbFiles(srcBase: string, dstBase: string): void {
+  for (const suf of DB_SIDECARS) {
+    const src = srcBase + suf;
+    if (fs.existsSync(src)) fs.copyFileSync(src, dstBase + suf);
+  }
+}
+
+/** 删除一个 SQLite 库的三件套（复原前清活库，避免旧 WAL 串扰新主库）。 */
+function removeDbFiles(base: string): void {
+  for (const suf of DB_SIDECARS) fs.rmSync(base + suf, { force: true });
+}
+
 export interface SnapshotInfo {
   name: string;
   description: string;
@@ -264,23 +280,27 @@ export class WorldManager {
     return meta;
   }
 
-  /** 创建快照：只备份 db + json，不复制 media（media 只增不减，所有快照共享） */
-  createSnapshot(name: string, description?: string): SnapshotInfo {
+  /**
+   * 创建快照：备份 world.db + world.json + NPC 内态库 npc-state.db（模拟器所有），媒体不复制（只增不减、所有快照共享）。
+   * npc-state.db 与 world.db 同快照，复原时一起回滚，世界与 NPC 记忆对得上。轨迹库 sim-trace.db 是观测日志、不入快照。
+   * npc-state.db 走文件拷贝，须无并发写者——调用方（studio）先停模拟器。
+   * 注：better-sqlite3 的 db.backup() 是异步的，必须 await——否则快照返回时 world.db 可能还没写完，紧接着复原会读到缺失文件。
+   */
+  async createSnapshot(name: string, description?: string): Promise<SnapshotInfo> {
     if (!/^[a-z0-9][a-z0-9_-]{0,49}$/.test(name)) {
       throw new ValidationError('快照名只能由小写字母、数字、连字符、下划线组成（1-50 字符）');
     }
     const ctx = this.current();
     this.persistClock();
 
-    const snapshotsDir = path.join(this.worldDir(ctx.worldId), 'snapshots', name);
+    const worldDir = this.worldDir(ctx.worldId);
+    const snapshotsDir = path.join(worldDir, 'snapshots', name);
     if (fs.existsSync(snapshotsDir)) throw new ConflictError(`快照 "${name}" 已存在`);
     fs.mkdirSync(snapshotsDir, { recursive: true });
 
-    ctx.db.backup(path.join(snapshotsDir, 'world.db'));
-    fs.copyFileSync(
-      path.join(this.worldDir(ctx.worldId), 'world.json'),
-      path.join(snapshotsDir, 'world.json'),
-    );
+    await ctx.db.backup(path.join(snapshotsDir, 'world.db'));
+    fs.copyFileSync(path.join(worldDir, 'world.json'), path.join(snapshotsDir, 'world.json'));
+    copyDbFiles(path.join(worldDir, 'npc-state.db'), path.join(snapshotsDir, 'npc-state.db'));
 
     const info: SnapshotInfo = { name, description: description ?? '', createdAtRealMs: Date.now() };
     fs.writeFileSync(path.join(snapshotsDir, '_snapshot.json'), JSON.stringify(info, null, 2), 'utf8');
@@ -314,6 +334,14 @@ export class WorldManager {
 
     fs.copyFileSync(path.join(snapshotDir, 'world.db'), path.join(worldDir, 'world.db'));
     fs.copyFileSync(path.join(snapshotDir, 'world.json'), path.join(worldDir, 'world.json'));
+
+    // NPC 内态库随之回滚：先清活库三件套，快照有则拷回、没有（老快照）则留空让模拟器重建，避免世界回退而 NPC 记忆停在未来。
+    // 须模拟器已停（调用方 studio 负责），否则文件被占。轨迹库 sim-trace.db 不动（观测日志）。
+    const npcLive = path.join(worldDir, 'npc-state.db');
+    removeDbFiles(npcLive);
+    if (fs.existsSync(path.join(snapshotDir, 'npc-state.db'))) {
+      copyDbFiles(path.join(snapshotDir, 'npc-state.db'), npcLive);
+    }
 
     const meta = this.readMeta(ctx.worldId);
     const db = openDb(path.join(worldDir, 'world.db'));

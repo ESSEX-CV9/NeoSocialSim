@@ -46,3 +46,25 @@ export interface LogPayload {
   id: ServiceId;
   chunk: string;
 }
+
+// ── 世界管理（studio → server /api/admin/worlds*）──
+
+/** 世界列表项（与 server WorldSummary 对齐，只取 studio 用得上的字段）。 */
+export interface WorldSummary {
+  id: string;
+  name: string;
+  description: string;
+  active: boolean;
+}
+
+export interface SnapshotInfo {
+  name: string;
+  description: string;
+  createdAtRealMs: number;
+}
+
+export interface ActiveWorld {
+  id: string;
+  name: string;
+  simTimeMs: number;
+}

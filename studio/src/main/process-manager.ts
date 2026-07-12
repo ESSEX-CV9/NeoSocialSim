@@ -158,6 +158,30 @@ export class ProcessManager {
     return this.states.get(id)?.logs ?? [];
   }
 
+  statusOf(id: ServiceId): { status: ServiceStatus; external: boolean } | null {
+    const s = this.states.get(id);
+    return s ? { status: s.status, external: s.external } : null;
+  }
+
+  /** 停止某服务并等它真正退出（供"先停模拟器再操作"用）。外部占用/已停立即返回。 */
+  stopAndWait(id: ServiceId, timeoutMs = 6000): Promise<void> {
+    const s = this.states.get(id);
+    if (!s || !s.child) {
+      this.stop(id);
+      return Promise.resolve();
+    }
+    const child = s.child;
+    return new Promise((res) => {
+      const done = () => res();
+      const timer = setTimeout(done, timeoutMs);
+      child.once('exit', () => {
+        clearTimeout(timer);
+        setTimeout(done, 300); // 给操作系统释放文件句柄留一点时间
+      });
+      this.stop(id);
+    });
+  }
+
   async start(id: ServiceId): Promise<void> {
     const s = this.states.get(id);
     if (!s) return;

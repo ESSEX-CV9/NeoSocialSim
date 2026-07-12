@@ -3,11 +3,14 @@ import { useI18n } from './i18n/I18nContext';
 import type { MessageKey } from './i18n/messages';
 import {
   DEFAULT_PORTS,
+  type ActiveWorld,
   type PortMap,
   type ServiceId,
   type ServiceMeta,
   type ServiceStatus,
+  type SnapshotInfo,
   type StatusPayload,
+  type WorldSummary,
 } from '../common/types';
 
 type Section = 'overview' | 'worlds' | 'settings';
@@ -51,6 +54,7 @@ function StudioApp() {
   const [ports, setPorts] = useState<PortMap>(DEFAULT_PORTS);
   const [section, setSection] = useState<Section>('overview');
   const [entries, setEntries] = useState<{ svc: ServiceId; chunk: string }[]>([]);
+  const [activeWorld, setActiveWorld] = useState<ActiveWorld | null>(null);
 
   const changePort = (id: ServiceId, value: number) => {
     setPorts((prev) => {
@@ -97,9 +101,21 @@ function StudioApp() {
 
   const runningCount = services.filter((s) => statuses[s.id]?.status === 'running').length;
 
+  // 顶栏活动世界：轮询（后端起来才拿得到，起停之间自动跟随）。
+  useEffect(() => {
+    let alive = true;
+    const load = () => void window.studio.activeWorld().then((w) => alive && setActiveWorld(w));
+    load();
+    const id = setInterval(load, 5000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, []);
+
   return (
     <div className="flex h-full flex-col" style={{ background: 'var(--bg)' }}>
-      <TopBar total={services.length} running={runningCount} clientPort={ports.client} />
+      <TopBar running={runningCount} activeWorld={activeWorld} />
       <div className="flex min-h-0 flex-1">
         <Rail section={section} onSelect={setSection} />
         <div className="flex min-w-0 flex-1 flex-col">
@@ -124,7 +140,7 @@ function StudioApp() {
 }
 
 // ── 顶栏 ─────────────────────────────────────────────
-function TopBar({ total, running, clientPort }: { total: number; running: number; clientPort: number }) {
+function TopBar({ running, activeWorld }: { running: number; activeWorld: ActiveWorld | null }) {
   const { t, locale, setLocale } = useI18n();
   return (
     <header
@@ -147,7 +163,11 @@ function TopBar({ total, running, clientPort }: { total: number; running: number
         className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs"
         style={{ background: 'var(--chip)', border: '1px solid var(--border)', color: 'var(--dim)' }}
       >
-        {t('topbar.world')}：<span style={{ color: 'var(--dim2)' }}>{t('topbar.noWorld')}</span>
+        {activeWorld && <span className="h-[7px] w-[7px] rounded-full" style={{ background: 'var(--green)' }} />}
+        {t('topbar.world')}：
+        <span style={{ color: activeWorld ? 'var(--text)' : 'var(--dim2)' }}>
+          {activeWorld ? activeWorld.name : t('topbar.noWorld')}
+        </span>
       </div>
       <div className="flex-1" />
       <button
@@ -544,13 +564,294 @@ function ComingView({ titleKey, leadKey, children }: { titleKey: MessageKey; lea
 
 function WorldsView() {
   const { t } = useI18n();
+  const [worlds, setWorlds] = useState<WorldSummary[]>([]);
+  const [snapshots, setSnapshots] = useState<SnapshotInfo[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
+
+  const active = worlds.find((w) => w.active) ?? null;
+
+  const refresh = async () => {
+    try {
+      const ws = await window.studio.listWorlds();
+      setWorlds(ws);
+      const act = ws.find((w) => w.active);
+      setSnapshots(act ? await window.studio.listSnapshots(act.id) : []);
+    } catch (e) {
+      setNote({ kind: 'error', text: errText(e, t) });
+    }
+  };
+
+  useEffect(() => {
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 包裹一次会停模拟器的操作：置忙 → 跑 → 刷新 + 提示。
+  const run = async (fn: () => Promise<void>, stopsSim = false) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      await fn();
+      await refresh();
+      if (stopsSim) setNote({ kind: 'info', text: t('worlds.simStoppedNote') });
+    } catch (e) {
+      setNote({ kind: 'error', text: errText(e, t) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <ComingView titleKey="worlds.title" leadKey="worlds.lead">
-      <div className="rounded-xl p-4 text-xs" style={{ border: '1px dashed var(--border2)', color: 'var(--dim)' }}>
-        {t('worlds.comingSoon')} · {t('worlds.lead')}
+    <div className="p-6">
+      <div className="flex items-center gap-3">
+        <h2 className="text-lg font-semibold">{t('worlds.title')}</h2>
+        <button
+          onClick={() => void refresh()}
+          className="rounded-md px-2 py-0.5 text-[11px]"
+          style={{ border: '1px solid var(--border)', color: 'var(--dim)' }}
+        >
+          {t('worlds.refresh')}
+        </button>
+        {busy && (
+          <span className="text-xs" style={{ color: 'var(--amber)' }}>
+            {t('worlds.busy')}
+          </span>
+        )}
       </div>
-    </ComingView>
+      <p className="mb-4 mt-0.5 text-xs" style={{ color: 'var(--dim)' }}>
+        {t('worlds.lead')} · {t('worlds.snapNote')}
+      </p>
+
+      {note && (
+        <div
+          className="mb-4 rounded-lg px-3 py-2 text-xs"
+          style={{
+            border: `1px solid ${note.kind === 'error' ? 'var(--red)' : 'var(--border)'}`,
+            color: note.kind === 'error' ? 'var(--red)' : 'var(--dim)',
+          }}
+        >
+          {note.text}
+        </div>
+      )}
+
+      {/* 活动世界：快照 / 基线 / 复制 */}
+      <SectionLabel text={t('worlds.active')} />
+      {active ? (
+        <ActiveWorldCard active={active} snapshots={snapshots} busy={busy} run={run} />
+      ) : (
+        <div className="mb-5 rounded-xl p-4 text-xs" style={{ background: 'var(--panel)', border: '1px solid var(--border)', color: 'var(--dim)' }}>
+          {t('worlds.noActive')}
+        </div>
+      )}
+
+      {/* 其它世界：激活 / 复制 */}
+      <SectionLabel text={t('worlds.others')} />
+      <div className="rounded-xl overflow-hidden" style={{ border: '1px solid var(--border)' }}>
+        {worlds.filter((w) => !w.active).length === 0 ? (
+          <div className="px-4 py-3 text-xs" style={{ color: 'var(--dim)' }}>
+            {t('worlds.none')}
+          </div>
+        ) : (
+          worlds
+            .filter((w) => !w.active)
+            .map((w) => <OtherWorldRow key={w.id} world={w} busy={busy} run={run} />)
+        )}
+      </div>
+    </div>
   );
+}
+
+function ActiveWorldCard({
+  active,
+  snapshots,
+  busy,
+  run,
+}: {
+  active: WorldSummary;
+  snapshots: SnapshotInfo[];
+  busy: boolean;
+  run: (fn: () => Promise<void>, stopsSim?: boolean) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const [snapName, setSnapName] = useState('');
+  const [copyId, setCopyId] = useState('');
+
+  return (
+    <div className="mb-5 rounded-xl p-4" style={{ background: 'var(--panel)', border: '1px solid var(--border)' }}>
+      <div className="flex items-center gap-2">
+        <span className="text-sm font-semibold">{active.name}</span>
+        <span className="text-[11px]" style={{ color: 'var(--dim)' }}>
+          {active.id}
+        </span>
+      </div>
+
+      {/* 存快照 */}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <input
+          value={snapName}
+          onChange={(e) => setSnapName(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''))}
+          placeholder={t('worlds.snapNamePlaceholder')}
+          className="w-64 rounded-md px-2 py-1 text-xs outline-none"
+          style={{ background: 'var(--panel2)', border: '1px solid var(--border)', color: 'var(--text)' }}
+        />
+        <MiniBtn
+          label={t('worlds.snapshot')}
+          disabled={busy || !snapName}
+          onClick={() => void run(() => window.studio.createSnapshot(snapName), true).then(() => setSnapName(''))}
+        />
+        <MiniBtn label={t('worlds.setBaseline')} disabled={busy} onClick={() => void run(() => window.studio.setBaseline(active.id), true)} />
+        <ConfirmMiniBtn
+          label={t('worlds.restoreBaseline')}
+          disabled={busy}
+          onConfirm={() => void run(() => window.studio.restoreBaseline(active.id), true)}
+        />
+      </div>
+      <div className="mt-1 text-[11px]" style={{ color: 'var(--dim)' }}>
+        {t('worlds.baselineNote')}
+      </div>
+
+      {/* 复制 */}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <input
+          value={copyId}
+          onChange={(e) => setCopyId(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+          placeholder={t('worlds.newIdPlaceholder')}
+          className="w-64 rounded-md px-2 py-1 text-xs outline-none"
+          style={{ background: 'var(--panel2)', border: '1px solid var(--border)', color: 'var(--text)' }}
+        />
+        <MiniBtn
+          label={t('worlds.copy')}
+          disabled={busy || copyId.length < 2}
+          onClick={() => void run(() => window.studio.copyWorld(active.id, copyId), true).then(() => setCopyId(''))}
+        />
+      </div>
+
+      {/* 快照列表 */}
+      <div className="mt-4">
+        <SectionLabel text={t('worlds.snapshots')} />
+        {snapshots.length === 0 ? (
+          <div className="text-xs" style={{ color: 'var(--dim)' }}>
+            {t('worlds.noSnapshots')}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            {snapshots.map((s) => (
+              <div
+                key={s.name}
+                className="flex items-center gap-3 rounded-lg px-3 py-2"
+                style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}
+              >
+                <span className="text-xs font-medium">{s.name}</span>
+                {s.description && (
+                  <span className="text-[11px]" style={{ color: 'var(--dim)' }}>
+                    {s.description}
+                  </span>
+                )}
+                <span className="ml-auto flex gap-1.5">
+                  <ConfirmMiniBtn
+                    label={t('worlds.restore')}
+                    disabled={busy}
+                    onConfirm={() => void run(() => window.studio.restoreSnapshot(active.id, s.name), true)}
+                  />
+                  <ConfirmMiniBtn
+                    label={t('worlds.delete')}
+                    disabled={busy}
+                    onConfirm={() => void run(() => window.studio.deleteSnapshot(active.id, s.name))}
+                  />
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function OtherWorldRow({
+  world,
+  busy,
+  run,
+}: {
+  world: WorldSummary;
+  busy: boolean;
+  run: (fn: () => Promise<void>, stopsSim?: boolean) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const [copyId, setCopyId] = useState('');
+  const [copying, setCopying] = useState(false);
+  return (
+    <div className="flex items-center gap-3 px-4 py-3" style={{ borderBottom: '1px solid var(--border)' }}>
+      <span className="text-sm font-medium">{world.name}</span>
+      <span className="text-[11px]" style={{ color: 'var(--dim)' }}>
+        {world.id}
+      </span>
+      <span className="ml-auto flex items-center gap-1.5">
+        {copying && (
+          <input
+            value={copyId}
+            onChange={(e) => setCopyId(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+            placeholder={t('worlds.newIdPlaceholder')}
+            className="w-48 rounded-md px-2 py-1 text-xs outline-none"
+            style={{ background: 'var(--panel2)', border: '1px solid var(--border)', color: 'var(--text)' }}
+          />
+        )}
+        <MiniBtn
+          label={t('worlds.copy')}
+          disabled={busy || (copying && copyId.length < 2)}
+          onClick={() =>
+            copying
+              ? void run(() => window.studio.copyWorld(world.id, copyId), true).then(() => {
+                  setCopyId('');
+                  setCopying(false);
+                })
+              : setCopying(true)
+          }
+        />
+        <MiniBtn label={t('worlds.activate')} disabled={busy} onClick={() => void run(() => window.studio.activateWorld(world.id))} />
+      </span>
+    </div>
+  );
+}
+
+/** 二次点击确认的破坏性操作按钮（替代原生 confirm，见 memory no-native-dialogs）。首击进入确认态、再击执行、3 秒自动复位。 */
+function ConfirmMiniBtn({ label, disabled, onConfirm }: { label: string; disabled?: boolean; onConfirm: () => void }) {
+  const { t } = useI18n();
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const id = setTimeout(() => setArmed(false), 3000);
+    return () => clearTimeout(id);
+  }, [armed]);
+  return (
+    <button
+      disabled={disabled}
+      onClick={() => {
+        if (armed) {
+          setArmed(false);
+          onConfirm();
+        } else setArmed(true);
+      }}
+      className="rounded-[7px] px-[9px] py-1 text-[11px]"
+      style={{
+        border: `1px solid ${armed ? 'var(--red)' : 'var(--border)'}`,
+        background: disabled ? 'transparent' : armed ? 'rgba(244,33,46,.12)' : 'var(--chip)',
+        color: disabled ? 'var(--dim)' : armed ? 'var(--red)' : 'var(--text)',
+        opacity: disabled ? 0.45 : 1,
+        cursor: disabled ? 'default' : 'pointer',
+      }}
+    >
+      {armed ? t('common.confirm') : label}
+    </button>
+  );
+}
+
+function errText(e: unknown, t: (k: MessageKey) => string): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (msg.includes('SERVER_DOWN')) return t('err.serverDown');
+  if (msg.includes('SIM_EXTERNAL')) return t('err.simExternal');
+  return msg.replace(/^Error:\s*/, '');
 }
 
 function SettingsView() {
