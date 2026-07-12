@@ -4,6 +4,7 @@ import type { PanelProps } from './types.js';
 import { setWorkspace } from '../state/layout-store.js';
 import { infoOn } from '../state/info-store.js';
 import { WorldManager } from '../shell/WorldManager.js';
+import { BackgroundSetting } from '../shell/BackgroundSetting.js';
 
 /**
  * 世界总览进度清单（docs/editor-redesign.md §4，VS Code Walkthrough 范式）：
@@ -88,6 +89,7 @@ export function OverviewPanel(_props: PanelProps) {
   return (
     <div className="p-4 max-w-2xl">
       <WorldManager />
+      <BackgroundSetting />
       <div className="flex items-baseline gap-2 mb-1">
         <h2 className="text-base font-bold">{t('overview.title')}</h2>
         {worldName && <span className="text-(--text-dim) text-xs">· {worldName}</span>}

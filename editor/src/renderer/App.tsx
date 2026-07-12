@@ -6,6 +6,7 @@ import { InfoBar } from './shell/InfoBar.js';
 import { WindowControls } from './shell/WindowControls.js';
 import { useActiveWorld } from './hooks/useActiveWorld.js';
 import { loadShellLayout, resetWorkspaceLayout, hasWorkspaceOverride, useShellState } from './state/layout-store.js';
+import { applyEditorBackground } from './state/editor-bg.js';
 import { infoOn } from './state/info-store.js';
 import { workspaceById } from './workspaces/workspaces.js';
 
@@ -26,9 +27,10 @@ export function App() {
   const { workspace } = useShellState();
   const hasOverride = hasWorkspaceOverride(workspace);
 
-  // 跟随活动世界加载外壳布局；world.id 变化时重载。
+  // 跟随活动世界加载外壳布局 + 应用该世界的编辑器背景图；world.id 变化时重载。
   useEffect(() => {
     void loadShellLayout();
+    void applyEditorBackground(window.editor.backendUrl, world.id);
   }, [world.id]);
 
   const wsDef = workspaceById[workspace];
