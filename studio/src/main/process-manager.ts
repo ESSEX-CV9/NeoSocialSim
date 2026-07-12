@@ -252,7 +252,14 @@ export class ProcessManager {
     await this.start(id);
   }
 
-  /** 退出 studio 时调用：杀掉所有 studio 拥有的子进程（外部占用的不动）。 */
+  /** 全部启动：后端先起（其余三个都依赖它），稍候再并起 client/simulator/editor。 */
+  async startAll(): Promise<void> {
+    await this.start('server');
+    await new Promise((r) => setTimeout(r, 1500));
+    await Promise.all([this.start('client'), this.start('simulator'), this.start('editor')]);
+  }
+
+  /** 全部停止（界面按钮 / 退出 studio）：杀掉所有 studio 拥有的子进程（外部占用的不动）。 */
   stopAll(): void {
     for (const s of this.states.values()) {
       if (s.child) {

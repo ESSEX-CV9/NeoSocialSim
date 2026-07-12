@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('studio', {
   start: (id: ServiceId): Promise<void> => ipcRenderer.invoke('studio:start', id),
   stop: (id: ServiceId): Promise<void> => ipcRenderer.invoke('studio:stop', id),
   restart: (id: ServiceId): Promise<void> => ipcRenderer.invoke('studio:restart', id),
+  startAll: (): Promise<void> => ipcRenderer.invoke('studio:start-all'),
+  stopAll: (): Promise<void> => ipcRenderer.invoke('studio:stop-all'),
   getConfig: (): Promise<StudioConfig> => ipcRenderer.invoke('studio:get-config'),
   setConfig: (cfg: StudioConfig): Promise<StudioConfig> => ipcRenderer.invoke('studio:set-config', cfg),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('studio:open-external', url),

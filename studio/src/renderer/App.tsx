@@ -1,7 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useI18n } from './i18n/I18nContext';
-import type { Locale, MessageKey } from './i18n/messages';
-import { DEFAULT_PORTS, type PortMap, type ServiceId, type ServiceMeta, type ServiceStatus, type StatusPayload } from '../common/types';
+import type { MessageKey } from './i18n/messages';
+import {
+  DEFAULT_PORTS,
+  type PortMap,
+  type ServiceId,
+  type ServiceMeta,
+  type ServiceStatus,
+  type StatusPayload,
+} from '../common/types';
+
+type Section = 'overview' | 'worlds' | 'settings';
+type LogTab = 'all' | ServiceId;
+type LevelFilter = 'all' | 'warn' | 'error';
+
+const LOG_ENTRY_CAP = 4000;
+const LOG_RENDER_CAP = 1500;
 
 const STATUS_COLOR: Record<ServiceStatus, string> = {
   stopped: 'var(--dim)',
@@ -9,8 +23,6 @@ const STATUS_COLOR: Record<ServiceStatus, string> = {
   running: 'var(--green)',
   crashed: 'var(--red)',
 };
-
-const RENDER_LOG_CAP = 2000;
 
 export function App() {
   const { t } = useI18n();
@@ -33,16 +45,13 @@ export function App() {
 }
 
 function StudioApp() {
-  const { t, locale, setLocale } = useI18n();
+  const { t } = useI18n();
   const [services, setServices] = useState<ServiceMeta[]>([]);
   const [statuses, setStatuses] = useState<Record<string, StatusPayload>>({});
-  const [logs, setLogs] = useState<Record<string, string[]>>({});
-  const [selected, setSelected] = useState<ServiceId | null>(null);
-  const [autoscroll, setAutoscroll] = useState(true);
   const [ports, setPorts] = useState<PortMap>(DEFAULT_PORTS);
-  const logRef = useRef<HTMLDivElement>(null);
+  const [section, setSection] = useState<Section>('overview');
+  const [entries, setEntries] = useState<{ svc: ServiceId; chunk: string }[]>([]);
 
-  // 改某服务端口：写内存 + 持久化（studio-config.json）。运行中禁改由卡片按钮/输入的 disabled 保证。
   const changePort = (id: ServiceId, value: number) => {
     setPorts((prev) => {
       const next = { ...prev, [id]: value };
@@ -51,14 +60,12 @@ function StudioApp() {
     });
   };
 
-  // 初次挂载：拉服务清单 + 端口配置 + 现状 + 各服务已缓冲日志，并订阅状态/日志推送。
   useEffect(() => {
     let alive = true;
     void (async () => {
       const svcs = await window.studio.listServices();
       if (!alive) return;
       setServices(svcs);
-      setSelected((cur) => cur ?? svcs[0]?.id ?? null);
 
       const cfg = await window.studio.getConfig();
       if (!alive) return;
@@ -68,18 +75,17 @@ function StudioApp() {
       if (!alive) return;
       setStatuses(Object.fromEntries(st.map((s) => [s.id, s])));
 
-      const seeded: Record<string, string[]> = {};
-      for (const svc of svcs) seeded[svc.id] = await window.studio.getLogs(svc.id);
+      const seeded: { svc: ServiceId; chunk: string }[] = [];
+      for (const svc of svcs) for (const chunk of await window.studio.getLogs(svc.id)) seeded.push({ svc: svc.id, chunk });
       if (!alive) return;
-      setLogs(seeded);
+      setEntries(seeded.slice(-LOG_ENTRY_CAP));
     })();
 
     const offStatus = window.studio.onStatus((p) => setStatuses((prev) => ({ ...prev, [p.id]: p })));
     const offLog = window.studio.onLog((p) =>
-      setLogs((prev) => {
-        const next = [...(prev[p.id] ?? []), p.chunk];
-        if (next.length > RENDER_LOG_CAP) next.splice(0, next.length - RENDER_LOG_CAP);
-        return { ...prev, [p.id]: next };
+      setEntries((prev) => {
+        const next = [...prev, { svc: p.id, chunk: p.chunk }];
+        return next.length > LOG_ENTRY_CAP ? next.slice(next.length - LOG_ENTRY_CAP) : next;
       }),
     );
     return () => {
@@ -89,210 +95,419 @@ function StudioApp() {
     };
   }, []);
 
-  // 选中服务日志变化时自动滚到底。
-  const selectedLog = selected ? (logs[selected] ?? []) : [];
-  useEffect(() => {
-    if (autoscroll && logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
-  }, [selectedLog, autoscroll]);
-
-  const selectedMeta = useMemo(() => services.find((s) => s.id === selected) ?? null, [services, selected]);
+  const runningCount = services.filter((s) => statuses[s.id]?.status === 'running').length;
 
   return (
     <div className="flex h-full flex-col" style={{ background: 'var(--bg)' }}>
-      {/* 顶栏 */}
-      <header
-        className="flex items-center justify-between px-4 py-3"
-        style={{ borderBottom: '1px solid var(--border)', background: 'var(--panel2)' }}
-      >
-        <div className="flex items-baseline gap-2">
-          <span className="text-[15px] font-semibold">{t('app.title')}</span>
-          <span style={{ color: 'var(--dim)' }}>{t('app.subtitle')}</span>
-        </div>
-        <div className="flex gap-1">
-          {(['zh-CN', 'en'] as Locale[]).map((lc) => (
-            <button
-              key={lc}
-              onClick={() => setLocale(lc)}
-              className="rounded px-2 py-1 text-xs"
-              style={{
-                background: locale === lc ? 'var(--chip)' : 'transparent',
-                color: locale === lc ? 'var(--text)' : 'var(--dim)',
-              }}
-            >
-              {t(lc === 'zh-CN' ? 'lang.zh' : 'lang.en')}
-            </button>
-          ))}
-        </div>
-      </header>
-
+      <TopBar total={services.length} running={runningCount} clientPort={ports.client} />
       <div className="flex min-h-0 flex-1">
-        {/* 左：服务卡片 */}
-        <div
-          className="flex w-[340px] shrink-0 flex-col gap-2 overflow-y-auto p-3"
-          style={{ borderRight: '1px solid var(--border)' }}
-        >
-          {services.map((svc) => (
-            <ServiceCard
-              key={svc.id}
-              meta={svc}
-              state={statuses[svc.id]}
-              port={ports[svc.id]}
-              clientPort={ports.client}
-              active={selected === svc.id}
-              onSelect={() => setSelected(svc.id)}
-              onPortChange={(v) => changePort(svc.id, v)}
-            />
-          ))}
-        </div>
-
-        {/* 右：日志 */}
+        <Rail section={section} onSelect={setSection} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <div
-            className="flex items-center justify-between px-3 py-2"
-            style={{ borderBottom: '1px solid var(--border)', background: 'var(--panel2)' }}
-          >
-            <span className="text-xs font-medium">
-              {t('log.title')}
-              {selectedMeta ? ` · ${t(selectedMeta.labelKey as MessageKey)}` : ''}
-            </span>
-            <div className="flex items-center gap-3 text-xs" style={{ color: 'var(--dim)' }}>
-              <button
-                onClick={() => selected && setLogs((prev) => ({ ...prev, [selected]: [] }))}
-                className="rounded px-2 py-0.5"
-                style={{ background: 'var(--chip)', color: 'var(--text)' }}
-              >
-                {t('log.clear')}
-              </button>
-              <label className="flex items-center gap-1.5">
-                <input type="checkbox" checked={autoscroll} onChange={(e) => setAutoscroll(e.target.checked)} />
-                {t('log.autoscroll')}
-              </label>
-            </div>
-          </div>
-          <div
-            ref={logRef}
-            className="min-h-0 flex-1 overflow-auto p-2 text-[12px] leading-relaxed"
-            style={{ fontFamily: "'Cascadia Code', 'Consolas', monospace" }}
-          >
-            {selectedLog.length ? (
-              <LogLines chunks={selectedLog} />
-            ) : (
-              <span style={{ color: 'var(--dim)' }}>{t('log.empty')}</span>
+          <div className="min-h-0 flex-1 overflow-auto">
+            {section === 'overview' && (
+              <Overview
+                services={services}
+                statuses={statuses}
+                ports={ports}
+                running={runningCount}
+                onPortChange={changePort}
+              />
             )}
+            {section === 'worlds' && <WorldsView />}
+            {section === 'settings' && <SettingsView />}
           </div>
+          <LogDock services={services} entries={entries} onClear={() => setEntries([])} />
         </div>
       </div>
     </div>
   );
 }
 
+// ── 顶栏 ─────────────────────────────────────────────
+function TopBar({ total, running, clientPort }: { total: number; running: number; clientPort: number }) {
+  const { t, locale, setLocale } = useI18n();
+  return (
+    <header
+      className="flex h-[52px] shrink-0 items-center gap-4 px-4"
+      style={{ background: 'var(--panel2)', borderBottom: '1px solid var(--border)' }}
+    >
+      <div className="flex items-center gap-2.5">
+        <span
+          className="grid h-[22px] w-[22px] place-items-center rounded-md text-[13px]"
+          style={{ background: 'linear-gradient(135deg,var(--blue),var(--purple))' }}
+        >
+          ◆
+        </span>
+        <span className="text-[15px] font-semibold">{t('app.title')}</span>
+        <span className="text-xs" style={{ color: 'var(--dim)' }}>
+          {t('app.subtitle')}
+        </span>
+      </div>
+      <div
+        className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs"
+        style={{ background: 'var(--chip)', border: '1px solid var(--border)', color: 'var(--dim)' }}
+      >
+        {t('topbar.world')}：<span style={{ color: 'var(--dim2)' }}>{t('topbar.noWorld')}</span>
+      </div>
+      <div className="flex-1" />
+      <button
+        onClick={() => void window.studio.startAll()}
+        className="rounded-lg px-3 py-1.5 text-xs font-semibold"
+        style={{ background: 'var(--blue)', color: '#fff' }}
+      >
+        ▶ {t('topbar.startAll')}
+      </button>
+      <button
+        onClick={() => void window.studio.stopAll()}
+        className="rounded-lg px-3 py-1.5 text-xs"
+        style={{ border: '1px solid var(--border)', color: running ? 'var(--text)' : 'var(--dim)' }}
+      >
+        ■ {t('topbar.stopAll')}
+      </button>
+      <div className="flex overflow-hidden rounded-lg" style={{ border: '1px solid var(--border)' }}>
+        {(['zh-CN', 'en'] as const).map((lc) => (
+          <button
+            key={lc}
+            onClick={() => setLocale(lc)}
+            className="px-2.5 py-1.5 text-xs"
+            style={{ background: locale === lc ? 'var(--chip)' : 'transparent', color: locale === lc ? 'var(--text)' : 'var(--dim)' }}
+          >
+            {t(lc === 'zh-CN' ? 'lang.zh' : 'lang.en')}
+          </button>
+        ))}
+      </div>
+    </header>
+  );
+}
+
+// ── 左 rail ──────────────────────────────────────────
+function Rail({ section, onSelect }: { section: Section; onSelect: (s: Section) => void }) {
+  const { t } = useI18n();
+  const items: { id: Section; icon: string; key: MessageKey }[] = [
+    { id: 'overview', icon: '▣', key: 'nav.overview' },
+    { id: 'worlds', icon: '◍', key: 'nav.worlds' },
+    { id: 'settings', icon: '⚙', key: 'nav.settings' },
+  ];
+  return (
+    <div
+      className="flex w-[76px] shrink-0 flex-col items-center gap-1 py-2.5"
+      style={{ background: 'var(--panel2)', borderRight: '1px solid var(--border)' }}
+    >
+      {items.map((it) => {
+        const on = section === it.id;
+        return (
+          <button
+            key={it.id}
+            onClick={() => onSelect(it.id)}
+            className="flex w-[60px] flex-col items-center gap-1 rounded-[10px] py-2 text-[11px]"
+            style={{
+              background: on ? 'var(--panel3)' : 'transparent',
+              color: on ? 'var(--text)' : 'var(--dim)',
+              border: `1px solid ${on ? 'var(--border)' : 'transparent'}`,
+            }}
+          >
+            <span className="text-[19px] leading-none">{it.icon}</span>
+            {t(it.key)}
+          </button>
+        );
+      })}
+      <div className="flex-1" />
+      <div className="text-[10px]" style={{ color: 'var(--dim)' }}>
+        v0.1
+      </div>
+    </div>
+  );
+}
+
+// ── 总览 ─────────────────────────────────────────────
+function Overview({
+  services,
+  statuses,
+  ports,
+  running,
+  onPortChange,
+}: {
+  services: ServiceMeta[];
+  statuses: Record<string, StatusPayload>;
+  ports: PortMap;
+  running: number;
+  onPortChange: (id: ServiceId, v: number) => void;
+}) {
+  const { t } = useI18n();
+  const base = services.find((s) => s.id === 'server');
+  const deps = services.filter((s) => s.id !== 'server');
+
+  const card = (svc: ServiceMeta, isBase: boolean) => (
+    <ServiceCard
+      key={svc.id}
+      meta={svc}
+      state={statuses[svc.id]}
+      port={ports[svc.id]}
+      clientPort={ports.client}
+      isBase={isBase}
+      onPortChange={(v) => onPortChange(svc.id, v)}
+    />
+  );
+
+  return (
+    <div className="p-6">
+      <h2 className="text-lg font-semibold">{t('overview.title')}</h2>
+      <p className="mb-5 mt-0.5 text-xs" style={{ color: 'var(--dim)' }}>
+        {t('overview.lead')}
+      </p>
+
+      <HealthStrip total={services.length} running={running} clientPort={ports.client} />
+
+      {base && (
+        <>
+          <SectionLabel text={t('section.base')} />
+          <div className="mb-5">{card(base, true)}</div>
+        </>
+      )}
+      <SectionLabel text={t('section.dependsBackend')} />
+      <div className="grid grid-cols-3 gap-3">{deps.map((s) => card(s, false))}</div>
+    </div>
+  );
+}
+
+function SectionLabel({ text }: { text: string }) {
+  return (
+    <div className="mb-2.5 flex items-center gap-2 text-[11px] uppercase tracking-wide" style={{ color: 'var(--dim)' }}>
+      {text}
+      <span className="h-px flex-1" style={{ background: 'var(--border)' }} />
+    </div>
+  );
+}
+
+function HealthStrip({ total, running, clientPort }: { total: number; running: number; clientPort: number }) {
+  const { t } = useI18n();
+  const [uptime, setUptime] = useState('00:00:00');
+  const startRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (running > 0 && startRef.current === null) startRef.current = Date.now();
+    if (running === 0) startRef.current = null;
+  }, [running]);
+  useEffect(() => {
+    const id = setInterval(() => {
+      const s = startRef.current;
+      if (s === null) {
+        setUptime('00:00:00');
+        return;
+      }
+      const secs = Math.floor((Date.now() - s) / 1000);
+      const h = String(Math.floor(secs / 3600)).padStart(2, '0');
+      const m = String(Math.floor((secs % 3600) / 60)).padStart(2, '0');
+      const ss = String(secs % 60).padStart(2, '0');
+      setUptime(`${h}:${m}:${ss}`);
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const pct = total ? Math.round((running / total) * 100) : 0;
+  const color = running === total && total > 0 ? 'var(--green)' : running === 0 ? 'var(--red)' : 'var(--amber)';
+  const text = running === total && total > 0 ? t('health.allRunning') : running === 0 ? t('health.allStopped') : t('health.partial');
+
+  return (
+    <div
+      className="mb-5 flex items-center gap-6 rounded-2xl p-4"
+      style={{ background: 'linear-gradient(180deg,var(--panel),var(--panel2))', border: '1px solid var(--border)' }}
+    >
+      <div
+        className="relative grid h-[58px] w-[58px] place-items-center rounded-full"
+        style={{ background: `conic-gradient(${color} 0 ${pct}%, var(--panel3) ${pct}% 100%)` }}
+      >
+        <span className="absolute rounded-full" style={{ inset: 7, background: 'var(--panel)' }} />
+        <b className="relative text-[15px]">
+          {running}/{total}
+        </b>
+      </div>
+      <div>
+        <div className="text-[15px] font-semibold">{text}</div>
+        <div className="mt-1.5 flex gap-6 text-xs" style={{ color: 'var(--dim)' }}>
+          <span>
+            {t('health.uptime')} <b style={{ color: 'var(--text)' }}>{uptime}</b>
+          </span>
+          <span>
+            {t('health.site')}{' '}
+            <a
+              onClick={() => void window.studio.openExternal(`http://localhost:${clientPort}`)}
+              className="cursor-pointer"
+              style={{ color: 'var(--blue)' }}
+            >
+              localhost:{clientPort} ↗
+            </a>
+          </span>
+        </div>
+      </div>
+      <div className="ml-auto flex gap-2">
+        <button
+          onClick={() => void window.studio.startAll()}
+          className="rounded-lg px-3 py-1.5 text-xs"
+          style={{ border: '1px solid var(--border)', background: 'var(--chip)' }}
+        >
+          ▶ {t('topbar.startAll')}
+        </button>
+        <button
+          onClick={() => void window.studio.stopAll()}
+          className="rounded-lg px-3 py-1.5 text-xs"
+          style={{ border: '1px solid var(--border)' }}
+        >
+          ■ {t('topbar.stopAll')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── 服务卡 ───────────────────────────────────────────
 function ServiceCard({
   meta,
   state,
   port,
   clientPort,
-  active,
-  onSelect,
+  isBase,
   onPortChange,
 }: {
   meta: ServiceMeta;
   state: StatusPayload | undefined;
   port: number;
   clientPort: number;
-  active: boolean;
-  onSelect: () => void;
+  isBase: boolean;
   onPortChange: (value: number) => void;
 }) {
   const { t } = useI18n();
   const status: ServiceStatus = state?.status ?? 'stopped';
   const external = state?.external ?? false;
-
+  const running = status === 'running' || status === 'starting';
   const canStart = status === 'stopped' || status === 'crashed';
-  const canStop = status === 'running' || status === 'starting';
   const canRestart = (status === 'running' || status === 'crashed') && !external;
-  const portLocked = status === 'running' || status === 'starting'; // 运行/启动中不能改端口
+  const portLocked = running;
+  const isEditor = meta.id === 'editor';
+
+  const dotShadow: Record<ServiceStatus, string> = {
+    running: '0 0 0 3px rgba(0,186,124,.18)',
+    starting: '0 0 0 3px rgba(245,166,35,.18)',
+    crashed: '0 0 0 3px rgba(244,33,46,.18)',
+    stopped: 'none',
+  };
 
   return (
     <div
-      onClick={onSelect}
-      className="cursor-pointer rounded-lg p-3"
+      className="rounded-xl p-[14px]"
       style={{
-        background: 'var(--panel)',
-        border: `1px solid ${active ? 'var(--blue)' : 'var(--border)'}`,
+        background: isBase ? 'linear-gradient(180deg,var(--panel3),var(--panel))' : 'var(--panel)',
+        border: '1px solid var(--border)',
       }}
     >
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2.5">
         <span
-          className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-          style={{ background: STATUS_COLOR[status] }}
+          className="h-2.5 w-2.5 shrink-0 rounded-full"
+          style={{
+            background: STATUS_COLOR[status],
+            boxShadow: dotShadow[status],
+            animation: status === 'starting' ? 'studio-pulse 1s infinite' : undefined,
+          }}
         />
-        <span className="text-sm font-medium">{t(meta.labelKey as MessageKey)}</span>
-        <span className="ml-auto text-[11px]" style={{ color: 'var(--dim)' }}>
+        <span className="text-[13.5px] font-semibold">{t(meta.labelKey as MessageKey)}</span>
+        <span
+          className="ml-auto text-[11px]"
+          style={{
+            color:
+              status === 'running'
+                ? 'var(--green)'
+                : status === 'crashed'
+                  ? 'var(--red)'
+                  : status === 'starting'
+                    ? 'var(--amber)'
+                    : 'var(--dim)',
+          }}
+        >
           {t((external ? 'status.external' : `status.${status}`) as MessageKey)}
         </span>
       </div>
+      <div className="ml-[18px] mt-0.5 text-[11.5px]" style={{ color: 'var(--dim)' }}>
+        {t(meta.descKey as MessageKey)}
+      </div>
+      <div className="ml-[18px] mt-0.5 text-[10.5px]" style={{ color: 'var(--dim2)' }}>
+        {t(`svc.${meta.id}.dep` as MessageKey)}
+      </div>
 
-      <div
-        className="mt-1 flex items-center gap-2 pl-[18px] text-[11px]"
-        style={{ color: 'var(--dim)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <span>{t(meta.descKey as MessageKey)}</span>
-        <span className="ml-auto flex items-center gap-1">
-          {t('port.label')}
+      <div className="ml-[18px] mt-3 flex items-center gap-1.5">
+        <span className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--dim)' }}>
+          {t(isEditor ? 'port.backend' : 'port.label')}
           <PortInput value={port} disabled={portLocked} onCommit={onPortChange} />
         </span>
-      </div>
-      {portLocked && (
-        <div className="mt-0.5 pl-[18px] text-right text-[10px]" style={{ color: 'var(--dim)' }}>
-          {t('port.lockedHint')}
-        </div>
-      )}
-
-      <div className="mt-2 flex gap-1.5 pl-[18px]" onClick={(e) => e.stopPropagation()}>
-        <ActionBtn label={t('action.start')} disabled={!canStart} onClick={() => window.studio.start(meta.id)} />
-        <ActionBtn label={t('action.stop')} disabled={!canStop} onClick={() => window.studio.stop(meta.id)} />
-        <ActionBtn
-          label={t('action.restart')}
-          disabled={!canRestart}
-          onClick={() => window.studio.restart(meta.id)}
-        />
+        <span className="flex-1" />
         {meta.id === 'client' && status === 'running' && (
-          <ActionBtn
-            label={t('action.openWeb')}
-            onClick={() => window.studio.openExternal(`http://localhost:${clientPort}`)}
-          />
+          <a
+            onClick={() => void window.studio.openExternal(`http://localhost:${clientPort}`)}
+            className="cursor-pointer text-[11px]"
+            style={{ color: 'var(--blue)' }}
+          >
+            {t('action.open')} ↗
+          </a>
         )}
+        {running ? (
+          <MiniBtn label={t(isEditor ? 'action.close' : 'action.stop')} danger onClick={() => window.studio.stop(meta.id)} />
+        ) : (
+          <MiniBtn label={t('action.start')} accent disabled={!canStart} onClick={() => window.studio.start(meta.id)} />
+        )}
+        {canRestart && <MiniBtn label={t('action.restart')} onClick={() => window.studio.restart(meta.id)} />}
       </div>
 
       {external && (
-        <div className="mt-1.5 pl-[18px] text-[11px]" style={{ color: 'var(--amber)' }}>
+        <div className="ml-[18px] mt-1.5 text-[11px]" style={{ color: 'var(--amber)' }}>
           {t('hint.externalRunning')}
+        </div>
+      )}
+      {portLocked && (
+        <div className="ml-[18px] mt-1 text-[10px]" style={{ color: 'var(--dim)' }}>
+          {t('port.lockedHint')}
         </div>
       )}
     </div>
   );
 }
 
-/** 端口输入：本地编辑，失焦/回车时校验（1–65535）后提交；非法或空则回退原值。 */
-function PortInput({
-  value,
+function MiniBtn({
+  label,
   disabled,
-  onCommit,
+  accent,
+  danger,
+  onClick,
 }: {
-  value: number;
-  disabled: boolean;
-  onCommit: (value: number) => void;
+  label: string;
+  disabled?: boolean;
+  accent?: boolean;
+  danger?: boolean;
+  onClick: () => void;
 }) {
+  return (
+    <button
+      disabled={disabled}
+      onClick={onClick}
+      className="rounded-[7px] px-[9px] py-1 text-[11px]"
+      style={{
+        border: '1px solid var(--border)',
+        background: disabled ? 'transparent' : 'var(--chip)',
+        color: disabled ? 'var(--dim)' : accent ? 'var(--green)' : danger ? 'var(--text)' : 'var(--text)',
+        opacity: disabled ? 0.45 : 1,
+        cursor: disabled ? 'default' : 'pointer',
+      }}
+    >
+      {label}
+    </button>
+  );
+}
+
+function PortInput({ value, disabled, onCommit }: { value: number; disabled: boolean; onCommit: (v: number) => void }) {
   const [draft, setDraft] = useState(String(value));
   useEffect(() => setDraft(String(value)), [value]);
-
   const commit = () => {
     const n = Math.floor(Number(draft));
     if (Number.isInteger(n) && n >= 1 && n <= 65535 && n !== value) onCommit(n);
     else setDraft(String(value));
   };
-
   return (
     <input
       value={draft}
@@ -303,7 +518,7 @@ function PortInput({
       onKeyDown={(e) => {
         if (e.key === 'Enter') e.currentTarget.blur();
       }}
-      className="w-14 rounded px-1.5 py-0.5 text-center text-[11px] tabular-nums outline-none"
+      className="w-[52px] rounded-md px-1 py-0.5 text-center text-[11px] tabular-nums outline-none"
       style={{
         background: disabled ? 'transparent' : 'var(--panel2)',
         border: `1px solid ${disabled ? 'transparent' : 'var(--border)'}`,
@@ -313,38 +528,200 @@ function PortInput({
   );
 }
 
-function ActionBtn({
-  label,
-  disabled,
-  onClick,
+// ── 世界 / 设置（后续阶段落实，先占位说明动线）──────────
+function ComingView({ titleKey, leadKey, children }: { titleKey: MessageKey; leadKey: MessageKey; children: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <div className="p-6">
+      <h2 className="text-lg font-semibold">{t(titleKey)}</h2>
+      <p className="mb-5 mt-0.5 text-xs" style={{ color: 'var(--dim)' }}>
+        {t(leadKey)}
+      </p>
+      {children}
+    </div>
+  );
+}
+
+function WorldsView() {
+  const { t } = useI18n();
+  return (
+    <ComingView titleKey="worlds.title" leadKey="worlds.lead">
+      <div className="rounded-xl p-4 text-xs" style={{ border: '1px dashed var(--border2)', color: 'var(--dim)' }}>
+        {t('worlds.comingSoon')} · {t('worlds.lead')}
+      </div>
+    </ComingView>
+  );
+}
+
+function SettingsView() {
+  const { t } = useI18n();
+  const cards: { titleKey: MessageKey; descKey: MessageKey }[] = [
+    { titleKey: 'settings.media', descKey: 'settings.mediaDesc' },
+    { titleKey: 'settings.video', descKey: 'settings.videoDesc' },
+    { titleKey: 'settings.llm', descKey: 'settings.llmDesc' },
+    { titleKey: 'settings.studio', descKey: 'settings.studioDesc' },
+  ];
+  return (
+    <ComingView titleKey="settings.title" leadKey="settings.lead">
+      <div className="grid grid-cols-2 gap-3.5">
+        {cards.map((c) => (
+          <div key={c.titleKey} className="rounded-xl p-4" style={{ background: 'var(--panel)', border: '1px solid var(--border)' }}>
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              {t(c.titleKey)}
+              <span
+                className="rounded-md px-1.5 text-[10px]"
+                style={{ background: 'var(--chip)', border: '1px solid var(--border)', color: 'var(--amber)' }}
+              >
+                {t('settings.comingSoon')}
+              </span>
+            </div>
+            <p className="mt-1 text-xs" style={{ color: 'var(--dim)' }}>
+              {t(c.descKey)}
+            </p>
+          </div>
+        ))}
+      </div>
+    </ComingView>
+  );
+}
+
+// ── 底部日志坞 ───────────────────────────────────────
+function LogDock({
+  services,
+  entries,
+  onClear,
 }: {
-  label: string;
-  disabled?: boolean;
-  onClick: () => void;
+  services: ServiceMeta[];
+  entries: { svc: ServiceId; chunk: string }[];
+  onClear: () => void;
 }) {
+  const { t } = useI18n();
+  const [tab, setTab] = useState<LogTab>('all');
+  const [level, setLevel] = useState<LevelFilter>('all');
+  const [autoscroll, setAutoscroll] = useState(true);
+  const [collapsed, setCollapsed] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const e of entries) c[e.svc] = (c[e.svc] ?? 0) + 1;
+    return c;
+  }, [entries]);
+
+  const rows = useMemo(() => buildLogRows(entries, tab, level), [entries, tab, level]);
+
+  useEffect(() => {
+    if (autoscroll && !collapsed && bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+  }, [rows, autoscroll, collapsed]);
+
+  return (
+    <div
+      className="flex shrink-0 flex-col"
+      style={{ height: collapsed ? 38 : 216, background: 'var(--panel2)', borderTop: '1px solid var(--border)' }}
+    >
+      <div className="flex h-[38px] shrink-0 items-center gap-1 px-3">
+        <span className="mr-2 text-xs font-semibold">{t('log.title')}</span>
+        <LogTabBtn label={t('log.all')} on={tab === 'all'} onClick={() => setTab('all')} />
+        {services.map((s) => (
+          <LogTabBtn
+            key={s.id}
+            label={t(s.labelKey as MessageKey)}
+            count={counts[s.id] ?? 0}
+            on={tab === s.id}
+            onClick={() => setTab(s.id)}
+          />
+        ))}
+        <span className="flex-1" />
+        <select
+          value={level}
+          onChange={(e) => setLevel(e.target.value as LevelFilter)}
+          className="rounded-md px-1.5 py-0.5 text-[11px]"
+          style={{ background: 'var(--chip)', border: '1px solid var(--border)', color: 'var(--text)' }}
+        >
+          <option value="all">{t('log.levelAll')}</option>
+          <option value="warn">{t('log.levelWarn')}</option>
+          <option value="error">{t('log.levelError')}</option>
+        </select>
+        <label className="flex items-center gap-1.5 px-1 text-[11px]" style={{ color: 'var(--dim)' }}>
+          <input type="checkbox" checked={autoscroll} onChange={(e) => setAutoscroll(e.target.checked)} />
+          {t('log.autoscroll')}
+        </label>
+        <button
+          onClick={onClear}
+          className="rounded-md px-2 py-0.5 text-[11px]"
+          style={{ border: '1px solid var(--border)', background: 'var(--chip)' }}
+        >
+          {t('log.clear')}
+        </button>
+        <button
+          onClick={() => setCollapsed((c) => !c)}
+          className="rounded-md px-2 py-0.5 text-[11px]"
+          style={{ border: '1px solid var(--border)' }}
+        >
+          {collapsed ? '▴' : '▾'}
+        </button>
+      </div>
+      {!collapsed && (
+        <div
+          ref={bodyRef}
+          className="min-h-0 flex-1 overflow-auto px-3 py-1.5"
+          style={{ font: "12px/1.55 'Cascadia Code','Consolas',monospace" }}
+        >
+          {rows.length ? (
+            rows.map((r, i) => <LogRow key={i} row={r} showSrc={tab === 'all'} />)
+          ) : (
+            <span style={{ color: 'var(--dim)' }}>{t('log.empty')}</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LogTabBtn({ label, count, on, onClick }: { label: string; count?: number; on: boolean; onClick: () => void }) {
   return (
     <button
-      disabled={disabled}
       onClick={onClick}
-      className="rounded px-2.5 py-1 text-xs"
-      style={{
-        background: disabled ? 'transparent' : 'var(--chip)',
-        color: disabled ? 'var(--dim)' : 'var(--text)',
-        opacity: disabled ? 0.5 : 1,
-        cursor: disabled ? 'default' : 'pointer',
-      }}
+      className="rounded-[7px] px-2.5 py-1 text-xs"
+      style={{ background: on ? 'var(--panel3)' : 'transparent', color: on ? 'var(--text)' : 'var(--dim)' }}
     >
       {label}
+      {count != null && count > 0 && (
+        <span
+          className="ml-1.5 inline-block min-w-[15px] rounded-lg px-1 text-center text-[10px]"
+          style={{ background: 'var(--chip)', color: 'var(--dim)' }}
+        >
+          {count > 999 ? '999+' : count}
+        </span>
+      )}
     </button>
   );
 }
 
-// ── 日志解析与着色 ──────────────────────────────────────────────
-// 服务日志混两类：pino JSON（后端/带 level+time）与纯文本（vite/tsx/模拟器）。
-// pino 行拆成 时间 + 分级色标 + 正文；纯文本原样；studio 自己的 [studio] 行高亮。
+function LogRow({ row, showSrc }: { row: ParsedRow; showSrc: boolean }) {
+  return (
+    <div className="flex gap-2.5 whitespace-pre-wrap break-all" style={{ opacity: row.dim ? 0.55 : 1 }}>
+      {row.ts && (
+        <span className="shrink-0" style={{ color: 'var(--dim)' }}>
+          {row.ts}
+        </span>
+      )}
+      {row.tag && (
+        <span className="w-11 shrink-0 font-bold" style={{ color: row.color }}>
+          {row.tag}
+        </span>
+      )}
+      {showSrc && (
+        <span className="w-[52px] shrink-0" style={{ color: 'var(--purple)' }}>
+          {row.svc}
+        </span>
+      )}
+      <span style={{ color: row.tag ? 'var(--text)' : row.color }}>{row.text}</span>
+    </div>
+  );
+}
 
-const MAX_RENDER_LINES = 1500;
-
+// ── 日志解析 ─────────────────────────────────────────
 const LEVEL: Record<number, { tag: string; color: string }> = {
   10: { tag: 'TRACE', color: 'var(--dim)' },
   20: { tag: 'DEBUG', color: 'var(--dim)' },
@@ -371,13 +748,16 @@ interface ParsedLine {
   text: string;
   dim?: boolean;
 }
+interface ParsedRow extends ParsedLine {
+  svc: ServiceId;
+}
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
 function parseLine(line: string): ParsedLine {
-  if (line.startsWith('[studio]')) return { color: 'var(--blue)', text: line };
+  if (line.startsWith('[studio]')) return { color: 'var(--blue)', tag: 'STUDIO', text: line.replace(/^\[studio\]\s*/, '') };
   const s = line.trim();
   if (s.startsWith('{') && s.endsWith('}')) {
     try {
@@ -399,39 +779,26 @@ function parseLine(line: string): ParsedLine {
         return ts !== undefined ? { ...base, ts } : base;
       }
     } catch {
-      /* 不是 JSON，按纯文本 */
+      /* 非 JSON，按纯文本 */
     }
   }
+  // 纯文本：报错/警告着色，便于按级别筛。
+  if (/(error|EADDRINUSE|in use|failed|cannot|refused)/i.test(line)) return { tag: 'ERROR', color: 'var(--red)', text: line };
+  if (/\bwarn/i.test(line)) return { tag: 'WARN', color: 'var(--amber)', text: line };
   return { color: 'var(--text)', text: line };
 }
 
-function LogLines({ chunks }: { chunks: string[] }) {
-  const lines = useMemo(() => {
-    const all = chunks.join('').split('\n');
-    return all.length > MAX_RENDER_LINES ? all.slice(all.length - MAX_RENDER_LINES) : all;
-  }, [chunks]);
-  return (
-    <>
-      {lines.map((line, i) => (line === '' ? null : <LogRow key={i} line={line} />))}
-    </>
-  );
-}
-
-function LogRow({ line }: { line: string }) {
-  const p = parseLine(line);
-  return (
-    <div className="flex gap-2 whitespace-pre-wrap break-all">
-      {p.ts && (
-        <span className="shrink-0 tabular-nums" style={{ color: 'var(--dim)' }}>
-          {p.ts}
-        </span>
-      )}
-      {p.tag && (
-        <span className="w-12 shrink-0 font-semibold" style={{ color: p.color }}>
-          {p.tag}
-        </span>
-      )}
-      <span style={{ color: p.tag ? 'var(--text)' : p.color, opacity: p.dim ? 0.6 : 1 }}>{p.text}</span>
-    </div>
-  );
+function buildLogRows(entries: { svc: ServiceId; chunk: string }[], tab: LogTab, level: LevelFilter): ParsedRow[] {
+  const rows: ParsedRow[] = [];
+  for (const e of entries) {
+    if (tab !== 'all' && e.svc !== tab) continue;
+    for (const raw of e.chunk.split('\n')) {
+      if (!raw) continue;
+      const p = parseLine(raw);
+      if (level === 'warn' && !(p.tag === 'WARN' || p.tag === 'ERROR' || p.tag === 'FATAL')) continue;
+      if (level === 'error' && !(p.tag === 'ERROR' || p.tag === 'FATAL')) continue;
+      rows.push({ ...p, svc: e.svc });
+    }
+  }
+  return rows.length > LOG_RENDER_CAP ? rows.slice(rows.length - LOG_RENDER_CAP) : rows;
 }

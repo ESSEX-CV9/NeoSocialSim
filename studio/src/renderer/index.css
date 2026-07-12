@@ -4,15 +4,24 @@
 :root {
   --bg: #000;
   --panel: #16181c;
-  --panel2: #0a0a0b;
+  --panel2: #0d0e10;
+  --panel3: #1c1f24;
   --border: #2f3336;
+  --border2: #3a3f45;
   --text: #e7e9ea;
   --dim: #71767b;
+  --dim2: #8b98a5;
   --blue: #1d9bf0;
+  --blue-d: #1a8cd8;
   --green: #00ba7c;
   --amber: #f5a623;
   --red: #f4212e;
+  --purple: #a970ff;
   --chip: #202327;
+}
+
+@keyframes studio-pulse {
+  50% { opacity: 0.35; }
 }
 
 html,

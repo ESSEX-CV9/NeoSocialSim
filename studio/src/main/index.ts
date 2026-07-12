@@ -86,6 +86,8 @@ function registerIpc(win: BrowserWindow): void {
   ipcMain.handle('studio:start', (_e, id: ServiceId) => manager?.start(id));
   ipcMain.handle('studio:stop', (_e, id: ServiceId) => manager?.stop(id));
   ipcMain.handle('studio:restart', (_e, id: ServiceId) => manager?.restart(id));
+  ipcMain.handle('studio:start-all', () => manager?.startAll());
+  ipcMain.handle('studio:stop-all', () => manager?.stopAll());
   ipcMain.handle('studio:get-config', (): StudioConfig => ({ ports }));
   ipcMain.handle('studio:set-config', (_e, cfg: StudioConfig): StudioConfig => ({ ports: savePorts(cfg?.ports ?? {}) }));
   ipcMain.handle('studio:open-external', (_e, url: unknown) => {
