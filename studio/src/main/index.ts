@@ -1,6 +1,6 @@
 import { join, resolve, dirname } from 'node:path';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron';
 import { ProcessManager } from './process-manager';
 import { ServerAdmin } from './admin';
 import { SERVICES, DEFAULT_PORTS, type ServiceId, type PortMap, type StudioConfig } from '../common/types';
@@ -73,6 +73,7 @@ function createWindow(): BrowserWindow {
     height: 780,
     title: 'SocialSim Studio',
     backgroundColor: '#000000',
+    frame: false, // 无边框：自绘标题栏（顶栏兼作拖动区 + 窗口按钮）
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -140,7 +141,18 @@ function registerIpc(win: BrowserWindow): void {
   ipcMain.handle('studio:open-external', (_e, url: unknown) => {
     if (typeof url === 'string' && /^https?:\/\//i.test(url)) return shell.openExternal(url);
   });
+
+  // 窗口控制（自绘标题栏，无边框窗口）+ 最大化态回推。
+  ipcMain.on('window:minimize', () => win.minimize());
+  ipcMain.on('window:toggle-maximize', () => (win.isMaximized() ? win.unmaximize() : win.maximize()));
+  ipcMain.on('window:close', () => win.close());
+  ipcMain.handle('window:is-maximized', () => win.isMaximized());
+  const pushMax = (): void => win.webContents.send('window:maximized-changed', win.isMaximized());
+  win.on('maximize', pushMax);
+  win.on('unmaximize', pushMax);
 }
+
+Menu.setApplicationMenu(null); // 隐藏默认应用菜单栏（File/Edit/View…）
 
 void app.whenReady().then(() => {
   const win = createWindow();

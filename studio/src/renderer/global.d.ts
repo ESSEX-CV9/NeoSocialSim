@@ -38,6 +38,13 @@ declare global {
       api: (method: string, path: string, body?: unknown) => Promise<unknown>;
       onStatus: (cb: (p: StatusPayload) => void) => () => void;
       onLog: (cb: (p: LogPayload) => void) => () => void;
+      win: {
+        minimize: () => void;
+        toggleMaximize: () => void;
+        close: () => void;
+        isMaximized: () => Promise<boolean>;
+        onMaximizeChange: (cb: (maximized: boolean) => void) => () => void;
+      };
     };
   }
 }

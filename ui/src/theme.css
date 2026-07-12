@@ -21,6 +21,8 @@
   --dur: 0.42s; --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --good: #3fb27f; --warn: #e0a53a; --crit: #e05a52; --accent-ink: #ffffff;
+  /* 玻璃磨砂半径（用户可在顶栏拉杆调整；GlassSlider 写到 <html> 覆盖此默认）。 */
+  --glass-blur: 16px;
 
   /* ---- 默认色槽（Slate；[data-palette=slate] 会再写一遍，此处供无属性时兜底） ---- */
   --accent: #ef8354; --accent-2: #5f7093; --c3: #bfc0c0; --tint: #4f5d75;
@@ -47,6 +49,13 @@
     radial-gradient(75% 70% at -12% 112%, color-mix(in oklab, var(--tint) 12%, transparent), transparent 55%),
     linear-gradient(180deg, color-mix(in oklab, var(--tint) 4%, #fff), color-mix(in oklab, var(--tint) 9%, #fff));
   color-scheme: light;
+}
+
+/* 磨砂玻璃工具类：磨砂半径由 --glass-blur 令牌驱动（顶栏 GlassSlider 可调）。
+   替代写死的 Tailwind backdrop-blur-xl，使玻璃虚实全局可调。 */
+.glass-blur {
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
 }
 
 /* 通用深色回退（OS 偏好；JS 上来会用 [data-mode] 覆盖） */

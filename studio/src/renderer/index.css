@@ -18,6 +18,10 @@ body,
   height: 100%;
 }
 
+/* 无边框窗口：标题栏拖动区与其中不可拖动的控件（Electron -webkit-app-region）。 */
+.app-drag { -webkit-app-region: drag; }
+.app-no-drag { -webkit-app-region: no-drag; }
+
 body {
   background: var(--page);
   color: var(--text);

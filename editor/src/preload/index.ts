@@ -7,4 +7,16 @@ const EDITOR_BACKEND_PORT = Number(process.env.EDITOR_BACKEND_PORT ?? 5176);
 contextBridge.exposeInMainWorld('editor', {
   backendUrl: `http://127.0.0.1:${EDITOR_BACKEND_PORT}`,
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('open-external', url),
+  /** 自绘标题栏窗口控制（无边框窗口）。 */
+  win: {
+    minimize: (): void => ipcRenderer.send('window:minimize'),
+    toggleMaximize: (): void => ipcRenderer.send('window:toggle-maximize'),
+    close: (): void => ipcRenderer.send('window:close'),
+    isMaximized: (): Promise<boolean> => ipcRenderer.invoke('window:is-maximized'),
+    onMaximizeChange: (cb: (maximized: boolean) => void): (() => void) => {
+      const handler = (_e: unknown, maximized: boolean): void => cb(maximized);
+      ipcRenderer.on('window:maximized-changed', handler);
+      return () => ipcRenderer.removeListener('window:maximized-changed', handler);
+    },
+  },
 });

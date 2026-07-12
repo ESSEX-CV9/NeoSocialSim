@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { LlmConfigPanel, UsagePanel, useTheme, PALETTES } from '@socialsim/ui';
+import { LlmConfigPanel, UsagePanel, useTheme, PaletteDropdown, GlassSlider } from '@socialsim/ui';
+import { WindowControls } from './WindowControls';
 import { useI18n } from './i18n/I18nContext';
 import { studioLlmApi } from './llm-api';
 import type { MessageKey } from './i18n/messages';
@@ -147,8 +148,8 @@ function TopBar({ running, activeWorld }: { running: number; activeWorld: Active
   const theme = useTheme(); // 在 <html> 打 data-palette/data-mode，驱动 theme.css 令牌（studio 顶栏常驻，调用一次即可）
   return (
     <header
-      className="flex h-[52px] shrink-0 items-center gap-4 px-4"
-      style={{ background: 'var(--card)', borderBottom: '1px solid var(--border)' }}
+      className="app-drag glass-blur flex h-[52px] shrink-0 items-center gap-4 pl-4"
+      style={{ background: 'var(--glass-2)', borderBottom: '1px solid var(--border)' }}
     >
       <div className="flex items-center gap-2.5">
         <span
@@ -173,55 +174,46 @@ function TopBar({ running, activeWorld }: { running: number; activeWorld: Active
         </span>
       </div>
       <div className="flex-1" />
-      <button
-        onClick={() => void window.studio.startAll()}
-        className="rounded-lg px-3 py-1.5 text-xs font-semibold"
-        style={{ background: 'var(--accent)', color: '#fff' }}
-      >
-        ▶ {t('topbar.startAll')}
-      </button>
-      <button
-        onClick={() => void window.studio.stopAll()}
-        className="rounded-lg px-3 py-1.5 text-xs"
-        style={{ border: '1px solid var(--border)', color: running ? 'var(--text)' : 'var(--text-dim)' }}
-      >
-        ■ {t('topbar.stopAll')}
-      </button>
-      {/* 主题：色板 + 明暗（与 editor 同一设计系统） */}
-      <div className="flex items-center gap-0.5 rounded-lg px-1.5 py-1" style={{ border: '1px solid var(--border)' }} role="group" aria-label={t('topbar.theme')}>
-        {PALETTES.map((p) => (
-          <button
-            key={p.id}
-            onClick={() => theme.setPalette(p.id)}
-            title={p.label}
-            aria-pressed={theme.palette === p.id}
-            className="grid h-5 w-5 place-items-center rounded"
-            style={{ background: theme.palette === p.id ? 'var(--card)' : 'transparent' }}
-          >
-            <span className="h-3 w-3 rounded-full" style={{ background: p.swatch }} />
-          </button>
-        ))}
+      <div className="app-no-drag flex items-center gap-3 pr-1">
+        <button
+          onClick={() => void window.studio.startAll()}
+          className="rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer"
+          style={{ background: 'var(--accent)', color: '#fff' }}
+        >
+          ▶ {t('topbar.startAll')}
+        </button>
+        <button
+          onClick={() => void window.studio.stopAll()}
+          className="rounded-lg px-3 py-1.5 text-xs cursor-pointer"
+          style={{ border: '1px solid var(--border)', color: running ? 'var(--text)' : 'var(--text-dim)' }}
+        >
+          ■ {t('topbar.stopAll')}
+        </button>
+        {/* 配色下拉 + 玻璃虚实拉杆 + 明暗（与 editor 同一设计系统；明暗独立保留） */}
+        <PaletteDropdown title={t('topbar.theme')} />
+        <GlassSlider title={t('topbar.glass')} />
+        <button
+          onClick={() => theme.setMode(theme.resolvedMode === 'dark' ? 'light' : 'dark')}
+          title={theme.resolvedMode === 'dark' ? t('topbar.toLight') : t('topbar.toDark')}
+          className="grid h-8 w-8 place-items-center rounded-lg text-sm cursor-pointer"
+          style={{ border: '1px solid var(--border)', color: 'var(--text-dim)' }}
+        >
+          <i className={theme.resolvedMode === 'dark' ? 'ri-moon-line' : 'ri-sun-line'} />
+        </button>
+        <div className="flex overflow-hidden rounded-lg" style={{ border: '1px solid var(--border)' }}>
+          {(['zh-CN', 'en'] as const).map((lc) => (
+            <button
+              key={lc}
+              onClick={() => setLocale(lc)}
+              className="px-2.5 py-1.5 text-xs cursor-pointer"
+              style={{ background: locale === lc ? 'var(--card)' : 'transparent', color: locale === lc ? 'var(--text)' : 'var(--text-dim)' }}
+            >
+              {t(lc === 'zh-CN' ? 'lang.zh' : 'lang.en')}
+            </button>
+          ))}
+        </div>
       </div>
-      <button
-        onClick={() => theme.setMode(theme.resolvedMode === 'dark' ? 'light' : 'dark')}
-        title={theme.resolvedMode === 'dark' ? t('topbar.toLight') : t('topbar.toDark')}
-        className="grid h-8 w-8 place-items-center rounded-lg text-sm"
-        style={{ border: '1px solid var(--border)', color: 'var(--text-dim)' }}
-      >
-        <i className={theme.resolvedMode === 'dark' ? 'ri-moon-line' : 'ri-sun-line'} />
-      </button>
-      <div className="flex overflow-hidden rounded-lg" style={{ border: '1px solid var(--border)' }}>
-        {(['zh-CN', 'en'] as const).map((lc) => (
-          <button
-            key={lc}
-            onClick={() => setLocale(lc)}
-            className="px-2.5 py-1.5 text-xs"
-            style={{ background: locale === lc ? 'var(--card)' : 'transparent', color: locale === lc ? 'var(--text)' : 'var(--text-dim)' }}
-          >
-            {t(lc === 'zh-CN' ? 'lang.zh' : 'lang.en')}
-          </button>
-        ))}
-      </div>
+      <WindowControls />
     </header>
   );
 }

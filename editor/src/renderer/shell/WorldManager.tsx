@@ -1,27 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Button, useI18n } from '@socialsim/ui';
+import { useActiveWorld } from '../hooks/useActiveWorld.js';
 
 /**
- * 顶栏世界菜单（docs/editor-redesign.md §2 顶栏"世界选择" + 缺口"创建世界入口"）：
- * 显示当前活动世界，点开列全部世界可切换，底部「新建世界」开创建对话框。
- * 全经编辑器后端代理社交站 admin；激活后 useActiveWorld 轮询在数秒内自动更新顶栏。
+ * 世界管理面板件（总览内）：列全部世界可切换（激活），底部「新建世界」开创建对话框。
+ * 从顶栏下放到总览（左上角改只读信息）；全经编辑器后端代理社交站 admin，
+ * 激活后 useActiveWorld 轮询在数秒内自动更新顶栏。
  */
 
 interface WorldRow { id: string; name: string; description?: string }
 
-// 语言用本名（endonym）显示，不随界面语言翻译。
 const LOCALES = [{ v: 'zh-CN', l: '中文' }, { v: 'en', l: 'English' }] as const;
 const RATINGS = ['safe', 'all'] as const;
 
-export function WorldMenu({ activeId, activeName, paused }: { activeId: string; activeName: string; paused: boolean }) {
+export function WorldManager() {
   const { t } = useI18n();
   const backend = window.editor.backendUrl;
-  const [open, setOpen] = useState(false);
+  const activeId = useActiveWorld().id;
   const [worlds, setWorlds] = useState<WorldRow[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
 
   const loadWorlds = useCallback(async () => {
     try {
@@ -36,15 +35,8 @@ export function WorldMenu({ activeId, activeName, paused }: { activeId: string; 
   }, [backend]);
 
   useEffect(() => {
-    if (open) void loadWorlds();
-  }, [open, loadWorlds]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent): void => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [open]);
+    void loadWorlds();
+  }, [loadWorlds]);
 
   const activate = async (id: string): Promise<void> => {
     setBusy(id);
@@ -52,68 +44,47 @@ export function WorldMenu({ activeId, activeName, paused }: { activeId: string; 
       const r = await fetch(`${backend}/api/worlds/${encodeURIComponent(id)}/activate`, { method: 'POST' });
       if (!r.ok) { const j = (await r.json().catch(() => ({}))) as { error?: string }; setErr(j.error ?? t('worldmenu.activateFail', { status: r.status })); return; }
       setErr(null);
-      setOpen(false);
     } finally {
       setBusy(null);
     }
   };
 
   return (
-    <div ref={ref} className="relative">
-      <button
-        onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-2 bg-(--card) border border-(--border) rounded-lg px-2.5 py-1 cursor-pointer hover:border-(--accent)"
-        title={t('worldmenu.title')}
-      >
-        {activeId ? (
-          <>
-            <span className="w-1.5 h-1.5 rounded-full" style={{ background: paused ? 'var(--warn)' : 'var(--good)' }} />
-            <b className="text-xs">{activeId}</b>
-            <span className="text-(--text-dim) text-xs">{activeName}</span>
-          </>
-        ) : (
-          <span className="text-(--text-dim) text-xs">{t('worldmenu.select')}</span>
-        )}
-        <i className="ri-arrow-down-s-line text-(--text-dim)" />
-      </button>
-
-      {open && (
-        <div className="absolute top-full left-0 mt-1 w-72 z-50 rounded-lg border border-(--border) bg-(--surface) shadow-xl text-xs overflow-hidden">
-          <div className="px-3 py-1.5 text-(--text-dim) border-b border-(--border)">{t('worldmenu.switch')}</div>
-          {err && <p className="px-3 py-1.5 text-(--crit)">{err}</p>}
-          <div className="max-h-64 overflow-y-auto">
-            {worlds === null ? (
-              <p className="px-3 py-2 text-(--text-dim)">{t('worldmenu.loading')}</p>
-            ) : worlds.length === 0 ? (
-              <p className="px-3 py-2 text-(--text-dim)">{t('worldmenu.empty')}</p>
-            ) : (
-              worlds.map((w) => (
-                <button
-                  key={w.id}
-                  onClick={() => void activate(w.id)}
-                  disabled={busy === w.id || w.id === activeId}
-                  className={`flex items-center gap-2 w-full px-3 py-1.5 text-left hover:bg-(--card) cursor-pointer disabled:cursor-default ${w.id === activeId ? 'bg-(--card)' : ''}`}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: w.id === activeId ? 'var(--good)' : 'transparent', border: w.id === activeId ? 'none' : '1px solid var(--text-dim)' }} />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-semibold">{w.id}</div>
-                    <div className="text-(--text-dim) truncate">{w.name}</div>
-                  </div>
-                  {busy === w.id && <i className="ri-loader-4-line animate-spin text-(--text-dim)" />}
-                  {w.id === activeId && <span className="text-(--good) text-[10px]">{t('worldmenu.active')}</span>}
-                </button>
-              ))
-            )}
-          </div>
-          <button
-            onClick={() => { setCreating(true); setOpen(false); }}
-            className="flex items-center gap-2 w-full px-3 py-2 border-t border-(--border) text-(--accent) hover:bg-(--card) cursor-pointer font-semibold"
-          >
-            <i className="ri-add-line" /> {t('worldmenu.create')}
-          </button>
+    <div className="rounded-xl border border-(--border) bg-(--surface) p-3 mb-4">
+      <div className="flex items-center gap-2 mb-2">
+        <i className="ri-earth-line text-(--accent)" />
+        <span className="text-sm font-semibold">{t('worldmenu.manage.title')}</span>
+        <Button size="sm" icon="ri-refresh-line" className="ml-auto" onClick={() => void loadWorlds()}>{t('worldmenu.refresh')}</Button>
+        <Button variant="primary" size="sm" icon="ri-add-line" onClick={() => setCreating(true)}>{t('worldmenu.create')}</Button>
+      </div>
+      {err && <p className="text-(--crit) text-xs mb-2">{err}</p>}
+      {worlds === null ? (
+        <p className="text-(--text-dim) text-xs py-2">{t('worldmenu.loading')}</p>
+      ) : worlds.length === 0 ? (
+        <p className="text-(--text-dim) text-xs py-2">{t('worldmenu.empty')}</p>
+      ) : (
+        <div className="flex flex-col gap-1">
+          {worlds.map((w) => {
+            const active = w.id === activeId;
+            return (
+              <div key={w.id} className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${active ? 'border-(--accent)' : 'border-(--border)'}`}>
+                <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: active ? 'var(--good)' : 'var(--border-2)' }} />
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold truncate">{w.id}</div>
+                  <div className="text-(--text-dim) truncate">{w.name}</div>
+                </div>
+                {active ? (
+                  <span className="text-(--good) text-[10px] shrink-0">{t('worldmenu.active')}</span>
+                ) : (
+                  <Button size="sm" icon="ri-play-line" disabled={busy === w.id} onClick={() => void activate(w.id)}>
+                    {t('worldmenu.activate')}
+                  </Button>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
-
       {creating && <CreateWorldDialog onClose={() => setCreating(false)} onCreated={() => { setCreating(false); void loadWorlds(); }} />}
     </div>
   );

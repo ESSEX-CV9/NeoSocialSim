@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { watch, type FSWatcher } from 'node:fs';
 import { fork, type ChildProcess, type ForkOptions } from 'node:child_process';
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron';
 
 /** 编辑器后端端口（基础设施配置，与具体世界无关）。 */
 const EDITOR_BACKEND_PORT = Number(process.env.EDITOR_BACKEND_PORT ?? 5176);
@@ -74,11 +74,21 @@ function createWindow(): void {
     height: 1080, // 宽高比 4:3（保持当前宽度 1440 → 高 1080），比早先更高且不溢出屏幕
     title: 'SocialSim Studio',
     backgroundColor: '#0f0f0f',
+    frame: false, // 无边框：自绘标题栏（renderer 顶栏兼作拖动区 + 窗口按钮）
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
     },
   });
+
+  // 窗口控制（自绘标题栏经 IPC 调用）+ 最大化态回推（切换按钮图标）。
+  ipcMain.on('window:minimize', () => win.minimize());
+  ipcMain.on('window:toggle-maximize', () => (win.isMaximized() ? win.unmaximize() : win.maximize()));
+  ipcMain.on('window:close', () => win.close());
+  ipcMain.handle('window:is-maximized', () => win.isMaximized());
+  const pushMax = (): void => win.webContents.send('window:maximized-changed', win.isMaximized());
+  win.on('maximize', pushMax);
+  win.on('unmaximize', pushMax);
 
   const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
   if (rendererUrl) {
@@ -92,6 +102,8 @@ function createWindow(): void {
 ipcMain.handle('open-external', (_e, url: unknown) => {
   if (typeof url === 'string' && /^https?:\/\//i.test(url)) return shell.openExternal(url);
 });
+
+Menu.setApplicationMenu(null); // 隐藏默认应用菜单栏（File/Edit/View…）
 
 void app.whenReady().then(() => {
   startBackend();

@@ -96,3 +96,36 @@ export function useTheme(): ThemeController {
 
   return { palette, mode, resolvedMode: resolveMode(mode), setPalette, setMode };
 }
+
+/* ---- 玻璃磨砂半径（--glass-blur，用户可在顶栏拉杆调） ---- */
+const GLASS_KEY = 'socialsim.theme.glass';
+const DEFAULT_GLASS = 16;
+const GLASS_MIN = 0;
+const GLASS_MAX = 40;
+
+/** 把磨砂半径写到 <html> 的 --glass-blur（供非 React 场合 / 首帧防闪）。 */
+export function applyGlass(px: number): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.style.setProperty('--glass-blur', `${px}px`);
+}
+
+/** 玻璃磨砂半径 hook：读/存 localStorage，反映到 <html> 的 --glass-blur。应用根调一次即可。 */
+export function useGlassBlur(): { blur: number; setBlur: (n: number) => void } {
+  const [blur, setBlurState] = useState<number>(() => {
+    if (typeof localStorage === 'undefined') return DEFAULT_GLASS;
+    const raw = localStorage.getItem(GLASS_KEY);
+    const v = raw == null ? DEFAULT_GLASS : Number(raw);
+    return Number.isFinite(v) ? Math.min(GLASS_MAX, Math.max(GLASS_MIN, v)) : DEFAULT_GLASS;
+  });
+  useEffect(() => {
+    applyGlass(blur);
+  }, [blur]);
+  const setBlur = useCallback((n: number) => {
+    const v = Math.min(GLASS_MAX, Math.max(GLASS_MIN, n));
+    localStorage.setItem(GLASS_KEY, String(v));
+    setBlurState(v);
+  }, []);
+  return { blur, setBlur };
+}
+
+export const GLASS_RANGE = { min: GLASS_MIN, max: GLASS_MAX, step: 2 } as const;

@@ -10,6 +10,14 @@ declare global {
       backendUrl: string;
       /** 在系统默认浏览器打开外部 URL（真人「进去玩」）。 */
       openExternal: (url: string) => Promise<void>;
+      /** 自绘标题栏窗口控制（无边框窗口）。 */
+      win: {
+        minimize: () => void;
+        toggleMaximize: () => void;
+        close: () => void;
+        isMaximized: () => Promise<boolean>;
+        onMaximizeChange: (cb: (maximized: boolean) => void) => () => void;
+      };
     };
   }
 }

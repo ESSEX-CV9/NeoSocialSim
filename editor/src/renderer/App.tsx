@@ -1,9 +1,9 @@
 import { useEffect } from 'react';
-import { useTheme, PALETTES, useI18n } from '@socialsim/ui';
+import { useTheme, useI18n, PaletteDropdown, GlassSlider } from '@socialsim/ui';
 import { Rail } from './shell/Rail.js';
 import { DockLayout } from './shell/DockLayout.js';
 import { InfoBar } from './shell/InfoBar.js';
-import { WorldMenu } from './shell/WorldMenu.js';
+import { WindowControls } from './shell/WindowControls.js';
 import { useActiveWorld } from './hooks/useActiveWorld.js';
 import { loadShellLayout, resetWorkspaceLayout, hasWorkspaceOverride, useShellState } from './state/layout-store.js';
 import { infoOn } from './state/info-store.js';
@@ -36,8 +36,8 @@ export function App() {
 
   return (
     <div className="h-screen flex flex-col text-(--text)">
-      {/* 顶栏（玻璃质感，透出画布） */}
-      <header className="flex items-center gap-3 px-3 h-12 shrink-0 bg-(--glass-2) border-b border-(--border) backdrop-blur-xl">
+      {/* 顶栏 = 自绘标题栏（无边框窗口）：整条为拖动区，交互控件标 app-no-drag。玻璃质感透出画布。 */}
+      <header className="app-drag flex items-center gap-3 pl-3 h-12 shrink-0 bg-(--glass-2) border-b border-(--border) glass-blur">
         <span className="flex items-center gap-2 font-semibold tracking-tight">
           <span
             className="w-[22px] h-[22px] rounded-[7px] grid place-items-center text-(--accent-ink)"
@@ -47,51 +47,47 @@ export function App() {
           </span>
           {t('shell.brand')} <span className="text-(--text-dim) font-medium">{t('shell.brandSuffix')}</span>
         </span>
-        <WorldMenu activeId={world.id} activeName={world.name} paused={world.paused} />
+        {/* 左上角只读世界信息（切换/新建在总览的世界管理面板）。 */}
+        <span className="flex items-center gap-2 bg-(--card) border border-(--border) rounded-lg px-2.5 py-1 text-xs">
+          <span className="w-1.5 h-1.5 rounded-full" style={{ background: !world.connected ? 'var(--warn)' : world.paused ? 'var(--warn)' : 'var(--good)' }} />
+          {world.id ? <><b>{world.id}</b><span className="text-(--text-dim)">{world.name}</span></> : <span className="text-(--text-dim)">{t('shell.backendDown')}</span>}
+        </span>
         {world.connected && (
-          <div className="text-(--text-dim) text-xs tabular-nums">
+          <span className="text-(--text-dim) text-xs tabular-nums">
             <i className="ri-time-line" /> <b className="text-(--text)">{formatTime(world.currentSimMs)}</b> ×{world.scale}
-          </div>
+          </span>
         )}
         <div className="flex-1" />
-        {/* 主题切换：色板 + 明暗 */}
-        <div className="ui-seg" role="group" aria-label={t('shell.themeGroup')}>
-          {PALETTES.map((p) => (
-            <button
-              key={p.id}
-              aria-pressed={theme.palette === p.id}
-              onClick={() => theme.setPalette(p.id)}
-              title={p.label}
-              {...infoOn(t('shell.theme.info', { name: p.label }))}
-            >
-              <span className="inline-block w-3 h-3 rounded-full align-middle" style={{ background: p.swatch }} />
-            </button>
-          ))}
+        <div className="app-no-drag flex items-center gap-2 pr-1">
+          {/* 配色下拉 + 玻璃虚实拉杆 + 明暗（明暗独立保留） */}
+          <div {...infoOn(t('shell.palette.info'))}><PaletteDropdown title={t('shell.palette')} /></div>
+          <div {...infoOn(t('shell.glass.info'))}><GlassSlider title={t('shell.glass')} /></div>
+          <button
+            className="ui-iconbtn"
+            onClick={() => theme.setMode(theme.resolvedMode === 'dark' ? 'light' : 'dark')}
+            title={theme.resolvedMode === 'dark' ? t('shell.mode.toLight') : t('shell.mode.toDark')}
+            {...infoOn(t('shell.mode.info'))}
+          >
+            <i className={theme.resolvedMode === 'dark' ? 'ri-moon-line' : 'ri-sun-line'} />
+          </button>
+          <div className="ui-seg" role="group" aria-label={t('shell.lang')} {...infoOn(t('shell.lang.info'))}>
+            <button aria-pressed={locale === 'zh-CN'} onClick={() => setLocale('zh-CN')}>中</button>
+            <button aria-pressed={locale === 'en'} onClick={() => setLocale('en')}>EN</button>
+          </div>
+          <button
+            onClick={() => resetWorkspaceLayout(workspace)}
+            disabled={!hasOverride}
+            {...infoOn(t('shell.resetLayout.info'))}
+            className={`flex items-center gap-1 px-2 h-7 rounded-[9px] border text-xs transition-colors ${
+              hasOverride
+                ? 'border-(--border) text-(--text-dim) hover:text-(--text) hover:border-(--border-2) cursor-pointer'
+                : 'border-(--border) text-(--text-dim) opacity-40 cursor-default'
+            }`}
+          >
+            <i className="ri-layout-grid-line" /> {t('shell.resetLayout')}
+          </button>
         </div>
-        <button
-          className="ui-iconbtn"
-          onClick={() => theme.setMode(theme.resolvedMode === 'dark' ? 'light' : 'dark')}
-          title={theme.resolvedMode === 'dark' ? t('shell.mode.toLight') : t('shell.mode.toDark')}
-          {...infoOn(t('shell.mode.info'))}
-        >
-          <i className={theme.resolvedMode === 'dark' ? 'ri-moon-line' : 'ri-sun-line'} />
-        </button>
-        <div className="ui-seg" role="group" aria-label={t('shell.lang')} {...infoOn(t('shell.lang.info'))}>
-          <button aria-pressed={locale === 'zh-CN'} onClick={() => setLocale('zh-CN')}>中</button>
-          <button aria-pressed={locale === 'en'} onClick={() => setLocale('en')}>EN</button>
-        </div>
-        <button
-          onClick={() => resetWorkspaceLayout(workspace)}
-          disabled={!hasOverride}
-          {...infoOn(t('shell.resetLayout.info'))}
-          className={`flex items-center gap-1 px-2 h-7 rounded-[9px] border text-xs transition-colors ${
-            hasOverride
-              ? 'border-(--border) text-(--text-dim) hover:text-(--text) hover:border-(--border-2) cursor-pointer'
-              : 'border-(--border) text-(--text-dim) opacity-40 cursor-default'
-          }`}
-        >
-          <i className="ri-layout-grid-line" /> {t('shell.resetLayout')}
-        </button>
+        <WindowControls />
       </header>
 
       {/* 主区：rail + 面板区（dockview） */}
@@ -103,7 +99,7 @@ export function App() {
       </div>
 
       {/* 底部状态条：左 Info 栏 · 右 运行态 + 当前工作区 */}
-      <footer className="flex items-center gap-4 px-3 h-6 shrink-0 bg-(--glass-2) border-t border-(--border) backdrop-blur-xl text-[11px]">
+      <footer className="flex items-center gap-4 px-3 h-6 shrink-0 bg-(--glass-2) border-t border-(--border) glass-blur text-[11px]">
         <InfoBar />
         <span className="ml-auto flex items-center gap-3 text-(--text-dim)">
           {world.connected ? (

@@ -13,7 +13,8 @@ export const messages = {
     'topbar.noWorld': '无活动世界',
     'topbar.startAll': '全部启动',
     'topbar.stopAll': '全部停止',
-    'topbar.theme': '主题',
+    'topbar.theme': '配色主题',
+    'topbar.glass': '玻璃虚实',
     'topbar.toLight': '切到浅色',
     'topbar.toDark': '切到深色',
 
@@ -183,7 +184,8 @@ export const messages = {
     'topbar.noWorld': 'No active world',
     'topbar.startAll': 'Start all',
     'topbar.stopAll': 'Stop all',
-    'topbar.theme': 'Theme',
+    'topbar.theme': 'Color theme',
+    'topbar.glass': 'Glass frost',
     'topbar.toLight': 'Switch to light',
     'topbar.toDark': 'Switch to dark',
 
