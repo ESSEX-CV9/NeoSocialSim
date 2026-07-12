@@ -4,7 +4,7 @@ import type { PostView, InteractionEvent, UserSummary, NarrativeEvent, Scheduled
 import { useSelectedBlock, setSelectedBlock, setSelectedStory } from '../state/selection.js';
 import { ACTION_COLOR, formatSimTime } from './trace-meta.js';
 import { Avatar } from './Avatar.js';
-import { CheckGlyph, useI18n } from '@socialsim/ui';
+import { CheckGlyph, Segmented, useI18n } from '@socialsim/ui';
 import { type TimelineBlock, interactionKey, interactionToBlock, postToBlock, blockLabel, scheduledToBlock } from './timeline-model.js';
 import {
   AutoDirectorSection,
@@ -520,6 +520,11 @@ export function TimelinePanel(_props: PanelProps) {
   const idToHandle = useMemo(() => new Map(roster.map((r) => [String(r.id), r.handle])), [roster]);
   const storyItems = useMemo(() => buildStoryItems(story, idToHandle), [story, idToHandle]);
   const sLanes = useMemo(() => storyLanes(storyItems), [storyItems]);
+  // 剧情维度也吃账号勾选：勾掉某账号即隐其生活线轨道（旁白轨道恒显）。#4
+  const sLanesShown = useMemo(
+    () => sLanes.filter((l) => l === NARRATIVE_LANE || (laneFilter ? laneFilter.has(l) : true)),
+    [sLanes, laneFilter],
+  );
   const storyLaneName = (l: string): string => (l === NARRATIVE_LANE ? t('timeline.narrative') : nameOf(l));
 
   /** 保存旁白（新增/编辑=整表替换写回；删除=从表中剔除）。 */
@@ -565,9 +570,9 @@ export function TimelinePanel(_props: PanelProps) {
   const ax = (t: number) => ((t - originSim) / 60_000) * pxPerMin;
   // 堆叠用稳定 origin（minTime）算（与 origin 无关，见 computeLayout），避免跟随时每 tick 重算。
   const acctLayout = useMemo(() => computeLayout(blocks, lanes, minTime, pxPerMin), [blocks, lanes, minTime, pxPerMin]);
-  const storyLayout = useMemo(() => computeStoryLayout(storyItems, sLanes, minTime, pxPerMin), [storyItems, sLanes, minTime, pxPerMin]);
+  const storyLayout = useMemo(() => computeStoryLayout(storyItems, sLanesShown, minTime, pxPerMin), [storyItems, sLanesShown, minTime, pxPerMin]);
   // 当前维度实际用的轨道与布局。
-  const lanesEff = dim === 'story' ? sLanes : lanes;
+  const lanesEff = dim === 'story' ? sLanesShown : lanes;
   const layout = dim === 'story' ? storyLayout : acctLayout;
   // 轨道宽 = 窗口像素宽，但至少铺满视口（③：轨道分割线不会在右侧断掉）。
   const windowPx = ((windowTo - windowFrom) / 60_000) * pxPerMin;
@@ -825,16 +830,17 @@ export function TimelinePanel(_props: PanelProps) {
       <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-(--border) text-xs">
         <i className="ri-time-line text-(--accent)" />
         <span className="font-semibold">{t('timeline.title')}</span>
-        {/* 纵轴维度：账号（帖子与互动）｜剧情（旁白+生活线+意向） */}
-        <select
-          value={dim}
-          onChange={(e) => setDim(e.target.value as 'account' | 'story')}
-          title={t('timeline.dim.title')}
-          className="bg-(--card) border border-(--border) rounded px-1 py-0.5 text-(--text) outline-none cursor-pointer"
-        >
-          <option value="account">{t('timeline.dim.account')}</option>
-          <option value="story">{t('timeline.dim.story')}</option>
-        </select>
+        {/* 纵轴维度：账号（帖子与互动）｜剧情（旁白+生活线+意向）——互斥按钮，两模式一眼可见可切 */}
+        <span title={t('timeline.dim.title')}>
+          <Segmented
+            value={dim}
+            onChange={(v) => setDim(v as 'account' | 'story')}
+            options={[
+              { value: 'account', label: t('timeline.dim.account') },
+              { value: 'story', label: t('timeline.dim.story') },
+            ]}
+          />
+        </span>
         {dim === 'account' && (
           <label
             className="flex items-center gap-1 cursor-pointer text-(--text-dim) hover:text-(--text)"
@@ -943,22 +949,38 @@ export function TimelinePanel(_props: PanelProps) {
         <div className="flex flex-1 min-h-0">
           {/* 左：账号维度=轨道管理面板；剧情维度=图例说明 */}
           {dim === 'story' ? (
-            <div className="shrink-0 flex flex-col border-r border-(--border) bg-(--card) px-3 py-2 gap-2 text-[11px] text-(--text-dim)" style={{ width: ROSTER_W }}>
-              <div className="text-xs font-semibold text-(--text)">{t('timeline.story')}</div>
-              <button
-                onClick={() => setStoryRunOpen(true)}
-                title={t('timeline.runStory.title')}
-                className="px-2 py-1 rounded border border-(--warn) text-(--warn) hover:bg-[#3a2f14] cursor-pointer text-left"
-              >
-                <i className="ri-clapperboard-line mr-1" />{t('timeline.runStory')}
-              </button>
-              <AutoDirectorSection />
-              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#3a2f14', border: '1px solid var(--warn)' }} />{t('timeline.legend.narrative.pre')} <i className="ri-sparkling-line" /> {t('timeline.legend.narrative.post')}</div>
-              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#173a5c', border: '1px solid var(--accent)' }} />{t('timeline.legend.lifelineActive')}</div>
-              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2c2340', border: '1px solid #7e6bd6' }} />{t('timeline.legend.lifelinePrivate')}</div>
-              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2b2f35' }} />{t('timeline.legend.archived')}</div>
-              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ border: '1px dashed var(--accent)' }} />{t('timeline.legend.intent')}</div>
-              <p className="mt-1 leading-relaxed">{t('timeline.legend.hint')}</p>
+            <div className="shrink-0 flex flex-col border-r border-(--border) bg-(--card)" style={{ width: ROSTER_W }}>
+              <div className="px-3 py-2 flex flex-col gap-2 text-[11px] text-(--text-dim) shrink-0 border-b border-(--border)">
+                <div className="text-xs font-semibold text-(--text)">{t('timeline.story')}</div>
+                <button
+                  onClick={() => setStoryRunOpen(true)}
+                  title={t('timeline.runStory.title')}
+                  className="px-2 py-1 rounded border border-(--warn) text-(--warn) hover:bg-[#3a2f14] cursor-pointer text-left"
+                >
+                  <i className="ri-clapperboard-line mr-1" />{t('timeline.runStory')}
+                </button>
+                <AutoDirectorSection />
+                <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#3a2f14', border: '1px solid var(--warn)' }} />{t('timeline.legend.narrative.pre')} <i className="ri-sparkling-line" /> {t('timeline.legend.narrative.post')}</div>
+                <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#173a5c', border: '1px solid var(--accent)' }} />{t('timeline.legend.lifelineActive')}</div>
+                <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2c2340', border: '1px solid #7e6bd6' }} />{t('timeline.legend.lifelinePrivate')}</div>
+                <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2b2f35' }} />{t('timeline.legend.archived')}</div>
+                <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ border: '1px dashed var(--accent)' }} />{t('timeline.legend.intent')}</div>
+                <p className="leading-relaxed">{t('timeline.legend.hint')}</p>
+              </div>
+              {/* 角色轨道（有生活线的角色）——剧情模式也能勾选显隐账号，旁白轨道恒显。#4 */}
+              <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-(--border) text-xs font-semibold text-(--text-dim) shrink-0">
+                <span>{t('timeline.tracks')}</span>
+                <span><span className="text-(--accent)">{sLanesShown.length - 1}</span>/{Math.max(0, sLanes.length - 1)}</span>
+                <button onClick={() => setLaneFilter(null)} className="ml-auto text-(--accent) hover:underline cursor-pointer" title={t('timeline.selectAll.title')}>
+                  {t('timeline.selectAll')}
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto">
+                {sLanes.filter((l) => l !== NARRATIVE_LANE).map((l) => (
+                  <LaneRow key={l} handle={l} name={nameOf(l)} on={isLaneOn(l)} onToggle={() => toggleLane(l)} />
+                ))}
+                {sLanes.length <= 1 && <p className="px-3 py-3 text-(--text-dim) text-[11px]">{t('timeline.noStoryLanes')}</p>}
+              </div>
             </div>
           ) : (
           <div className="shrink-0 flex flex-col border-r border-(--border) bg-(--card)" style={{ width: ROSTER_W }}>

@@ -43,7 +43,7 @@ export function GraphPanel(_props: PanelProps) {
   const dragRef = useRef<{ node: GNode | null; panning: boolean; sx: number; sy: number } | null>(null);
   const [count, setCount] = useState<{ nodes: number; edges: number } | null>(null);
   const [showLongTailIsolates, setShowLongTailIsolates] = useState(false);
-  const [showInteractionEdges, setShowInteractionEdges] = useState(false);
+  const [showInteractionEdges, setShowInteractionEdges] = useState(true); // 默认显示纯互动边（#5）
   const [err, setErr] = useState<string | null>(null);
   const [, bump] = useState(0);
 
@@ -160,6 +160,7 @@ export function GraphPanel(_props: PanelProps) {
         const cs = getComputedStyle(canvas);
         const colBot = cs.getPropertyValue('--accent').trim() || '#2f6db8';
         const colHuman = cs.getPropertyValue('--good').trim() || '#3ba36f';
+        const colHover = cs.getPropertyValue('--warn').trim() || '#e0a53a'; // 悬停节点换暖色，区别于冷色的号/人（#5）
         const { x: ox, y: oy, k } = viewRef.current;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, w, h);
@@ -215,11 +216,11 @@ export function GraphPanel(_props: PanelProps) {
 
         // 节点 + 标签。
         for (const p of vis) {
-          const r = radius(p);
           const isHover = hoverRef.current?.id === p.id;
+          const r = radius(p) * (isHover ? 1.35 : 1); // 悬停放大一点更显眼（#5）
           ctx.beginPath();
           ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-          ctx.fillStyle = p.isBot ? colBot : colHuman;
+          ctx.fillStyle = isHover ? colHover : p.isBot ? colBot : colHuman; // 悬停换暖色，不只描边
           ctx.fill();
           if (isHover) { ctx.lineWidth = 2 / k; ctx.strokeStyle = '#fff'; ctx.stroke(); }
           if (k > 0.45 || isHover) {
