@@ -233,8 +233,9 @@
   box-shadow: 0 3px 12px color-mix(in oklab, var(--accent) 40%, transparent);
 }
 .ui-btn--primary:hover { transform: translateY(-2px); box-shadow: 0 6px 18px color-mix(in oklab, var(--accent) 48%, transparent); }
-.ui-btn--ghost { background: var(--surface); color: var(--text); border-color: var(--border); backdrop-filter: blur(8px); }
-.ui-btn--ghost:hover { border-color: var(--border-2); }
+/* ghost = 次级按钮：用近实的 card 底从玻璃面板上浮出来（不再与背景一致），hover 点亮 accent 描边+文字。 */
+.ui-btn--ghost { background: var(--card); color: var(--text); border-color: var(--border-2); backdrop-filter: blur(8px); }
+.ui-btn--ghost:hover { border-color: var(--accent); color: var(--accent); }
 .ui-btn--danger {
   background: color-mix(in oklab, var(--crit) 13%, transparent); color: var(--crit);
   border-color: color-mix(in oklab, var(--crit) 30%, transparent);
@@ -243,10 +244,10 @@
 
 .ui-iconbtn {
   display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-sm);
-  border: 1px solid var(--border); background: var(--surface); color: var(--text-dim); cursor: pointer;
+  border: 1px solid var(--border-2); background: var(--card); color: var(--text-dim); cursor: pointer;
   transition: 0.2s var(--ease);
 }
-.ui-iconbtn:hover { color: var(--accent); border-color: var(--border-2); transform: translateY(-1px); }
+.ui-iconbtn:hover { color: var(--accent); border-color: var(--accent); transform: translateY(-1px); }
 .ui-iconbtn i { font-size: 16px; }
 
 .ui-chip {
@@ -285,7 +286,13 @@
   padding: 5px 13px; border-radius: var(--r-pill); cursor: pointer; transition: color 0.2s, transform 0.2s var(--ease-spring);
 }
 .ui-seg button:active { transform: scale(0.94); }
-.ui-seg button[aria-pressed='true'] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+.ui-seg button:hover:not([aria-pressed='true']) { color: var(--text); }
+/* 选中态用配色高亮：accent 淡填充 + accent 文字 + accent 描边，一眼看出选了哪个。 */
+.ui-seg button[aria-pressed='true'] {
+  background: color-mix(in oklab, var(--accent) 20%, var(--card));
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 42%, transparent), var(--shadow-sm);
+}
 
 .ui-input {
   font: inherit; font-size: 12px; line-height: 1.4;
