@@ -3,11 +3,11 @@
    ------------------------------------------------------------
    一个主题 = 一组「色槽」。四套主题都走「全五色画布」：每套用其配色的原始
    5 支色映射到色角，并让 CANVAS 渐变铺满外壳做主体表面，面板磨砂玻璃透出底色。
-   两轴：palette（accent + 色调）× mode（浅/深）。ThemeProvider 在 <html> 上
+   两轴：palette（accent + 色调）× mode（浅/深）。useTheme() 在 <html> 上
    打 data-palette / data-mode，复合选择器（更高特异性）压过通用回退。
-   底部有一段【临时令牌兼容层】把旧令牌名（--bg/--panel/--chip/--blue/--dim/...）指向新系统，
-   仅为让尚未重建的面板在迁移期间不掉色。它是脚手架不是终态：每重建一个面板就把该面板里的
-   旧令牌真换成新令牌 + 全部 i18n；25 个面板全部重建完 → 删掉整段兼容层 → grep 验零残留。
+   令牌词汇：--accent --accent-2 --c3 --tint --grad-accent / --page --canvas --surface --elev
+   --card --glass --glass-2 --border --border-2 / --text --text-dim --text-faint / --good --warn --crit。
+   （迁移期的临时旧令牌兼容层已于编辑器+studio 全量迁移后删除，2026-07-13。）
    换主题 = 换其色块。
    ============================================================ */
 
@@ -47,21 +47,6 @@
     radial-gradient(75% 70% at -12% 112%, color-mix(in oklab, var(--tint) 12%, transparent), transparent 55%),
     linear-gradient(180deg, color-mix(in oklab, var(--tint) 4%, #fff), color-mix(in oklab, var(--tint) 9%, #fff));
   color-scheme: light;
-
-  /* ============================================================
-     【临时令牌兼容层 · 迁移期脚手架，迁完即删】
-     旧令牌名 → 新系统。定义一次，var() 在使用处按当前主题解析。
-     仅为让未重建的面板不掉色；每迁一个面板换掉其旧令牌，全迁完删本段并 grep 验零残留。
-     ============================================================ */
-  --bg: var(--page);
-  --panel: var(--surface);
-  --panel2: var(--elev);
-  --chip: var(--card);
-  --blue: var(--accent);
-  --dim: var(--text-dim);
-  --green: var(--good);
-  --amber: var(--warn);
-  --pink: #f91880;
 }
 
 /* 通用深色回退（OS 偏好；JS 上来会用 [data-mode] 覆盖） */

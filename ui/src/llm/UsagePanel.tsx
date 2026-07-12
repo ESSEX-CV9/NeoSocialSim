@@ -288,47 +288,47 @@ export function UsagePanel({ api, activeWorld, locale }: { api: LlmConfigApi; ac
   }, []);
   const maxDay = Math.max(0.001, ...days.map((d) => agg.byDay.get(d) ?? 0));
 
-  const select = 'bg-(--chip) border border-(--border) rounded px-1.5 py-0.5 text-xs outline-none cursor-pointer';
+  const select = 'bg-(--card) border border-(--border) rounded px-1.5 py-0.5 text-xs outline-none cursor-pointer';
 
   return (
     <div className="flex flex-col h-full text-(--text)">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-(--border) text-xs">
-        <i className="ri-coins-line text-(--blue)" />
+        <i className="ri-coins-line text-(--accent)" />
         <span className="font-semibold whitespace-nowrap">{t('title')}</span>
-        <span className="text-(--dim) whitespace-nowrap">{t('estimateNote')}</span>
+        <span className="text-(--text-dim) whitespace-nowrap">{t('estimateNote')}</span>
         <select value={worldFilter} onChange={(e) => setWorldFilter(e.target.value)} className={select} title={t('worldFilterHint')}>
           <option value="">{t('allWorlds')}</option>
           {worlds.map((w) => <option key={w} value={w}>{w}</option>)}
         </select>
-        <button onClick={() => void reload()} className="ml-auto px-1.5 py-0.5 rounded border border-(--border) bg-(--chip) cursor-pointer hover:bg-[#2a2e33]">
+        <button onClick={() => void reload()} className="ml-auto px-1.5 py-0.5 rounded border border-(--border) bg-(--card) cursor-pointer hover:bg-[#2a2e33]">
           <i className="ri-refresh-line" /> {t('refresh')}
         </button>
       </div>
 
-      {err && <p className="px-3 py-1.5 text-(--pink) text-xs">{t('backendUnreachable', { err })}</p>}
+      {err && <p className="px-3 py-1.5 text-(--accent-2) text-xs">{t('backendUnreachable', { err })}</p>}
 
       <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-4 text-xs">
         {/* 今日概览 */}
         <section className="grid grid-cols-2 min-[480px]:grid-cols-3 gap-2">
-          <div className="border border-(--border) rounded-md bg-(--panel2) px-3 py-2">
-            <div className="text-[11px] text-(--dim)">{t('todaySpend')}</div>
+          <div className="border border-(--border) rounded-md bg-(--card) px-3 py-2">
+            <div className="text-[11px] text-(--text-dim)">{t('todaySpend')}</div>
             <div className="text-lg font-semibold tabular-nums">{fmtY(agg.todayCny)}</div>
           </div>
-          <div className="border border-(--border) rounded-md bg-(--panel2) px-3 py-2">
-            <div className="text-[11px] text-(--dim)">{t('todayTokens')}</div>
+          <div className="border border-(--border) rounded-md bg-(--card) px-3 py-2">
+            <div className="text-[11px] text-(--text-dim)">{t('todayTokens')}</div>
             <div className="text-lg font-semibold tabular-nums">{fmtTok(agg.todayTok)}</div>
           </div>
-          <div className="border border-(--border) rounded-md bg-(--panel2) px-3 py-2">
-            <div className="text-[11px] text-(--dim)">{t('unpriced')}</div>
-            <div className={`text-lg font-semibold tabular-nums ${agg.unpricedTok > 0 ? 'text-(--pink)' : ''}`}>{fmtTok(agg.unpricedTok)}</div>
-            {agg.unpricedTok > 0 && <div className="text-[10px] text-(--pink)">{t('unpricedHint')}</div>}
+          <div className="border border-(--border) rounded-md bg-(--card) px-3 py-2">
+            <div className="text-[11px] text-(--text-dim)">{t('unpriced')}</div>
+            <div className={`text-lg font-semibold tabular-nums ${agg.unpricedTok > 0 ? 'text-(--accent-2)' : ''}`}>{fmtTok(agg.unpricedTok)}</div>
+            {agg.unpricedTok > 0 && <div className="text-[10px] text-(--accent-2)">{t('unpricedHint')}</div>}
           </div>
         </section>
 
         {/* 逐供应商预算进度 */}
         {cfg && cfg.providers.length > 0 && (
           <section>
-            <h3 className="text-(--dim) font-semibold mb-1.5">{t('providerBudget')}</h3>
+            <h3 className="text-(--text-dim) font-semibold mb-1.5">{t('providerBudget')}</h3>
             <div className="flex flex-col gap-1.5">
               {cfg.providers.map((p) => {
                 const spent = agg.byProviderToday.get(p.id) ?? 0;
@@ -345,27 +345,27 @@ export function UsagePanel({ api, activeWorld, locale }: { api: LlmConfigApi; ac
                 const saving = savingBudget === p.id;
                 const setDraft = (patch: { daily?: string; total?: string }): void =>
                   setBudgetDrafts((x) => ({ ...x, [p.id]: { daily: dailyDraft, total: totalDraft, ...(x[p.id] ?? {}), ...patch } }));
-                const miniInput = 'w-16 bg-(--chip) border border-(--border) rounded px-1.5 py-0.5 text-[11px] tabular-nums outline-none focus:border-(--blue)';
+                const miniInput = 'w-16 bg-(--card) border border-(--border) rounded px-1.5 py-0.5 text-[11px] tabular-nums outline-none focus:border-(--accent)';
                 return (
-                  <div key={p.id} className="border border-(--border) rounded-md bg-(--panel2) px-2.5 py-1.5">
+                  <div key={p.id} className="border border-(--border) rounded-md bg-(--card) px-2.5 py-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold whitespace-nowrap">{p.name || p.id}</span>
-                      {over && <span className="text-[10px] px-1.5 py-0.5 rounded bg-(--pink) text-white font-semibold whitespace-nowrap">{t('disabledOverBudget')}</span>}
-                      <span className="ml-auto tabular-nums text-(--dim)">
+                      {over && <span className="text-[10px] px-1.5 py-0.5 rounded bg-(--accent-2) text-white font-semibold whitespace-nowrap">{t('disabledOverBudget')}</span>}
+                      <span className="ml-auto tabular-nums text-(--text-dim)">
                         {t('todayLabel')} {fmtY(spent)}{daily !== undefined ? ` / ${fmtY(daily)}` : ''}
                         {total !== undefined && since != null ? ` · ${t('cumulativeLabel')} ${fmtY(since)} / ${fmtY(total)}` : ''}
                       </span>
                     </div>
                     {daily !== undefined && (
-                      <div className="mt-1 h-1.5 rounded bg-(--chip) overflow-hidden">
+                      <div className="mt-1 h-1.5 rounded bg-(--card) overflow-hidden">
                         <div
                           className="h-full rounded"
-                          style={{ width: `${Math.min(100, (spent / daily) * 100)}%`, background: overDaily ? 'var(--pink)' : spent >= daily * 0.8 ? 'var(--amber)' : 'var(--green)' }}
+                          style={{ width: `${Math.min(100, (spent / daily) * 100)}%`, background: overDaily ? 'var(--accent-2)' : spent >= daily * 0.8 ? 'var(--warn)' : 'var(--good)' }}
                         />
                       </div>
                     )}
                     {/* 快捷设预算：就地改这一家的上限，免跳 LLM 配置面板；保存即热载生效。 */}
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-(--dim)">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-(--text-dim)">
                       <span className="whitespace-nowrap">{t('perDay')}</span>
                       <input className={miniInput} value={dailyDraft} placeholder={t('unlimited')} onChange={(e) => setDraft({ daily: e.target.value })} title={t('dailyHint')} />
                       <span className="whitespace-nowrap">{t('totalCap')}</span>
@@ -381,7 +381,7 @@ export function UsagePanel({ api, activeWorld, locale }: { api: LlmConfigApi; ac
                         </button>
                       )}
                       <button
-                        className={`px-2 py-0.5 rounded border whitespace-nowrap disabled:opacity-40 ${dirty ? 'border-(--blue) text-(--blue) cursor-pointer hover:bg-[#15202b]' : 'border-(--border) cursor-default'}`}
+                        className={`px-2 py-0.5 rounded border whitespace-nowrap disabled:opacity-40 ${dirty ? 'border-(--accent) text-(--accent) cursor-pointer hover:bg-[#15202b]' : 'border-(--border) cursor-default'}`}
                         disabled={!dirty || saving}
                         onClick={() => void saveBudget(p.id)}
                       >
@@ -397,15 +397,15 @@ export function UsagePanel({ api, activeWorld, locale }: { api: LlmConfigApi; ac
 
         {/* 近 7 天 */}
         <section>
-          <h3 className="text-(--dim) font-semibold mb-1.5">{t('last7Spend')}</h3>
-          <div className="flex items-end gap-1.5 h-24 border border-(--border) rounded-md bg-(--panel2) px-3 pt-2 pb-1">
+          <h3 className="text-(--text-dim) font-semibold mb-1.5">{t('last7Spend')}</h3>
+          <div className="flex items-end gap-1.5 h-24 border border-(--border) rounded-md bg-(--card) px-3 pt-2 pb-1">
             {days.map((d) => {
               const v = agg.byDay.get(d) ?? 0;
               return (
                 <div key={d} className="flex-1 flex flex-col items-center justify-end gap-0.5 min-w-0" title={`${d} · ${fmtY(v)}`}>
-                  <span className="text-[9px] text-(--dim) tabular-nums">{v > 0 ? fmtY(v) : ''}</span>
-                  <div className="w-full rounded-t" style={{ height: `${Math.max(v > 0 ? 3 : 1, (v / maxDay) * 56)}px`, background: d === today ? 'var(--blue)' : '#3a4a5c' }} />
-                  <span className="text-[9px] text-(--dim)">{d.slice(5)}</span>
+                  <span className="text-[9px] text-(--text-dim) tabular-nums">{v > 0 ? fmtY(v) : ''}</span>
+                  <div className="w-full rounded-t" style={{ height: `${Math.max(v > 0 ? 3 : 1, (v / maxDay) * 56)}px`, background: d === today ? 'var(--accent)' : '#3a4a5c' }} />
+                  <span className="text-[9px] text-(--text-dim)">{d.slice(5)}</span>
                 </div>
               );
             })}
@@ -415,29 +415,29 @@ export function UsagePanel({ api, activeWorld, locale }: { api: LlmConfigApi; ac
         {/* 明细 */}
         <section className="grid grid-cols-1 min-[720px]:grid-cols-2 gap-4">
           <div>
-            <h3 className="text-(--dim) font-semibold mb-1.5">{t('byModel7d')}</h3>
+            <h3 className="text-(--text-dim) font-semibold mb-1.5">{t('byModel7d')}</h3>
             <div className="border border-(--border) rounded-md overflow-hidden">
               {[...agg.byModel.entries()].sort((a, b) => (b[1].cny ?? 0) - (a[1].cny ?? 0)).map(([k, v]) => (
                 <div key={k} className="flex items-center gap-2 px-2.5 py-1 border-b border-[#15171b] last:border-b-0">
                   <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{k}</span>
-                  <span className="text-(--dim) tabular-nums">{t('tokCalls', { tok: fmtTok(v.tok), calls: v.calls })}</span>
-                  <span className="w-16 text-right tabular-nums font-semibold">{v.cny === null ? <span className="text-(--pink)">{t('unpricedTag')}</span> : fmtY(v.cny)}</span>
+                  <span className="text-(--text-dim) tabular-nums">{t('tokCalls', { tok: fmtTok(v.tok), calls: v.calls })}</span>
+                  <span className="w-16 text-right tabular-nums font-semibold">{v.cny === null ? <span className="text-(--accent-2)">{t('unpricedTag')}</span> : fmtY(v.cny)}</span>
                 </div>
               ))}
-              {agg.byModel.size === 0 && <p className="px-2.5 py-2 text-(--dim)">{t('noRecordsModel')}</p>}
+              {agg.byModel.size === 0 && <p className="px-2.5 py-2 text-(--text-dim)">{t('noRecordsModel')}</p>}
             </div>
           </div>
           <div>
-            <h3 className="text-(--dim) font-semibold mb-1.5">{t('byRole7d')}</h3>
+            <h3 className="text-(--text-dim) font-semibold mb-1.5">{t('byRole7d')}</h3>
             <div className="border border-(--border) rounded-md overflow-hidden">
               {[...agg.byRole.entries()].sort((a, b) => (b[1].cny ?? 0) - (a[1].cny ?? 0)).map(([k, v]) => (
                 <div key={k} className="flex items-center gap-2 px-2.5 py-1 border-b border-[#15171b] last:border-b-0">
                   <span className="min-w-0 flex-1 truncate">{roleName(k)}</span>
-                  <span className="text-(--dim) tabular-nums">{t('tokCalls', { tok: fmtTok(v.tok), calls: v.calls })}</span>
-                  <span className="w-16 text-right tabular-nums font-semibold">{v.cny === null ? <span className="text-(--pink)">{t('containsUnpriced')}</span> : fmtY(v.cny)}</span>
+                  <span className="text-(--text-dim) tabular-nums">{t('tokCalls', { tok: fmtTok(v.tok), calls: v.calls })}</span>
+                  <span className="w-16 text-right tabular-nums font-semibold">{v.cny === null ? <span className="text-(--accent-2)">{t('containsUnpriced')}</span> : fmtY(v.cny)}</span>
                 </div>
               ))}
-              {agg.byRole.size === 0 && <p className="px-2.5 py-2 text-(--dim)">{t('noRecords')}</p>}
+              {agg.byRole.size === 0 && <p className="px-2.5 py-2 text-(--text-dim)">{t('noRecords')}</p>}
             </div>
           </div>
         </section>

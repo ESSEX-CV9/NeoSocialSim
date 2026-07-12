@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { LlmConfigPanel, UsagePanel } from '@socialsim/ui';
+import { LlmConfigPanel, UsagePanel, useTheme, PALETTES } from '@socialsim/ui';
 import { useI18n } from './i18n/I18nContext';
 import { studioLlmApi } from './llm-api';
 import type { MessageKey } from './i18n/messages';
@@ -23,10 +23,10 @@ const LOG_ENTRY_CAP = 4000;
 const LOG_RENDER_CAP = 1500;
 
 const STATUS_COLOR: Record<ServiceStatus, string> = {
-  stopped: 'var(--dim)',
-  starting: 'var(--amber)',
-  running: 'var(--green)',
-  crashed: 'var(--red)',
+  stopped: 'var(--text-dim)',
+  starting: 'var(--warn)',
+  running: 'var(--good)',
+  crashed: 'var(--crit)',
 };
 
 export function App() {
@@ -36,10 +36,10 @@ export function App() {
     return (
       <div className="flex h-full items-center justify-center p-8 text-center">
         <div className="max-w-md">
-          <div className="text-sm font-medium" style={{ color: 'var(--amber)' }}>
+          <div className="text-sm font-medium" style={{ color: 'var(--warn)' }}>
             {t('error.preloadMissing.title')}
           </div>
-          <div className="mt-2 text-xs leading-relaxed" style={{ color: 'var(--dim)' }}>
+          <div className="mt-2 text-xs leading-relaxed" style={{ color: 'var(--text-dim)' }}>
             {t('error.preloadMissing.body')}
           </div>
         </div>
@@ -116,7 +116,7 @@ function StudioApp() {
   }, []);
 
   return (
-    <div className="flex h-full flex-col" style={{ background: 'var(--bg)' }}>
+    <div className="flex h-full flex-col" style={{ background: 'var(--surface)' }}>
       <TopBar running={runningCount} activeWorld={activeWorld} />
       <div className="flex min-h-0 flex-1">
         <Rail section={section} onSelect={setSection} />
@@ -144,30 +144,31 @@ function StudioApp() {
 // ── 顶栏 ─────────────────────────────────────────────
 function TopBar({ running, activeWorld }: { running: number; activeWorld: ActiveWorld | null }) {
   const { t, locale, setLocale } = useI18n();
+  const theme = useTheme(); // 在 <html> 打 data-palette/data-mode，驱动 theme.css 令牌（studio 顶栏常驻，调用一次即可）
   return (
     <header
       className="flex h-[52px] shrink-0 items-center gap-4 px-4"
-      style={{ background: 'var(--panel2)', borderBottom: '1px solid var(--border)' }}
+      style={{ background: 'var(--card)', borderBottom: '1px solid var(--border)' }}
     >
       <div className="flex items-center gap-2.5">
         <span
           className="grid h-[22px] w-[22px] place-items-center rounded-md text-[13px]"
-          style={{ background: 'linear-gradient(135deg,var(--blue),var(--purple))' }}
+          style={{ background: 'linear-gradient(135deg,var(--accent),var(--c3))' }}
         >
           ◆
         </span>
         <span className="text-[15px] font-semibold">{t('app.title')}</span>
-        <span className="text-xs" style={{ color: 'var(--dim)' }}>
+        <span className="text-xs" style={{ color: 'var(--text-dim)' }}>
           {t('app.subtitle')}
         </span>
       </div>
       <div
         className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs"
-        style={{ background: 'var(--chip)', border: '1px solid var(--border)', color: 'var(--dim)' }}
+        style={{ background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--text-dim)' }}
       >
-        {activeWorld && <span className="h-[7px] w-[7px] rounded-full" style={{ background: 'var(--green)' }} />}
+        {activeWorld && <span className="h-[7px] w-[7px] rounded-full" style={{ background: 'var(--good)' }} />}
         {t('topbar.world')}：
-        <span style={{ color: activeWorld ? 'var(--text)' : 'var(--dim2)' }}>
+        <span style={{ color: activeWorld ? 'var(--text)' : 'var(--text-faint)' }}>
           {activeWorld ? activeWorld.name : t('topbar.noWorld')}
         </span>
       </div>
@@ -175,16 +176,39 @@ function TopBar({ running, activeWorld }: { running: number; activeWorld: Active
       <button
         onClick={() => void window.studio.startAll()}
         className="rounded-lg px-3 py-1.5 text-xs font-semibold"
-        style={{ background: 'var(--blue)', color: '#fff' }}
+        style={{ background: 'var(--accent)', color: '#fff' }}
       >
         ▶ {t('topbar.startAll')}
       </button>
       <button
         onClick={() => void window.studio.stopAll()}
         className="rounded-lg px-3 py-1.5 text-xs"
-        style={{ border: '1px solid var(--border)', color: running ? 'var(--text)' : 'var(--dim)' }}
+        style={{ border: '1px solid var(--border)', color: running ? 'var(--text)' : 'var(--text-dim)' }}
       >
         ■ {t('topbar.stopAll')}
+      </button>
+      {/* 主题：色板 + 明暗（与 editor 同一设计系统） */}
+      <div className="flex items-center gap-0.5 rounded-lg px-1.5 py-1" style={{ border: '1px solid var(--border)' }} role="group" aria-label={t('topbar.theme')}>
+        {PALETTES.map((p) => (
+          <button
+            key={p.id}
+            onClick={() => theme.setPalette(p.id)}
+            title={p.label}
+            aria-pressed={theme.palette === p.id}
+            className="grid h-5 w-5 place-items-center rounded"
+            style={{ background: theme.palette === p.id ? 'var(--card)' : 'transparent' }}
+          >
+            <span className="h-3 w-3 rounded-full" style={{ background: p.swatch }} />
+          </button>
+        ))}
+      </div>
+      <button
+        onClick={() => theme.setMode(theme.resolvedMode === 'dark' ? 'light' : 'dark')}
+        title={theme.resolvedMode === 'dark' ? t('topbar.toLight') : t('topbar.toDark')}
+        className="grid h-8 w-8 place-items-center rounded-lg text-sm"
+        style={{ border: '1px solid var(--border)', color: 'var(--text-dim)' }}
+      >
+        <i className={theme.resolvedMode === 'dark' ? 'ri-moon-line' : 'ri-sun-line'} />
       </button>
       <div className="flex overflow-hidden rounded-lg" style={{ border: '1px solid var(--border)' }}>
         {(['zh-CN', 'en'] as const).map((lc) => (
@@ -192,7 +216,7 @@ function TopBar({ running, activeWorld }: { running: number; activeWorld: Active
             key={lc}
             onClick={() => setLocale(lc)}
             className="px-2.5 py-1.5 text-xs"
-            style={{ background: locale === lc ? 'var(--chip)' : 'transparent', color: locale === lc ? 'var(--text)' : 'var(--dim)' }}
+            style={{ background: locale === lc ? 'var(--card)' : 'transparent', color: locale === lc ? 'var(--text)' : 'var(--text-dim)' }}
           >
             {t(lc === 'zh-CN' ? 'lang.zh' : 'lang.en')}
           </button>
@@ -213,7 +237,7 @@ function Rail({ section, onSelect }: { section: Section; onSelect: (s: Section) 
   return (
     <div
       className="flex w-[76px] shrink-0 flex-col items-center gap-1 py-2.5"
-      style={{ background: 'var(--panel2)', borderRight: '1px solid var(--border)' }}
+      style={{ background: 'var(--card)', borderRight: '1px solid var(--border)' }}
     >
       {items.map((it) => {
         const on = section === it.id;
@@ -223,8 +247,8 @@ function Rail({ section, onSelect }: { section: Section; onSelect: (s: Section) 
             onClick={() => onSelect(it.id)}
             className="flex w-[60px] flex-col items-center gap-1 rounded-[10px] py-2 text-[11px]"
             style={{
-              background: on ? 'var(--panel3)' : 'transparent',
-              color: on ? 'var(--text)' : 'var(--dim)',
+              background: on ? 'var(--elev)' : 'transparent',
+              color: on ? 'var(--text)' : 'var(--text-dim)',
               border: `1px solid ${on ? 'var(--border)' : 'transparent'}`,
             }}
           >
@@ -234,7 +258,7 @@ function Rail({ section, onSelect }: { section: Section; onSelect: (s: Section) 
         );
       })}
       <div className="flex-1" />
-      <div className="text-[10px]" style={{ color: 'var(--dim)' }}>
+      <div className="text-[10px]" style={{ color: 'var(--text-dim)' }}>
         v0.1
       </div>
     </div>
@@ -274,7 +298,7 @@ function Overview({
   return (
     <div className="p-6">
       <h2 className="text-lg font-semibold">{t('overview.title')}</h2>
-      <p className="mb-5 mt-0.5 text-xs" style={{ color: 'var(--dim)' }}>
+      <p className="mb-5 mt-0.5 text-xs" style={{ color: 'var(--text-dim)' }}>
         {t('overview.lead')}
       </p>
 
@@ -294,7 +318,7 @@ function Overview({
 
 function SectionLabel({ text }: { text: string }) {
   return (
-    <div className="mb-2.5 flex items-center gap-2 text-[11px] uppercase tracking-wide" style={{ color: 'var(--dim)' }}>
+    <div className="mb-2.5 flex items-center gap-2 text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-dim)' }}>
       {text}
       <span className="h-px flex-1" style={{ background: 'var(--border)' }} />
     </div>
@@ -326,26 +350,26 @@ function HealthStrip({ total, running, clientPort }: { total: number; running: n
   }, []);
 
   const pct = total ? Math.round((running / total) * 100) : 0;
-  const color = running === total && total > 0 ? 'var(--green)' : running === 0 ? 'var(--red)' : 'var(--amber)';
+  const color = running === total && total > 0 ? 'var(--good)' : running === 0 ? 'var(--crit)' : 'var(--warn)';
   const text = running === total && total > 0 ? t('health.allRunning') : running === 0 ? t('health.allStopped') : t('health.partial');
 
   return (
     <div
       className="mb-5 flex items-center gap-6 rounded-2xl p-4"
-      style={{ background: 'linear-gradient(180deg,var(--panel),var(--panel2))', border: '1px solid var(--border)' }}
+      style={{ background: 'linear-gradient(180deg,var(--surface),var(--card))', border: '1px solid var(--border)' }}
     >
       <div
         className="relative grid h-[58px] w-[58px] place-items-center rounded-full"
-        style={{ background: `conic-gradient(${color} 0 ${pct}%, var(--panel3) ${pct}% 100%)` }}
+        style={{ background: `conic-gradient(${color} 0 ${pct}%, var(--elev) ${pct}% 100%)` }}
       >
-        <span className="absolute rounded-full" style={{ inset: 7, background: 'var(--panel)' }} />
+        <span className="absolute rounded-full" style={{ inset: 7, background: 'var(--surface)' }} />
         <b className="relative text-[15px]">
           {running}/{total}
         </b>
       </div>
       <div>
         <div className="text-[15px] font-semibold">{text}</div>
-        <div className="mt-1.5 flex gap-6 text-xs" style={{ color: 'var(--dim)' }}>
+        <div className="mt-1.5 flex gap-6 text-xs" style={{ color: 'var(--text-dim)' }}>
           <span>
             {t('health.uptime')} <b style={{ color: 'var(--text)' }}>{uptime}</b>
           </span>
@@ -354,7 +378,7 @@ function HealthStrip({ total, running, clientPort }: { total: number; running: n
             <a
               onClick={() => void window.studio.openExternal(`http://localhost:${clientPort}`)}
               className="cursor-pointer"
-              style={{ color: 'var(--blue)' }}
+              style={{ color: 'var(--accent)' }}
             >
               localhost:{clientPort} ↗
             </a>
@@ -365,7 +389,7 @@ function HealthStrip({ total, running, clientPort }: { total: number; running: n
         <button
           onClick={() => void window.studio.startAll()}
           className="rounded-lg px-3 py-1.5 text-xs"
-          style={{ border: '1px solid var(--border)', background: 'var(--chip)' }}
+          style={{ border: '1px solid var(--border)', background: 'var(--card)' }}
         >
           ▶ {t('topbar.startAll')}
         </button>
@@ -417,7 +441,7 @@ function ServiceCard({
     <div
       className="rounded-xl p-[14px]"
       style={{
-        background: isBase ? 'linear-gradient(180deg,var(--panel3),var(--panel))' : 'var(--panel)',
+        background: isBase ? 'linear-gradient(180deg,var(--elev),var(--surface))' : 'var(--surface)',
         border: '1px solid var(--border)',
       }}
     >
@@ -436,26 +460,26 @@ function ServiceCard({
           style={{
             color:
               status === 'running'
-                ? 'var(--green)'
+                ? 'var(--good)'
                 : status === 'crashed'
-                  ? 'var(--red)'
+                  ? 'var(--crit)'
                   : status === 'starting'
-                    ? 'var(--amber)'
-                    : 'var(--dim)',
+                    ? 'var(--warn)'
+                    : 'var(--text-dim)',
           }}
         >
           {t((external ? 'status.external' : `status.${status}`) as MessageKey)}
         </span>
       </div>
-      <div className="ml-[18px] mt-0.5 text-[11.5px]" style={{ color: 'var(--dim)' }}>
+      <div className="ml-[18px] mt-0.5 text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
         {t(meta.descKey as MessageKey)}
       </div>
-      <div className="ml-[18px] mt-0.5 text-[10.5px]" style={{ color: 'var(--dim2)' }}>
+      <div className="ml-[18px] mt-0.5 text-[10.5px]" style={{ color: 'var(--text-faint)' }}>
         {t(`svc.${meta.id}.dep` as MessageKey)}
       </div>
 
       <div className="ml-[18px] mt-3 flex items-center gap-1.5">
-        <span className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--dim)' }}>
+        <span className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--text-dim)' }}>
           {t(isEditor ? 'port.backend' : 'port.label')}
           <PortInput value={port} disabled={portLocked} onCommit={onPortChange} />
         </span>
@@ -464,7 +488,7 @@ function ServiceCard({
           <a
             onClick={() => void window.studio.openExternal(`http://localhost:${clientPort}`)}
             className="cursor-pointer text-[11px]"
-            style={{ color: 'var(--blue)' }}
+            style={{ color: 'var(--accent)' }}
           >
             {t('action.open')} ↗
           </a>
@@ -478,12 +502,12 @@ function ServiceCard({
       </div>
 
       {external && (
-        <div className="ml-[18px] mt-1.5 text-[11px]" style={{ color: 'var(--amber)' }}>
+        <div className="ml-[18px] mt-1.5 text-[11px]" style={{ color: 'var(--warn)' }}>
           {t('hint.externalRunning')}
         </div>
       )}
       {portLocked && (
-        <div className="ml-[18px] mt-1 text-[10px]" style={{ color: 'var(--dim)' }}>
+        <div className="ml-[18px] mt-1 text-[10px]" style={{ color: 'var(--text-dim)' }}>
           {t('port.lockedHint')}
         </div>
       )}
@@ -511,8 +535,8 @@ function MiniBtn({
       className="rounded-[7px] px-[9px] py-1 text-[11px]"
       style={{
         border: '1px solid var(--border)',
-        background: disabled ? 'transparent' : 'var(--chip)',
-        color: disabled ? 'var(--dim)' : accent ? 'var(--green)' : danger ? 'var(--text)' : 'var(--text)',
+        background: disabled ? 'transparent' : 'var(--card)',
+        color: disabled ? 'var(--text-dim)' : accent ? 'var(--good)' : danger ? 'var(--text)' : 'var(--text)',
         opacity: disabled ? 0.45 : 1,
         cursor: disabled ? 'default' : 'pointer',
       }}
@@ -542,9 +566,9 @@ function PortInput({ value, disabled, onCommit }: { value: number; disabled: boo
       }}
       className="w-[52px] rounded-md px-1 py-0.5 text-center text-[11px] tabular-nums outline-none"
       style={{
-        background: disabled ? 'transparent' : 'var(--panel2)',
+        background: disabled ? 'transparent' : 'var(--card)',
         border: `1px solid ${disabled ? 'transparent' : 'var(--border)'}`,
-        color: disabled ? 'var(--dim)' : 'var(--text)',
+        color: disabled ? 'var(--text-dim)' : 'var(--text)',
       }}
     />
   );
@@ -597,17 +621,17 @@ function WorldsView() {
         <button
           onClick={() => void refresh()}
           className="rounded-md px-2 py-0.5 text-[11px]"
-          style={{ border: '1px solid var(--border)', color: 'var(--dim)' }}
+          style={{ border: '1px solid var(--border)', color: 'var(--text-dim)' }}
         >
           {t('worlds.refresh')}
         </button>
         {busy && (
-          <span className="text-xs" style={{ color: 'var(--amber)' }}>
+          <span className="text-xs" style={{ color: 'var(--warn)' }}>
             {t('worlds.busy')}
           </span>
         )}
       </div>
-      <p className="mb-4 mt-0.5 text-xs" style={{ color: 'var(--dim)' }}>
+      <p className="mb-4 mt-0.5 text-xs" style={{ color: 'var(--text-dim)' }}>
         {t('worlds.lead')} · {t('worlds.snapNote')}
       </p>
 
@@ -615,8 +639,8 @@ function WorldsView() {
         <div
           className="mb-4 rounded-lg px-3 py-2 text-xs"
           style={{
-            border: `1px solid ${note.kind === 'error' ? 'var(--red)' : 'var(--border)'}`,
-            color: note.kind === 'error' ? 'var(--red)' : 'var(--dim)',
+            border: `1px solid ${note.kind === 'error' ? 'var(--crit)' : 'var(--border)'}`,
+            color: note.kind === 'error' ? 'var(--crit)' : 'var(--text-dim)',
           }}
         >
           {note.text}
@@ -628,7 +652,7 @@ function WorldsView() {
       {active ? (
         <ActiveWorldCard active={active} snapshots={snapshots} busy={busy} run={run} />
       ) : (
-        <div className="mb-5 rounded-xl p-4 text-xs" style={{ background: 'var(--panel)', border: '1px solid var(--border)', color: 'var(--dim)' }}>
+        <div className="mb-5 rounded-xl p-4 text-xs" style={{ background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-dim)' }}>
           {t('worlds.noActive')}
         </div>
       )}
@@ -637,7 +661,7 @@ function WorldsView() {
       <SectionLabel text={t('worlds.others')} />
       <div className="rounded-xl overflow-hidden" style={{ border: '1px solid var(--border)' }}>
         {worlds.filter((w) => !w.active).length === 0 ? (
-          <div className="px-4 py-3 text-xs" style={{ color: 'var(--dim)' }}>
+          <div className="px-4 py-3 text-xs" style={{ color: 'var(--text-dim)' }}>
             {t('worlds.none')}
           </div>
         ) : (
@@ -666,10 +690,10 @@ function ActiveWorldCard({
   const [copyId, setCopyId] = useState('');
 
   return (
-    <div className="mb-5 rounded-xl p-4" style={{ background: 'var(--panel)', border: '1px solid var(--border)' }}>
+    <div className="mb-5 rounded-xl p-4" style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}>
       <div className="flex items-center gap-2">
         <span className="text-sm font-semibold">{active.name}</span>
-        <span className="text-[11px]" style={{ color: 'var(--dim)' }}>
+        <span className="text-[11px]" style={{ color: 'var(--text-dim)' }}>
           {active.id}
         </span>
       </div>
@@ -681,7 +705,7 @@ function ActiveWorldCard({
           onChange={(e) => setSnapName(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''))}
           placeholder={t('worlds.snapNamePlaceholder')}
           className="w-64 rounded-md px-2 py-1 text-xs outline-none"
-          style={{ background: 'var(--panel2)', border: '1px solid var(--border)', color: 'var(--text)' }}
+          style={{ background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--text)' }}
         />
         <MiniBtn
           label={t('worlds.snapshot')}
@@ -695,7 +719,7 @@ function ActiveWorldCard({
           onConfirm={() => void run(() => window.studio.restoreBaseline(active.id), true)}
         />
       </div>
-      <div className="mt-1 text-[11px]" style={{ color: 'var(--dim)' }}>
+      <div className="mt-1 text-[11px]" style={{ color: 'var(--text-dim)' }}>
         {t('worlds.baselineNote')}
       </div>
 
@@ -706,7 +730,7 @@ function ActiveWorldCard({
           onChange={(e) => setCopyId(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
           placeholder={t('worlds.newIdPlaceholder')}
           className="w-64 rounded-md px-2 py-1 text-xs outline-none"
-          style={{ background: 'var(--panel2)', border: '1px solid var(--border)', color: 'var(--text)' }}
+          style={{ background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--text)' }}
         />
         <MiniBtn
           label={t('worlds.copy')}
@@ -719,7 +743,7 @@ function ActiveWorldCard({
       <div className="mt-4">
         <SectionLabel text={t('worlds.snapshots')} />
         {snapshots.length === 0 ? (
-          <div className="text-xs" style={{ color: 'var(--dim)' }}>
+          <div className="text-xs" style={{ color: 'var(--text-dim)' }}>
             {t('worlds.noSnapshots')}
           </div>
         ) : (
@@ -728,11 +752,11 @@ function ActiveWorldCard({
               <div
                 key={s.name}
                 className="flex items-center gap-3 rounded-lg px-3 py-2"
-                style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}
+                style={{ background: 'var(--card)', border: '1px solid var(--border)' }}
               >
                 <span className="text-xs font-medium">{s.name}</span>
                 {s.description && (
-                  <span className="text-[11px]" style={{ color: 'var(--dim)' }}>
+                  <span className="text-[11px]" style={{ color: 'var(--text-dim)' }}>
                     {s.description}
                   </span>
                 )}
@@ -772,7 +796,7 @@ function OtherWorldRow({
   return (
     <div className="flex items-center gap-3 px-4 py-3" style={{ borderBottom: '1px solid var(--border)' }}>
       <span className="text-sm font-medium">{world.name}</span>
-      <span className="text-[11px]" style={{ color: 'var(--dim)' }}>
+      <span className="text-[11px]" style={{ color: 'var(--text-dim)' }}>
         {world.id}
       </span>
       <span className="ml-auto flex items-center gap-1.5">
@@ -782,7 +806,7 @@ function OtherWorldRow({
             onChange={(e) => setCopyId(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
             placeholder={t('worlds.newIdPlaceholder')}
             className="w-48 rounded-md px-2 py-1 text-xs outline-none"
-            style={{ background: 'var(--panel2)', border: '1px solid var(--border)', color: 'var(--text)' }}
+            style={{ background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--text)' }}
           />
         )}
         <MiniBtn
@@ -823,9 +847,9 @@ function ConfirmMiniBtn({ label, disabled, onConfirm }: { label: string; disable
       }}
       className="rounded-[7px] px-[9px] py-1 text-[11px]"
       style={{
-        border: `1px solid ${armed ? 'var(--red)' : 'var(--border)'}`,
-        background: disabled ? 'transparent' : armed ? 'rgba(244,33,46,.12)' : 'var(--chip)',
-        color: disabled ? 'var(--dim)' : armed ? 'var(--red)' : 'var(--text)',
+        border: `1px solid ${armed ? 'var(--crit)' : 'var(--border)'}`,
+        background: disabled ? 'transparent' : armed ? 'rgba(244,33,46,.12)' : 'var(--card)',
+        color: disabled ? 'var(--text-dim)' : armed ? 'var(--crit)' : 'var(--text)',
         opacity: disabled ? 0.45 : 1,
         cursor: disabled ? 'default' : 'pointer',
       }}
@@ -856,7 +880,7 @@ function SettingsView({ activeWorld }: { activeWorld: ActiveWorld | null }) {
   return (
     <div className="p-6">
       <h2 className="text-lg font-semibold">{t('settings.title')}</h2>
-      <p className="mb-4 mt-0.5 text-xs" style={{ color: 'var(--dim)' }}>
+      <p className="mb-4 mt-0.5 text-xs" style={{ color: 'var(--text-dim)' }}>
         {t('settings.lead')}
       </p>
       <div className="mb-4 flex flex-wrap gap-1.5">
@@ -866,9 +890,9 @@ function SettingsView({ activeWorld }: { activeWorld: ActiveWorld | null }) {
             onClick={() => setTab(tb.id)}
             className="rounded-lg px-3 py-1.5 text-xs"
             style={{
-              background: tab === tb.id ? 'var(--panel3)' : 'transparent',
-              border: `1px solid ${tab === tb.id ? 'var(--border2)' : 'var(--border)'}`,
-              color: tab === tb.id ? 'var(--text)' : 'var(--dim)',
+              background: tab === tb.id ? 'var(--elev)' : 'transparent',
+              border: `1px solid ${tab === tb.id ? 'var(--border-2)' : 'var(--border)'}`,
+              color: tab === tb.id ? 'var(--text)' : 'var(--text-dim)',
             }}
           >
             {t(tb.key)}
@@ -882,14 +906,14 @@ function SettingsView({ activeWorld }: { activeWorld: ActiveWorld | null }) {
       ) : tab === 'llm' ? (
         <LlmSettings activeWorld={activeWorld} />
       ) : (
-        <div className="rounded-xl p-4" style={{ background: 'var(--panel)', border: '1px solid var(--border)' }}>
+        <div className="rounded-xl p-4" style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}>
           <div className="flex items-center gap-2 text-sm font-semibold">
             {t(tabs.find((x) => x.id === tab)!.key)}
-            <span className="rounded-md px-1.5 text-[10px]" style={{ background: 'var(--chip)', border: '1px solid var(--border)', color: 'var(--amber)' }}>
+            <span className="rounded-md px-1.5 text-[10px]" style={{ background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--warn)' }}>
               {t('settings.comingSoon')}
             </span>
           </div>
-          <p className="mt-1 text-xs" style={{ color: 'var(--dim)' }}>
+          <p className="mt-1 text-xs" style={{ color: 'var(--text-dim)' }}>
             {t(tabs.find((x) => x.id === tab)!.descKey)}
           </p>
         </div>
@@ -917,7 +941,7 @@ interface PixivLogin {
 }
 
 const settingsInput = 'w-full rounded-lg px-3 py-1.5 text-xs outline-none';
-const settingsInputStyle = { background: 'var(--panel2)', border: '1px solid var(--border)', color: 'var(--text)' } as const;
+const settingsInputStyle = { background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--text)' } as const;
 
 function MediaSettings() {
   const { t } = useI18n();
@@ -1030,7 +1054,7 @@ function MediaSettings() {
   return (
     <div className="flex flex-col gap-5">
       {err && (
-        <div className="rounded-lg px-3 py-2 text-xs" style={{ border: '1px solid var(--red)', color: 'var(--red)' }}>
+        <div className="rounded-lg px-3 py-2 text-xs" style={{ border: '1px solid var(--crit)', color: 'var(--crit)' }}>
           {err}
         </div>
       )}
@@ -1045,10 +1069,10 @@ function MediaSettings() {
               className="flex items-center gap-1.5 rounded-full px-3 py-1 text-xs"
               style={{ border: '1px solid var(--border)' }}
             >
-              <span className="h-2 w-2 rounded-full" style={{ background: s.ok ? 'var(--green)' : 'var(--dim)' }} />
+              <span className="h-2 w-2 rounded-full" style={{ background: s.ok ? 'var(--good)' : 'var(--text-dim)' }} />
               {s.id}
               {!s.ok && (
-                <span style={{ color: 'var(--dim)' }}>
+                <span style={{ color: 'var(--text-dim)' }}>
                   ({s.reason === 'needs-login' ? t('media.needsLogin') : t('media.needsKey')})
                 </span>
               )}
@@ -1068,13 +1092,13 @@ function MediaSettings() {
               onClick={() => void startPixiv()}
             />
             {config?.pixivLoggedIn && (
-              <span className="text-xs" style={{ color: 'var(--green)' }}>
+              <span className="text-xs" style={{ color: 'var(--good)' }}>
                 ✓ {t('media.pixivLoggedIn')}
               </span>
             )}
           </div>
           {login && login.state !== 'idle' && (
-            <div className="text-xs" style={{ color: 'var(--dim)' }}>
+            <div className="text-xs" style={{ color: 'var(--text-dim)' }}>
               {loginText(login)}
             </div>
           )}
@@ -1091,11 +1115,11 @@ function MediaSettings() {
             </div>
           )}
           {login?.loginUrl && login.state === 'error' && (
-            <a onClick={() => login.loginUrl && void window.studio.openExternal(login.loginUrl)} className="cursor-pointer text-xs" style={{ color: 'var(--blue)' }}>
+            <a onClick={() => login.loginUrl && void window.studio.openExternal(login.loginUrl)} className="cursor-pointer text-xs" style={{ color: 'var(--accent)' }}>
               {t('media.openLoginUrl')} ↗
             </a>
           )}
-          <label className="flex cursor-pointer items-center gap-2 text-xs" style={{ color: 'var(--dim)' }}>
+          <label className="flex cursor-pointer items-center gap-2 text-xs" style={{ color: 'var(--text-dim)' }}>
             <input type="checkbox" checked={config?.pixivAllowR18G ?? false} onChange={(e) => void toggleR18G(e.target.checked)} />
             {t('media.allowR18G')}
           </label>
@@ -1130,7 +1154,7 @@ function MediaSettings() {
           </Field>
           <div className="flex items-center justify-end gap-3">
             {saveMsg && (
-              <span className="text-xs" style={{ color: 'var(--dim)' }}>
+              <span className="text-xs" style={{ color: 'var(--text-dim)' }}>
                 {saveMsg}
               </span>
             )}
@@ -1290,11 +1314,11 @@ function VideoSettings() {
 
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-xs" style={{ color: 'var(--dim)' }}>
+      <p className="text-xs" style={{ color: 'var(--text-dim)' }}>
         {t('video.intro')}
       </p>
       {err && (
-        <div className="rounded-lg px-3 py-2 text-xs" style={{ border: '1px solid var(--red)', color: 'var(--red)' }}>
+        <div className="rounded-lg px-3 py-2 text-xs" style={{ border: '1px solid var(--crit)', color: 'var(--crit)' }}>
           {err}
         </div>
       )}
@@ -1304,7 +1328,7 @@ function VideoSettings() {
         {loading && tools.length === 0 && (
           <div
             className="flex items-center gap-2 rounded-xl p-4 text-xs"
-            style={{ background: 'var(--panel)', border: '1px solid var(--border)', color: 'var(--dim)' }}
+            style={{ background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-dim)' }}
           >
             <i className="ri-loader-4-line animate-spin" /> {t('settings.loading')}
           </div>
@@ -1316,16 +1340,16 @@ function VideoSettings() {
           const updatable = tool.installed && latest && tool.version && tool.version !== latest;
           const knownTotal = (job?.totalBytes ?? 0) > 0;
           return (
-            <div key={tool.id} className="flex flex-col gap-1.5 rounded-xl p-3" style={{ background: 'var(--panel)', border: '1px solid var(--border)' }}>
+            <div key={tool.id} className="flex flex-col gap-1.5 rounded-xl p-3" style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}>
               <div className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full" style={{ background: tool.installed ? 'var(--green)' : 'var(--dim)' }} />
+                <span className="h-2 w-2 rounded-full" style={{ background: tool.installed ? 'var(--good)' : 'var(--text-dim)' }} />
                 <span className="text-sm font-semibold">{tool.id}</span>
-                <span className="text-[11px]" style={{ color: 'var(--dim)' }}>
+                <span className="text-[11px]" style={{ color: 'var(--text-dim)' }}>
                   {tool.installed ? `${t('video.installed')} ${tool.version ?? '?'}` : t('video.notInstalled')}
                   {latest && `（${t('video.latest')} ${latest}）`}
                 </span>
                 {updatable && (
-                  <span className="rounded-md px-1.5 text-[10px]" style={{ background: 'var(--chip)', color: 'var(--blue)' }}>
+                  <span className="rounded-md px-1.5 text-[10px]" style={{ background: 'var(--card)', color: 'var(--accent)' }}>
                     {t('video.updateAvailable')}
                   </span>
                 )}
@@ -1340,18 +1364,18 @@ function VideoSettings() {
               </div>
               {running && job && (
                 <div className="flex flex-col gap-1">
-                  <div className="text-[11px]" style={{ color: 'var(--dim)' }}>
+                  <div className="text-[11px]" style={{ color: 'var(--text-dim)' }}>
                     {job.state === 'extracting' ? t('video.extracting') : `${t('video.downloading')} ${job.file ?? ''}`}
                   </div>
                   {job.state === 'downloading' && (
                     <>
-                      <div className="h-1 w-full overflow-hidden rounded-full" style={{ background: 'var(--panel3)' }}>
+                      <div className="h-1 w-full overflow-hidden rounded-full" style={{ background: 'var(--elev)' }}>
                         <div
                           className="h-full"
-                          style={{ background: 'var(--blue)', width: knownTotal ? `${job.progress ?? 0}%` : '33%' }}
+                          style={{ background: 'var(--accent)', width: knownTotal ? `${job.progress ?? 0}%` : '33%' }}
                         />
                       </div>
-                      <div className="flex justify-between text-[11px]" style={{ color: 'var(--dim)' }}>
+                      <div className="flex justify-between text-[11px]" style={{ color: 'var(--text-dim)' }}>
                         <span>
                           {fmtBytes(job.downloadedBytes ?? 0)}
                           {knownTotal && ` / ${fmtBytes(job.totalBytes!)} (${job.progress}%)`}
@@ -1363,7 +1387,7 @@ function VideoSettings() {
                 </div>
               )}
               {job?.state === 'error' && (
-                <div className="text-[11px]" style={{ color: 'var(--red)' }}>
+                <div className="text-[11px]" style={{ color: 'var(--crit)' }}>
                   {t('video.installFailed')}：{job.message ?? ''}
                 </div>
               )}
@@ -1375,7 +1399,7 @@ function VideoSettings() {
       {/* 镜像源 */}
       <div>
         <SectionLabel text={t('video.mirrorTitle')} />
-        <p className="mb-2 text-[11px]" style={{ color: 'var(--dim)' }}>
+        <p className="mb-2 text-[11px]" style={{ color: 'var(--text-dim)' }}>
           {t('video.mirrorHint')}
         </p>
         <div className="flex max-w-xl flex-col gap-3">
@@ -1399,7 +1423,7 @@ function VideoSettings() {
           </Field>
           <div className="flex items-center justify-end gap-3">
             {mirrorMsg && (
-              <span className="text-xs" style={{ color: 'var(--dim)' }}>
+              <span className="text-xs" style={{ color: 'var(--text-dim)' }}>
                 {mirrorMsg}
               </span>
             )}
@@ -1411,7 +1435,7 @@ function VideoSettings() {
       {/* B站登录 */}
       <div>
         <SectionLabel text={t('video.biliTitle')} />
-        <p className="mb-2 text-[11px]" style={{ color: 'var(--dim)' }}>
+        <p className="mb-2 text-[11px]" style={{ color: 'var(--text-dim)' }}>
           {t('video.biliHint')}
         </p>
         <div className="flex flex-col gap-2">
@@ -1422,13 +1446,13 @@ function VideoSettings() {
               onClick={() => void startBili()}
             />
             {cfg?.bilibiliHasCookies && (
-              <span className="text-xs" style={{ color: 'var(--green)' }}>
+              <span className="text-xs" style={{ color: 'var(--good)' }}>
                 ✓ {t('settings.configured')}
               </span>
             )}
           </div>
           {bili && bili.state !== 'idle' && (
-            <div className="text-xs" style={{ color: 'var(--dim)' }}>
+            <div className="text-xs" style={{ color: 'var(--text-dim)' }}>
               {bili.state === 'waiting' || bili.state === 'launching'
                 ? t('video.biliWaiting')
                 : bili.state === 'exchanging'
@@ -1438,7 +1462,7 @@ function VideoSettings() {
                     : `${t('video.biliFailed')}：${bili.message ?? ''}`}
             </div>
           )}
-          <button onClick={() => setBiliManual((v) => !v)} className="self-start text-xs" style={{ color: 'var(--dim)' }}>
+          <button onClick={() => setBiliManual((v) => !v)} className="self-start text-xs" style={{ color: 'var(--text-dim)' }}>
             {t('video.biliManualToggle')}
           </button>
           {biliManual && (
@@ -1453,7 +1477,7 @@ function VideoSettings() {
               />
               <div className="flex items-center justify-end gap-3">
                 {biliMsg && (
-                  <span className="text-xs" style={{ color: 'var(--dim)' }}>
+                  <span className="text-xs" style={{ color: 'var(--text-dim)' }}>
                     {biliMsg}
                   </span>
                 )}
@@ -1482,8 +1506,8 @@ function LlmSettings({ activeWorld }: { activeWorld: ActiveWorld | null }) {
               onClick={() => setSub(s)}
               className="px-5 py-1.5 text-xs font-semibold"
               style={{
-                background: sub === s ? 'var(--blue)' : 'var(--chip)',
-                color: sub === s ? '#fff' : 'var(--dim)',
+                background: sub === s ? 'var(--accent)' : 'var(--card)',
+                color: sub === s ? '#fff' : 'var(--text-dim)',
               }}
             >
               {t(s === 'config' ? 'llm.config' : 'llm.usage')}
@@ -1503,10 +1527,10 @@ function LlmSettings({ activeWorld }: { activeWorld: ActiveWorld | null }) {
 function Field({ label, configured, children }: { label: string; configured?: boolean; children: ReactNode }) {
   const { t } = useI18n();
   return (
-    <label className="flex flex-col gap-1 text-xs" style={{ color: 'var(--dim)' }}>
+    <label className="flex flex-col gap-1 text-xs" style={{ color: 'var(--text-dim)' }}>
       <span className="flex items-center gap-2">
         {label}
-        {configured && <span style={{ color: 'var(--green)' }}>{t('settings.configured')}</span>}
+        {configured && <span style={{ color: 'var(--good)' }}>{t('settings.configured')}</span>}
       </span>
       {children}
     </label>
@@ -1545,7 +1569,7 @@ function LogDock({
   return (
     <div
       className="flex shrink-0 flex-col"
-      style={{ height: collapsed ? 38 : 216, background: 'var(--panel2)', borderTop: '1px solid var(--border)' }}
+      style={{ height: collapsed ? 38 : 216, background: 'var(--card)', borderTop: '1px solid var(--border)' }}
     >
       <div className="flex h-[38px] shrink-0 items-center gap-1 px-3">
         <span className="mr-2 text-xs font-semibold">{t('log.title')}</span>
@@ -1564,20 +1588,20 @@ function LogDock({
           value={level}
           onChange={(e) => setLevel(e.target.value as LevelFilter)}
           className="rounded-md px-1.5 py-0.5 text-[11px]"
-          style={{ background: 'var(--chip)', border: '1px solid var(--border)', color: 'var(--text)' }}
+          style={{ background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--text)' }}
         >
           <option value="all">{t('log.levelAll')}</option>
           <option value="warn">{t('log.levelWarn')}</option>
           <option value="error">{t('log.levelError')}</option>
         </select>
-        <label className="flex items-center gap-1.5 px-1 text-[11px]" style={{ color: 'var(--dim)' }}>
+        <label className="flex items-center gap-1.5 px-1 text-[11px]" style={{ color: 'var(--text-dim)' }}>
           <input type="checkbox" checked={autoscroll} onChange={(e) => setAutoscroll(e.target.checked)} />
           {t('log.autoscroll')}
         </label>
         <button
           onClick={onClear}
           className="rounded-md px-2 py-0.5 text-[11px]"
-          style={{ border: '1px solid var(--border)', background: 'var(--chip)' }}
+          style={{ border: '1px solid var(--border)', background: 'var(--card)' }}
         >
           {t('log.clear')}
         </button>
@@ -1598,7 +1622,7 @@ function LogDock({
           {rows.length ? (
             rows.map((r, i) => <LogRow key={i} row={r} showSrc={tab === 'all'} />)
           ) : (
-            <span style={{ color: 'var(--dim)' }}>{t('log.empty')}</span>
+            <span style={{ color: 'var(--text-dim)' }}>{t('log.empty')}</span>
           )}
         </div>
       )}
@@ -1611,13 +1635,13 @@ function LogTabBtn({ label, count, on, onClick }: { label: string; count?: numbe
     <button
       onClick={onClick}
       className="rounded-[7px] px-2.5 py-1 text-xs"
-      style={{ background: on ? 'var(--panel3)' : 'transparent', color: on ? 'var(--text)' : 'var(--dim)' }}
+      style={{ background: on ? 'var(--elev)' : 'transparent', color: on ? 'var(--text)' : 'var(--text-dim)' }}
     >
       {label}
       {count != null && count > 0 && (
         <span
           className="ml-1.5 inline-block min-w-[15px] rounded-lg px-1 text-center text-[10px]"
-          style={{ background: 'var(--chip)', color: 'var(--dim)' }}
+          style={{ background: 'var(--card)', color: 'var(--text-dim)' }}
         >
           {count > 999 ? '999+' : count}
         </span>
@@ -1630,7 +1654,7 @@ function LogRow({ row, showSrc }: { row: ParsedRow; showSrc: boolean }) {
   return (
     <div className="flex gap-2.5 whitespace-pre-wrap break-all" style={{ opacity: row.dim ? 0.55 : 1 }}>
       {row.ts && (
-        <span className="shrink-0" style={{ color: 'var(--dim)' }}>
+        <span className="shrink-0" style={{ color: 'var(--text-dim)' }}>
           {row.ts}
         </span>
       )}
@@ -1640,7 +1664,7 @@ function LogRow({ row, showSrc }: { row: ParsedRow; showSrc: boolean }) {
         </span>
       )}
       {showSrc && (
-        <span className="w-[52px] shrink-0" style={{ color: 'var(--purple)' }}>
+        <span className="w-[52px] shrink-0" style={{ color: 'var(--c3)' }}>
           {row.svc}
         </span>
       )}
@@ -1651,12 +1675,12 @@ function LogRow({ row, showSrc }: { row: ParsedRow; showSrc: boolean }) {
 
 // ── 日志解析 ─────────────────────────────────────────
 const LEVEL: Record<number, { tag: string; color: string }> = {
-  10: { tag: 'TRACE', color: 'var(--dim)' },
-  20: { tag: 'DEBUG', color: 'var(--dim)' },
-  30: { tag: 'INFO', color: 'var(--green)' },
-  40: { tag: 'WARN', color: 'var(--amber)' },
-  50: { tag: 'ERROR', color: 'var(--red)' },
-  60: { tag: 'FATAL', color: 'var(--red)' },
+  10: { tag: 'TRACE', color: 'var(--text-dim)' },
+  20: { tag: 'DEBUG', color: 'var(--text-dim)' },
+  30: { tag: 'INFO', color: 'var(--good)' },
+  40: { tag: 'WARN', color: 'var(--warn)' },
+  50: { tag: 'ERROR', color: 'var(--crit)' },
+  60: { tag: 'FATAL', color: 'var(--crit)' },
 };
 
 interface PinoLine {
@@ -1685,7 +1709,7 @@ function pad2(n: number): string {
 }
 
 function parseLine(line: string): ParsedLine {
-  if (line.startsWith('[studio]')) return { color: 'var(--blue)', tag: 'STUDIO', text: line.replace(/^\[studio\]\s*/, '') };
+  if (line.startsWith('[studio]')) return { color: 'var(--accent)', tag: 'STUDIO', text: line.replace(/^\[studio\]\s*/, '') };
   const s = line.trim();
   if (s.startsWith('{') && s.endsWith('}')) {
     try {
@@ -1711,8 +1735,8 @@ function parseLine(line: string): ParsedLine {
     }
   }
   // 纯文本：报错/警告着色，便于按级别筛。
-  if (/(error|EADDRINUSE|in use|failed|cannot|refused)/i.test(line)) return { tag: 'ERROR', color: 'var(--red)', text: line };
-  if (/\bwarn/i.test(line)) return { tag: 'WARN', color: 'var(--amber)', text: line };
+  if (/(error|EADDRINUSE|in use|failed|cannot|refused)/i.test(line)) return { tag: 'ERROR', color: 'var(--crit)', text: line };
+  if (/\bwarn/i.test(line)) return { tag: 'WARN', color: 'var(--warn)', text: line };
   return { color: 'var(--text)', text: line };
 }
 

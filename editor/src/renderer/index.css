@@ -15,7 +15,7 @@ body,
 }
 
 body {
-  background: var(--bg);
+  background: var(--page);
   color: var(--text);
   font: 13px/1.45 var(--font-ui);
   overflow: hidden;
@@ -41,7 +41,7 @@ body {
   background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--dim);
+  background: var(--text-dim);
   border: 2px solid transparent;
   background-clip: padding-box;
 }
@@ -55,12 +55,12 @@ body {
   height: 14px;
 }
 .tl-scroll::-webkit-scrollbar-track {
-  background: var(--panel2);
+  background: var(--elev);
   border-top: 1px solid var(--border);
 }
 .tl-scroll::-webkit-scrollbar-thumb {
   background: #454c55;
-  border: 3px solid var(--panel2);
+  border: 3px solid var(--elev);
   border-radius: 7px;
 }
 .tl-scroll::-webkit-scrollbar-thumb:hover {

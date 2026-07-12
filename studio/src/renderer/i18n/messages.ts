@@ -13,6 +13,9 @@ export const messages = {
     'topbar.noWorld': '无活动世界',
     'topbar.startAll': '全部启动',
     'topbar.stopAll': '全部停止',
+    'topbar.theme': '主题',
+    'topbar.toLight': '切到浅色',
+    'topbar.toDark': '切到深色',
 
     // rail 分区
     'nav.overview': '总览',
@@ -180,6 +183,9 @@ export const messages = {
     'topbar.noWorld': 'No active world',
     'topbar.startAll': 'Start all',
     'topbar.stopAll': 'Stop all',
+    'topbar.theme': 'Theme',
+    'topbar.toLight': 'Switch to light',
+    'topbar.toDark': 'Switch to dark',
 
     'nav.overview': 'Overview',
     'nav.worlds': 'Worlds',

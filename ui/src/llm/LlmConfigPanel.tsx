@@ -316,7 +316,7 @@ const MEDIA_SWITCHES: Array<{ key: 'captionEnabled' | 'directVision'; labelKey: 
 ];
 
 const newId = (): string => globalThis.crypto?.randomUUID?.() ?? `p${Math.random().toString(36).slice(2, 10)}`;
-const lbl = 'text-[11px] text-(--dim)';
+const lbl = 'text-[11px] text-(--text-dim)';
 
 /** 参数集编辑（供应商默认与模型覆盖同一套控件）：每项 = 启用开关 + 值。 */
 function ParamsEditor({ value, onChange, t }: { value: LlmCallParams | undefined; onChange: (p: LlmCallParams | undefined) => void; t: TFn }) {
@@ -333,7 +333,7 @@ function ParamsEditor({ value, onChange, t }: { value: LlmCallParams | undefined
         <Checkbox className="w-32 shrink-0" checked={enabled} title={hint} onChange={(on) => (on ? set({ [key]: defaultVal } as Partial<LlmCallParams>) : set({}, key))}>
           <span className={lbl}>{label}</span>
         </Checkbox>
-        {enabled ? control : <span className="text-[11px] text-(--dim) opacity-60">{t('params.useDefault')}</span>}
+        {enabled ? control : <span className="text-[11px] text-(--text-dim) opacity-60">{t('params.useDefault')}</span>}
       </div>
     );
   };
@@ -392,7 +392,7 @@ function ModelPickModal({ title, fetched, existing, onConfirm, onClose, t }: {
     });
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center" onClick={onClose}>
-      <div className="w-120 max-h-[80vh] bg-(--panel) border border-(--border) rounded-xl p-4 flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+      <div className="w-120 max-h-[80vh] bg-(--surface) border border-(--border) rounded-xl p-4 flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
         <div className="font-semibold text-sm">{title}</div>
         <div className="flex items-center gap-2">
           <input className={`${input} flex-1`} autoFocus placeholder={t('pick.searchPlaceholder')} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -402,7 +402,7 @@ function ModelPickModal({ title, fetched, existing, onConfirm, onClose, t }: {
         <div className="overflow-y-auto space-y-0.5 min-h-24">
           {list.map((id) =>
             existing.has(id) ? (
-              <div key={id} className="flex items-center gap-2 px-2 py-1 text-xs font-mono text-(--dim) opacity-60">
+              <div key={id} className="flex items-center gap-2 px-2 py-1 text-xs font-mono text-(--text-dim) opacity-60">
                 <i className="ri-check-line" /> {id}
                 <span className="ml-auto text-[10px]">{t('pick.inList')}</span>
               </div>
@@ -412,10 +412,10 @@ function ModelPickModal({ title, fetched, existing, onConfirm, onClose, t }: {
               </Checkbox>
             ),
           )}
-          {!list.length && <div className="text-(--dim) text-xs p-2">{t('pick.noMatch')}</div>}
+          {!list.length && <div className="text-(--text-dim) text-xs p-2">{t('pick.noMatch')}</div>}
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-(--dim) mr-auto">{t('pick.summary', { total: fetched.length, sel: sel.size })}</span>
+          <span className="text-[11px] text-(--text-dim) mr-auto">{t('pick.summary', { total: fetched.length, sel: sel.size })}</span>
           <button className={btn} onClick={onClose}>{t('common.cancel')}</button>
           <button className={btnPrimary} disabled={sel.size === 0} onClick={() => onConfirm([...sel])}>{t('pick.addSelected')}</button>
         </div>
@@ -438,7 +438,7 @@ function HeadersEditor({ value, onChange, t }: { value: Record<string, string> |
         <div key={i} className="flex items-center gap-1.5">
           <input className={`${input} w-40`} value={k} placeholder={t('headers.name')} onChange={(e) => apply(rows.map((kv, j) => (j === i ? [e.target.value, kv[1]] : kv)))} />
           <input className={`${input} flex-1`} value={v} placeholder={t('headers.value')} onChange={(e) => apply(rows.map((kv, j) => (j === i ? [kv[0], e.target.value] : kv)))} />
-          <button className="text-(--pink) text-xs cursor-pointer" onClick={() => apply(rows.filter((_, j) => j !== i))}>✕</button>
+          <button className="text-(--accent-2) text-xs cursor-pointer" onClick={() => apply(rows.filter((_, j) => j !== i))}>✕</button>
         </div>
       ))}
       <button className={btn} onClick={() => apply([...rows, ['', '']])}>{t('headers.add')}</button>
@@ -506,7 +506,7 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
 
   const provider = useMemo(() => cfg?.providers.find((p) => p.id === selectedId) ?? null, [cfg, selectedId]);
 
-  if (!cfg) return <div className="p-3 text-sm text-(--dim)">{t('loading')}</div>;
+  if (!cfg) return <div className="p-3 text-sm text-(--text-dim)">{t('loading')}</div>;
 
   const mutate = (fn: (c: LlmConfig) => LlmConfig) => {
     setCfg((c) => (c ? fn(c) : c));
@@ -664,7 +664,7 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
       {(['global', 'world'] as const).map((s) => (
         <button
           key={s}
-          className={`px-3 py-1 text-xs whitespace-nowrap cursor-pointer disabled:opacity-50 ${value === s ? 'bg-(--blue) text-white' : 'bg-(--chip) text-(--text)'}`}
+          className={`px-3 py-1 text-xs whitespace-nowrap cursor-pointer disabled:opacity-50 ${value === s ? 'bg-(--accent) text-white' : 'bg-(--card) text-(--text)'}`}
           disabled={s === 'world' && !worldId}
           onClick={() => onChange(s)}
         >
@@ -676,7 +676,7 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
 
   const policySaveControls = (
     <>
-      {policyDirty && <span className="text-(--pink) text-[11px]">●</span>}
+      {policyDirty && <span className="text-(--accent-2) text-[11px]">●</span>}
       <button className={`${btnPrimary} ml-auto`} disabled={policyBusy || !policyDirty || !policy} onClick={() => void savePolicy()}>
         {policyBusy ? t('policy.saving') : t('policy.save')}
       </button>
@@ -684,7 +684,7 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
   );
 
   const policyMsgLine = policyMsg && (
-    <div className="text-[11px]" style={{ color: policyMsg === t('policy.saved') ? 'var(--green)' : 'var(--pink)' }}>{policyMsg}</div>
+    <div className="text-[11px]" style={{ color: policyMsg === t('policy.saved') ? 'var(--good)' : 'var(--accent-2)' }}>{policyMsg}</div>
   );
 
   const visionSelect = (value: string, onChange: (v: string) => void, emptyLabel: string) => {
@@ -712,7 +712,7 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
     <div className="flex flex-col h-full text-(--text)">
       <div className="px-3 py-2 border-b border-(--border) text-xs flex flex-wrap items-center gap-2">
         <span className="whitespace-nowrap"><i className="ri-key-2-line" /> {t('title')}</span>
-        {(dirty || policyDirty) && <span className="text-(--pink) text-[11px] whitespace-nowrap">{t('unsaved')}</span>}
+        {(dirty || policyDirty) && <span className="text-(--accent-2) text-[11px] whitespace-nowrap">{t('unsaved')}</span>}
         <span className={`${lbl} ml-auto whitespace-nowrap`}>{t('usdRate')}</span>
         <input
           className={`${input} w-14 tabular-nums`}
@@ -734,7 +734,7 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
       </div>
 
       {notice && (
-        <div className="mx-3 mt-2 flex items-start gap-2 rounded-lg border px-2.5 py-1.5 text-xs" style={{ borderColor: notice.kind === 'error' ? 'var(--pink)' : 'var(--green)', color: notice.kind === 'error' ? 'var(--pink)' : 'var(--green)' }}>
+        <div className="mx-3 mt-2 flex items-start gap-2 rounded-lg border px-2.5 py-1.5 text-xs" style={{ borderColor: notice.kind === 'error' ? 'var(--accent-2)' : 'var(--good)', color: notice.kind === 'error' ? 'var(--accent-2)' : 'var(--good)' }}>
           <span className="flex-1">{notice.text}</span>
           <button className="cursor-pointer opacity-70 hover:opacity-100" onClick={() => setNotice(null)}>✕</button>
         </div>
@@ -746,7 +746,7 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
             {cfg.providers.map((p) => (
               <button
                 key={p.id}
-                className={`w-full text-left px-2 py-1.5 rounded text-xs cursor-pointer border ${selectedId === p.id ? 'border-(--blue) bg-(--chip)' : 'border-transparent hover:bg-(--chip)'}`}
+                className={`w-full text-left px-2 py-1.5 rounded text-xs cursor-pointer border ${selectedId === p.id ? 'border-(--accent) bg-(--card)' : 'border-transparent hover:bg-(--card)'}`}
                 onClick={() => { setSelectedId(p.id); setTestResult(null); setShowKey(false); }}
               >
                 <div className="truncate">{p.name || t('unnamed')}</div>
@@ -762,14 +762,14 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
 
         <div className="flex-1 overflow-y-auto p-3 space-y-3">
           {provider && (
-            <div className="rounded-lg border border-(--border) bg-(--panel) p-2.5 space-y-2.5">
+            <div className="rounded-lg border border-(--border) bg-(--surface) p-2.5 space-y-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 <input className={`${input} flex-1 min-w-28`} value={provider.name} placeholder={t('displayName')} onChange={(e) => setProvider(provider.id, { name: e.target.value })} />
                 <span className={`${lbl} shrink-0 whitespace-nowrap`}>{t('apiProtocol')}</span>
                 <select className={input} value={provider.dialect} onChange={(e) => setProvider(provider.id, { dialect: e.target.value as LlmDialect })}>
                   {DIALECTS.map((d) => <option key={d.value} value={d.value}>{t(d.labelKey)}</option>)}
                 </select>
-                <button className="text-(--pink) text-xs cursor-pointer whitespace-nowrap shrink-0" title={t('deleteProvider.title')} onClick={() => removeProvider(provider.id)}>{t('deleteProvider')}</button>
+                <button className="text-(--accent-2) text-xs cursor-pointer whitespace-nowrap shrink-0" title={t('deleteProvider.title')} onClick={() => removeProvider(provider.id)}>{t('deleteProvider')}</button>
               </div>
               <div className="flex items-center gap-2">
                 <span className={`${lbl} w-16 shrink-0`}>Base URL</span>
@@ -785,7 +785,7 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
                 <summary className={`${lbl} cursor-pointer`}>
                   {t('budget.summary')}{provider.budget ? t('budget.set', { d: provider.budget.dailyCost ?? t('unlimited'), t: provider.budget.totalCost ?? t('unlimited') }) : t('budget.unset')}
                 </summary>
-                <div className="mt-1.5 rounded-lg bg-(--panel2) border border-(--border) p-2 space-y-1.5">
+                <div className="mt-1.5 rounded-lg bg-(--card) border border-(--border) p-2 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className={`${lbl} w-24 shrink-0 whitespace-nowrap`}>{t('budget.dailyLimit')}</span>
                     <input
@@ -831,14 +831,14 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
 
               <details>
                 <summary className={`${lbl} cursor-pointer`}>{t('headers.summary')}{provider.headers && Object.keys(provider.headers).length ? t('headers.count', { n: Object.keys(provider.headers).length }) : ''}</summary>
-                <div className="mt-1.5 rounded-lg bg-(--panel2) border border-(--border) p-2">
+                <div className="mt-1.5 rounded-lg bg-(--card) border border-(--border) p-2">
                   <HeadersEditor key={provider.id} value={provider.headers} onChange={(h) => setProvider(provider.id, { headers: h })} t={t} />
                 </div>
               </details>
 
               <details open={showDefaults} onToggle={(e) => setShowDefaults((e.target as HTMLDetailsElement).open)}>
                 <summary className={`${lbl} cursor-pointer`}>{t('defaults.summary')}</summary>
-                <div className="mt-1.5 rounded-lg bg-(--panel2) border border-(--border) p-2">
+                <div className="mt-1.5 rounded-lg bg-(--card) border border-(--border) p-2">
                   <ParamsEditor value={provider.defaults} onChange={(d) => setProvider(provider.id, { defaults: d })} t={t} />
                 </div>
               </details>
@@ -853,7 +853,7 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
                     {testing ? t('models.testing') : t('models.test')}
                   </button>
                 </div>
-                {testResult && <div className="text-xs" style={{ color: testResult.ok ? 'var(--green)' : 'var(--pink)' }}>{testResult.text}</div>}
+                {testResult && <div className="text-xs" style={{ color: testResult.ok ? 'var(--good)' : 'var(--accent-2)' }}>{testResult.text}</div>}
                 {provider.models.map((m, i) => {
                   const key = `${provider.id}:${i}`;
                   const open = openModels.has(key);
@@ -862,10 +862,10 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
                   const cur = m.pricing?.currency === 'USD' ? '$' : '¥';
                   const hasAuthorPrice = m.pricing !== undefined;
                   const priceState = hasAuthorPrice
-                    ? { text: `${cur}${m.pricing!.inputPerM ?? 0}/${cur}${m.pricing!.outputPerM ?? 0}`, color: 'var(--green)' }
+                    ? { text: `${cur}${m.pricing!.inputPerM ?? 0}/${cur}${m.pricing!.outputPerM ?? 0}`, color: 'var(--good)' }
                     : builtin
-                      ? { text: `${t('price.officialPrefix')} ${builtin.currency === 'USD' ? '$' : '¥'}${builtin.inputPerM}/${builtin.outputPerM}`, color: 'var(--dim)' }
-                      : { text: t('price.unpriced'), color: 'var(--pink)' };
+                      ? { text: `${t('price.officialPrefix')} ${builtin.currency === 'USD' ? '$' : '¥'}${builtin.inputPerM}/${builtin.outputPerM}`, color: 'var(--text-dim)' }
+                      : { text: t('price.unpriced'), color: 'var(--accent-2)' };
                   const setPricing = (patch: { inputPerM?: number | undefined; outputPerM?: number | undefined; currency?: 'CNY' | 'USD' }): void => {
                     const merged = { ...(m.pricing ?? {}), ...patch };
                     const p: LlmPricing = {};
@@ -886,12 +886,12 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
                         <button className={`${btn} w-24 inline-flex items-center justify-center gap-1`} onClick={() => toggleModelOpen(key)} title={t('model.paramsTitle')}>
                           <i className={open ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} />
                           {t('model.params')}
-                          {paramCount > 0 && <span className="text-[10px] text-(--blue)">{paramCount}</span>}
+                          {paramCount > 0 && <span className="text-[10px] text-(--accent)">{paramCount}</span>}
                         </button>
-                        <button className="text-(--pink) text-xs cursor-pointer" onClick={() => setProvider(provider.id, { models: provider.models.filter((_, j) => j !== i) })}>✕</button>
+                        <button className="text-(--accent-2) text-xs cursor-pointer" onClick={() => setProvider(provider.id, { models: provider.models.filter((_, j) => j !== i) })}>✕</button>
                       </div>
                       {open && (
-                        <div className="rounded-lg bg-(--panel2) border border-(--border) p-2 space-y-2">
+                        <div className="rounded-lg bg-(--card) border border-(--border) p-2 space-y-2">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className={`${lbl} shrink-0`}>{t('price.perM')}</span>
                             <span className={lbl}>{t('price.input')}</span>
@@ -907,7 +907,7 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
                                 {t('price.adopt')}
                               </button>
                             )}
-                            {!builtin && !hasAuthorPrice && <span className="text-[10px] text-(--pink)">{t('price.unpricedNote')}</span>}
+                            {!builtin && !hasAuthorPrice && <span className="text-[10px] text-(--accent-2)">{t('price.unpricedNote')}</span>}
                           </div>
                           <ParamsEditor value={m.params} onChange={(pp) => setModel(provider.id, i, { params: pp })} t={t} />
                         </div>
@@ -920,7 +920,7 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
           )}
           {!provider && <div className={lbl}>{t('provider.pickHint')}</div>}
 
-          <div className="rounded-lg border border-(--border) bg-(--panel) p-2.5 space-y-2">
+          <div className="rounded-lg border border-(--border) bg-(--surface) p-2.5 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               {scopeToggle(scope, setScope)}
               <span className={`${lbl} flex-1 min-w-32`}>{scope === 'global' ? t('scope.globalDesc') : t('scope.worldDesc')}</span>
@@ -956,7 +956,7 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
             )}
           </div>
 
-          <div className="rounded-lg border border-(--border) bg-(--panel) p-2.5 space-y-2">
+          <div className="rounded-lg border border-(--border) bg-(--surface) p-2.5 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold shrink-0 whitespace-nowrap">{t('vision.title')}</span>
               {scopeToggle(visionScope, setVisionScope)}
@@ -977,9 +977,9 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
                       </Checkbox>
                       {visionScope === 'world' &&
                         (overridden ? (
-                          <button className="text-[11px] text-(--blue) cursor-pointer hover:underline shrink-0" onClick={() => setPolicyMedia(s.key, undefined)}>{t('media.clearOverride')}</button>
+                          <button className="text-[11px] text-(--accent) cursor-pointer hover:underline shrink-0" onClick={() => setPolicyMedia(s.key, undefined)}>{t('media.clearOverride')}</button>
                         ) : (
-                          <span className="text-[11px] text-(--dim) opacity-70 shrink-0">{t('media.followingGlobal')}</span>
+                          <span className="text-[11px] text-(--text-dim) opacity-70 shrink-0">{t('media.followingGlobal')}</span>
                         ))}
                     </div>
                     {s.key === 'captionEnabled' &&

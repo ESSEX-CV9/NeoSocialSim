@@ -3,16 +3,16 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 /** 跨 renderer 共享的基础控件与样式常量（原编辑器 renderer/ui.tsx，抽到共享包供编辑器与 studio 共用）。 */
 
 export const input =
-  'bg-(--chip) border border-(--border) rounded px-2 py-1 text-xs text-(--text) outline-none focus:border-(--blue)';
+  'bg-(--card) border border-(--border) rounded px-2 py-1 text-xs text-(--text) outline-none focus:border-(--accent)';
 export const btn =
-  'px-2 py-1 text-xs rounded-lg bg-(--chip) border border-(--border) text-(--text) hover:bg-[#2a2e33] cursor-pointer disabled:opacity-50';
+  'px-2 py-1 text-xs rounded-lg bg-(--card) border border-(--border) text-(--text) hover:bg-(--glass-2) cursor-pointer disabled:opacity-50';
 export const btnPrimary =
-  'px-2 py-1 text-xs rounded-lg bg-(--blue) border border-(--blue) text-white cursor-pointer disabled:opacity-50';
+  'px-2 py-1 text-xs rounded-lg bg-(--accent) border border-(--accent) text-white cursor-pointer disabled:opacity-50';
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <label className="block text-(--dim) text-[11px] mb-1">{label}</label>
+      <label className="block text-(--text-dim) text-[11px] mb-1">{label}</label>
       {children}
     </div>
   );
@@ -23,7 +23,7 @@ export function CheckGlyph({ checked, className }: { checked: boolean; className
   return (
     <span
       className={`inline-flex w-3.5 h-3.5 rounded border items-center justify-center shrink-0 transition-colors ${
-        checked ? 'bg-(--blue) border-(--blue)' : 'bg-(--chip) border-(--border)'
+        checked ? 'bg-(--accent) border-(--accent)' : 'bg-(--card) border-(--border)'
       } ${className ?? ''}`}
     >
       {checked && <i className="ri-check-line text-white text-[11px] leading-none" />}
@@ -59,7 +59,7 @@ export function Checkbox({
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
       />
-      <CheckGlyph checked={checked} className="peer-focus-visible:ring-1 peer-focus-visible:ring-(--blue)" />
+      <CheckGlyph checked={checked} className="peer-focus-visible:ring-1 peer-focus-visible:ring-(--accent)" />
       {children}
     </label>
   );
