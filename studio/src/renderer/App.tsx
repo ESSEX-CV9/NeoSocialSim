@@ -1192,17 +1192,19 @@ function VideoSettings() {
     setTools(s.tools);
     return s.tools;
   };
-  const loadAll = async () => {
+  const loadAll = () => {
     setErr(null);
-    try {
-      await loadStatus();
-      const l = (await window.studio.api('GET', '/api/tools/latest')) as { latest: { ytdlp?: string } };
-      setLatestYtdlp(l.latest.ytdlp ?? null);
-      const c = (await window.studio.api('GET', '/api/media-search/config')) as { config: MediaConfigTools };
-      setCfg(c.config);
-    } catch (e) {
-      setErr(errText(e, t));
-    }
+    // 三个请求各自独立拉、谁先好谁先显示——尤其 /api/tools/latest 要打 GitHub 查最新版（慢/无网时更久），
+    // 不能串行 await 把工具状态与镜像/B站配置一起拖住（首次进入卡顿的根因）。
+    void loadStatus().catch((e) => setErr(errText(e, t)));
+    void window.studio
+      .api('GET', '/api/media-search/config')
+      .then((c) => setCfg((c as { config: MediaConfigTools }).config))
+      .catch((e) => setErr(errText(e, t)));
+    void window.studio
+      .api('GET', '/api/tools/latest')
+      .then((l) => setLatestYtdlp((l as { latest: { ytdlp?: string } }).latest.ytdlp ?? null))
+      .catch(() => {});
   };
   useEffect(() => {
     void loadAll();
@@ -1460,21 +1462,23 @@ function LlmSettings({ activeWorld }: { activeWorld: ActiveWorld | null }) {
   const world = activeWorld ? { id: activeWorld.id, name: activeWorld.name } : null;
   return (
     <div>
-      <div className="mb-3 flex gap-1.5">
-        {(['config', 'usage'] as const).map((s) => (
-          <button
-            key={s}
-            onClick={() => setSub(s)}
-            className="rounded-md px-2.5 py-1 text-xs"
-            style={{
-              background: sub === s ? 'var(--panel3)' : 'transparent',
-              border: `1px solid ${sub === s ? 'var(--border2)' : 'var(--border)'}`,
-              color: sub === s ? 'var(--text)' : 'var(--dim)',
-            }}
-          >
-            {t(s === 'config' ? 'llm.config' : 'llm.usage')}
-          </button>
-        ))}
+      {/* 配置/用量：明显的分段控件 + 下方分割线，与其下的面板拉开层次 */}
+      <div className="mb-4 flex items-center border-b pb-3" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex overflow-hidden rounded-lg" style={{ border: '1px solid var(--border)' }}>
+          {(['config', 'usage'] as const).map((s) => (
+            <button
+              key={s}
+              onClick={() => setSub(s)}
+              className="px-5 py-1.5 text-xs font-semibold"
+              style={{
+                background: sub === s ? 'var(--blue)' : 'var(--chip)',
+                color: sub === s ? '#fff' : 'var(--dim)',
+              }}
+            >
+              {t(s === 'config' ? 'llm.config' : 'llm.usage')}
+            </button>
+          ))}
+        </div>
       </div>
       {sub === 'config' ? (
         <LlmConfigPanel api={studioLlmApi} activeWorld={world} locale={locale} />
