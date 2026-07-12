@@ -97,35 +97,36 @@ export function useTheme(): ThemeController {
   return { palette, mode, resolvedMode: resolveMode(mode), setPalette, setMode };
 }
 
-/* ---- 玻璃磨砂半径（--glass-blur，用户可在顶栏拉杆调） ---- */
-const GLASS_KEY = 'socialsim.theme.glass';
-const DEFAULT_GLASS = 16;
-const GLASS_MIN = 0;
-const GLASS_MAX = 40;
+/* ---- 面板玻璃虚实（--glass-alpha：面板表面不透明度百分比，越低越通透/虚；磨砂半径固定）。
+   用户在顶栏拉杆调。控制的是"面板有多实"（看得穿多少画布），比调模糊半径直观得多。 ---- */
+const GLASS_KEY = 'socialsim.theme.glassAlpha';
+const DEFAULT_GLASS = 82; // 百分比：面板表面保留多少不透明度（100=最实，越低越虚）
+const GLASS_MIN = 40;
+const GLASS_MAX = 100;
 
-/** 把磨砂半径写到 <html> 的 --glass-blur（供非 React 场合 / 首帧防闪）。 */
-export function applyGlass(px: number): void {
+/** 把面板不透明度写到 <html> 的 --glass-alpha（0..1；供非 React 场合 / 首帧防闪）。 */
+export function applyGlass(pct: number): void {
   if (typeof document === 'undefined') return;
-  document.documentElement.style.setProperty('--glass-blur', `${px}px`);
+  document.documentElement.style.setProperty('--glass-alpha', String(pct / 100));
 }
 
-/** 玻璃磨砂半径 hook：读/存 localStorage，反映到 <html> 的 --glass-blur。应用根调一次即可。 */
-export function useGlassBlur(): { blur: number; setBlur: (n: number) => void } {
-  const [blur, setBlurState] = useState<number>(() => {
+/** 面板玻璃虚实 hook：读/存 localStorage（百分比），反映到 <html> 的 --glass-alpha。应用根调一次即可。 */
+export function useGlassFrost(): { frost: number; setFrost: (n: number) => void } {
+  const [frost, setFrostState] = useState<number>(() => {
     if (typeof localStorage === 'undefined') return DEFAULT_GLASS;
     const raw = localStorage.getItem(GLASS_KEY);
     const v = raw == null ? DEFAULT_GLASS : Number(raw);
     return Number.isFinite(v) ? Math.min(GLASS_MAX, Math.max(GLASS_MIN, v)) : DEFAULT_GLASS;
   });
   useEffect(() => {
-    applyGlass(blur);
-  }, [blur]);
-  const setBlur = useCallback((n: number) => {
+    applyGlass(frost);
+  }, [frost]);
+  const setFrost = useCallback((n: number) => {
     const v = Math.min(GLASS_MAX, Math.max(GLASS_MIN, n));
     localStorage.setItem(GLASS_KEY, String(v));
-    setBlurState(v);
+    setFrostState(v);
   }, []);
-  return { blur, setBlur };
+  return { frost, setFrost };
 }
 
-export const GLASS_RANGE = { min: GLASS_MIN, max: GLASS_MAX, step: 2 } as const;
+export const GLASS_RANGE = { min: GLASS_MIN, max: GLASS_MAX, step: 5 } as const;

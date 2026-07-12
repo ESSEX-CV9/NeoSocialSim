@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { LlmConfigPanel, UsagePanel, useTheme, PaletteDropdown, GlassSlider } from '@socialsim/ui';
+import { LlmConfigPanel, UsagePanel, useTheme, PaletteDropdown } from '@socialsim/ui';
 import { WindowControls } from './WindowControls';
 import { useI18n } from './i18n/I18nContext';
 import { studioLlmApi } from './llm-api';
@@ -189,9 +189,9 @@ function TopBar({ running, activeWorld }: { running: number; activeWorld: Active
         >
           ■ {t('topbar.stopAll')}
         </button>
-        {/* 配色下拉 + 玻璃虚实拉杆 + 明暗（与 editor 同一设计系统；明暗独立保留） */}
+        {/* 配色下拉 + 明暗（与 editor 同一设计系统；明暗独立保留）。
+            面板虚实拉杆暂不放 studio——studio 面板尚是不透明卡片，拉杆无处作用；待 studio 面板玻璃化再加。 */}
         <PaletteDropdown title={t('topbar.theme')} />
-        <GlassSlider title={t('topbar.glass')} />
         <button
           onClick={() => theme.setMode(theme.resolvedMode === 'dark' ? 'light' : 'dark')}
           title={theme.resolvedMode === 'dark' ? t('topbar.toLight') : t('topbar.toDark')}

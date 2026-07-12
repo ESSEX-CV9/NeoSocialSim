@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useTheme, useGlassBlur, PALETTES, GLASS_RANGE } from './theme.js';
+import { useTheme, useGlassFrost, PALETTES, GLASS_RANGE } from './theme.js';
 
 /**
  * 顶栏主题控件（编辑器与 studio 共用）：配色下拉 + 玻璃虚实拉杆。
@@ -53,9 +53,9 @@ export function PaletteDropdown({ title }: { title?: string | undefined }) {
   );
 }
 
-/** 玻璃虚实拉杆：调 --glass-blur（全局磨砂半径），驱动所有 .glass-blur 面板。 */
+/** 面板虚实拉杆：调 --glass-alpha（面板表面不透明度），越低面板越通透（磨砂半径固定）。 */
 export function GlassSlider({ title }: { title?: string | undefined }) {
-  const { blur, setBlur } = useGlassBlur();
+  const { frost, setFrost } = useGlassFrost();
   return (
     <label title={title} className="flex items-center gap-1.5 h-7 px-2 rounded-[9px] border border-(--border) cursor-pointer">
       <i className="ri-contrast-drop-line text-(--text-dim) text-sm" />
@@ -64,8 +64,8 @@ export function GlassSlider({ title }: { title?: string | undefined }) {
         min={GLASS_RANGE.min}
         max={GLASS_RANGE.max}
         step={GLASS_RANGE.step}
-        value={blur}
-        onChange={(e) => setBlur(Number(e.target.value))}
+        value={frost}
+        onChange={(e) => setFrost(Number(e.target.value))}
         style={{ accentColor: 'var(--accent)' }}
         className="w-16"
       />
