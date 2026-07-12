@@ -1174,6 +1174,7 @@ function fmtBytes(n: number): string {
 function VideoSettings() {
   const { t } = useI18n();
   const [tools, setTools] = useState<ToolStatus[]>([]);
+  const [loading, setLoading] = useState(true);
   const [latestYtdlp, setLatestYtdlp] = useState<string | null>(null);
   const [cfg, setCfg] = useState<MediaConfigTools | null>(null);
   const [ytdlpUrl, setYtdlpUrl] = useState<string | null>(null);
@@ -1196,7 +1197,9 @@ function VideoSettings() {
     setErr(null);
     // 三个请求各自独立拉、谁先好谁先显示——尤其 /api/tools/latest 要打 GitHub 查最新版（慢/无网时更久），
     // 不能串行 await 把工具状态与镜像/B站配置一起拖住（首次进入卡顿的根因）。
-    void loadStatus().catch((e) => setErr(errText(e, t)));
+    void loadStatus()
+      .catch((e) => setErr(errText(e, t)))
+      .finally(() => setLoading(false));
     void window.studio
       .api('GET', '/api/media-search/config')
       .then((c) => setCfg((c as { config: MediaConfigTools }).config))
@@ -1298,6 +1301,14 @@ function VideoSettings() {
 
       {/* 工具行 */}
       <div className="flex flex-col gap-2">
+        {loading && tools.length === 0 && (
+          <div
+            className="flex items-center gap-2 rounded-xl p-4 text-xs"
+            style={{ background: 'var(--panel)', border: '1px solid var(--border)', color: 'var(--dim)' }}
+          >
+            <i className="ri-loader-4-line animate-spin" /> {t('settings.loading')}
+          </div>
+        )}
         {tools.map((tool) => {
           const job = tool.job ?? null;
           const running = !!job && (job.state === 'downloading' || job.state === 'extracting');
