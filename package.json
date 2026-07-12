@@ -9,6 +9,7 @@
     "client",
     "simulator",
     "editor",
+    "studio",
     "sim-lab"
   ],
   "scripts": {
@@ -16,6 +17,7 @@
     "dev:client": "npm run dev -w client",
     "dev:simulator": "npm run dev -w simulator",
     "dev:editor": "npm run dev -w editor",
+    "dev:studio": "npm run dev -w @socialsim/studio",
     "dev:lab": "npm run dev -w @socialsim/sim-lab",
     "typecheck": "npm run typecheck --workspaces --if-present"
   }

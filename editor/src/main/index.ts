@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { watch, type FSWatcher } from 'node:fs';
-import { fork, type ChildProcess } from 'node:child_process';
+import { fork, type ChildProcess, type ForkOptions } from 'node:child_process';
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 
 /** 编辑器后端端口（基础设施配置，与具体世界无关）。 */
@@ -22,8 +22,11 @@ function startBackend(): void {
   backend = fork(entry, [], {
     execPath,
     stdio: 'inherit',
+    // 由 studio（GUI 进程、无控制台）拉起编辑器时，fork 的 node 后端在 Windows 会另开一个控制台窗口；windowsHide 压掉。
+    // windowsHide 运行时经 fork→spawn 生效，@types/node 的 ForkOptions 未声明，故 cast。
+    windowsHide: true,
     env: { ...process.env, EDITOR_BACKEND_PORT: String(EDITOR_BACKEND_PORT) },
-  });
+  } as ForkOptions);
   backend.on('exit', (code) => {
     if (restarting) return; // 主动重启，静默
     console.error(`[editor-backend] exited with code ${code}`);

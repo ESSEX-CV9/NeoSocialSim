@@ -1,0 +1,49 @@
+@import 'tailwindcss';
+
+/* X / Twitter 同款深色配色（与 editor 一致）。 */
+:root {
+  --bg: #000;
+  --panel: #16181c;
+  --panel2: #0a0a0b;
+  --border: #2f3336;
+  --text: #e7e9ea;
+  --dim: #71767b;
+  --blue: #1d9bf0;
+  --green: #00ba7c;
+  --amber: #f5a623;
+  --red: #f4212e;
+  --chip: #202327;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 system-ui, 'Segoe UI', sans-serif;
+  overflow: hidden;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 6px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--dim);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
