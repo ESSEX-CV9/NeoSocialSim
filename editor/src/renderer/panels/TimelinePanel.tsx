@@ -4,7 +4,7 @@ import type { PostView, InteractionEvent, UserSummary, NarrativeEvent, Scheduled
 import { useSelectedBlock, setSelectedBlock, setSelectedStory } from '../state/selection.js';
 import { ACTION_COLOR, formatSimTime } from './trace-meta.js';
 import { Avatar } from './Avatar.js';
-import { CheckGlyph, Segmented, useI18n } from '@socialsim/ui';
+import { CheckGlyph, Checkbox, Segmented, useI18n } from '@socialsim/ui';
 import { type TimelineBlock, interactionKey, interactionToBlock, postToBlock, blockLabel, scheduledToBlock } from './timeline-model.js';
 import {
   AutoDirectorSection,
@@ -842,13 +842,9 @@ export function TimelinePanel(_props: PanelProps) {
           />
         </span>
         {dim === 'account' && (
-          <label
-            className="flex items-center gap-1 cursor-pointer text-(--text-dim) hover:text-(--text)"
-            title={t('timeline.longTail.title')}
-          >
-            <input type="checkbox" checked={showLongTail} onChange={(e) => setShowLongTail(e.target.checked)} />
+          <Checkbox checked={showLongTail} onChange={setShowLongTail} title={t('timeline.longTail.title')} className="text-(--text-dim)">
             {t('timeline.longTail')}{longTail.size ? `（${longTail.size}）` : ''}
-          </label>
+          </Checkbox>
         )}
         {dim === 'story' && (
           <button

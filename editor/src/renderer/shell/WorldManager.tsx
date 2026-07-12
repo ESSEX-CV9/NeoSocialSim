@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, useI18n } from '@socialsim/ui';
+import { Button, Checkbox, useI18n } from '@socialsim/ui';
 import { useActiveWorld } from '../hooks/useActiveWorld.js';
 
 /**
@@ -165,9 +165,9 @@ function CreateWorldDialog({ onClose, onCreated }: { onClose: () => void; onCrea
             <span className="text-(--text-dim)">{t('worldmenu.field.calendar')}</span>
             <input value={calendar} onChange={(e) => setCalendar(e.target.value)} spellCheck={false} className="ui-input w-full" />
           </label>
-          <label className="flex items-center gap-2 cursor-pointer text-(--text-dim)">
-            <input type="checkbox" checked={activate} onChange={(e) => setActivate(e.target.checked)} /> {t('worldmenu.activateNow')}
-          </label>
+          <Checkbox checked={activate} onChange={setActivate} className="text-(--text-dim)">
+            {t('worldmenu.activateNow')}
+          </Checkbox>
           {err && <p className="text-(--crit)">{err}</p>}
         </div>
         <div className="flex items-center gap-2 px-4 py-2.5 border-t border-(--border)">
