@@ -1,26 +1,26 @@
 import { useSyncExternalStore } from 'react';
+import type { SerializedDockview } from 'dockview-react';
 
 /**
- * 外壳布局态（自建外壳，取代 dockview 的 toJSON/fromJSON 与那套水合门闩）：
- * 当前工作区 + 每个工作区各栏的宽度与换格覆盖。跟随活动世界，落该世界
- * editor-layouts.json 的 last 字段（复用既有 /api/layouts 端点，无需改后端 schema）。
+ * 外壳布局态：当前工作区 + 每个工作区各自的 dockview 序列化布局（用户拖拽/分割/浮动后的排布）。
+ * 跟随活动世界，落该世界 editor-layouts.json 的 last 字段（复用既有 /api/layouts 端点）。
  * 模块级 pub/sub 单例，同 pools-bus / selection 范式。
+ *
+ * 与旧「自建栏」版的区别：不再存 panels/widths，改存整份 dockview 布局（toJSON 产物）。
+ * 缺省（某工作区无存档）即由 DockLayout 按 workspaces 定义现搭默认布局。
  */
 
-/** 单个工作区的用户覆盖：某栏被换成别的面板类型 / 某栏被拖过的宽度（px）。键=栏序号。 */
-export interface WorkspaceLayout {
-  panels: Record<number, string>;
-  widths: Record<number, number>;
-}
 export interface ShellState {
   /** 当前工作区 id（对应 workspaces 定义）。 */
   workspace: string;
-  /** 各工作区的覆盖（缺省即用工作区定义的默认）。 */
-  layouts: Record<string, WorkspaceLayout>;
+  /** 各工作区的 dockview 布局存档（缺省=用默认布局）。 */
+  dock: Record<string, SerializedDockview>;
+  /** 「恢复默认」计数：自增以令 DockLayout 重搭默认布局（key 变化触发重载）。 */
+  resetNonce: number;
 }
 
 const DEFAULT_WORKSPACE = 'overview';
-let state: ShellState = { workspace: DEFAULT_WORKSPACE, layouts: {} };
+let state: ShellState = { workspace: DEFAULT_WORKSPACE, dock: {}, resetNonce: 0 };
 let hydrated = false; // 加载完成前不写盘，免开机默认盖掉真实存档
 const listeners = new Set<() => void>();
 
@@ -37,21 +37,23 @@ function scheduleSave(): void {
   if (!hydrated) return;
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
+    // resetNonce 只是运行时信号，不入盘
+    const persisted = { workspace: state.workspace, dock: state.dock };
     void fetch(`${backend()}/api/layouts/last`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ last: state }),
+      body: JSON.stringify({ last: persisted }),
     }).catch(() => {
       /* 落盘失败不影响当前会话 */
     });
   }, 500);
 }
 
-function isShellState(v: unknown): v is ShellState {
-  return !!v && typeof v === 'object' && typeof (v as ShellState).workspace === 'string';
+function isShellState(v: unknown): v is { workspace: string; dock?: Record<string, SerializedDockview> } {
+  return !!v && typeof v === 'object' && typeof (v as { workspace?: unknown }).workspace === 'string';
 }
 
-/** 加载当前世界的外壳布局（GET /api/layouts 的 last）。旧 dockview 布局不兼容——识别不出即用默认。 */
+/** 加载当前世界的外壳布局（GET /api/layouts 的 last）。识别不出（旧格式）即用默认。 */
 export async function loadShellLayout(): Promise<void> {
   hydrated = false;
   try {
@@ -59,7 +61,7 @@ export async function loadShellLayout(): Promise<void> {
     if (res.ok) {
       const doc = (await res.json()) as { last?: unknown };
       if (isShellState(doc.last)) {
-        state = { workspace: doc.last.workspace, layouts: doc.last.layouts ?? {} };
+        state = { workspace: doc.last.workspace, dock: doc.last.dock ?? {}, resetNonce: state.resetNonce + 1 };
         emit();
       }
     }
@@ -76,37 +78,31 @@ export function setWorkspace(id: string): void {
   scheduleSave();
 }
 
-function patchLayout(ws: string, patch: (l: WorkspaceLayout) => WorkspaceLayout): void {
-  const cur = state.layouts[ws] ?? { panels: {}, widths: {} };
-  state = { ...state, layouts: { ...state.layouts, [ws]: patch(cur) } };
-  emit();
+/** DockLayout 在用户改动布局后回存该工作区的 dockview 序列化布局。 */
+export function saveDockLayout(ws: string, layout: SerializedDockview): void {
+  const firstOverride = !(ws in state.dock); // 只在首次产生覆盖时 emit，免拖拽期间刷屏重渲染
+  state = { ...state, dock: { ...state.dock, [ws]: layout } };
+  if (firstOverride) emit(); // 令「恢复默认」按钮从禁用→可点
   scheduleSave();
 }
 
-/** 换格：把某工作区某栏换成别的面板类型。 */
-export function setColumnPanel(ws: string, col: number, panel: string): void {
-  patchLayout(ws, (l) => ({ ...l, panels: { ...l.panels, [col]: panel } }));
+/** 取某工作区的布局存档（DockLayout 切换/挂载时读；无存档=用默认）。 */
+export function getDockLayout(ws: string): SerializedDockview | undefined {
+  return state.dock[ws];
 }
 
-/** 拖分隔条：设某工作区某栏宽度（px）。 */
-export function setColumnWidth(ws: string, col: number, width: number): void {
-  patchLayout(ws, (l) => ({ ...l, widths: { ...l.widths, [col]: Math.round(width) } }));
-}
-
-/** 恢复某工作区的默认布局：清掉它的换格/宽度覆盖，退回 workspaces 定义的默认三栏。 */
+/** 恢复某工作区的默认布局：清掉存档并自增 resetNonce 令 DockLayout 重搭默认。 */
 export function resetWorkspaceLayout(ws: string): void {
-  if (!state.layouts[ws]) return; // 本就是默认，无改动
-  const next = { ...state.layouts };
+  const next = { ...state.dock };
   delete next[ws];
-  state = { ...state, layouts: next };
+  state = { ...state, dock: next, resetNonce: state.resetNonce + 1 };
   emit();
   scheduleSave();
 }
 
-/** 某工作区当前是否有布局覆盖（供 UI 决定「恢复默认」是否可点）。 */
+/** 某工作区当前是否有布局存档（供 UI 决定「恢复默认」是否可点）。 */
 export function hasWorkspaceOverride(ws: string): boolean {
-  const l = state.layouts[ws];
-  return !!l && (Object.keys(l.panels).length > 0 || Object.keys(l.widths).length > 0);
+  return !!state.dock[ws];
 }
 
 export function useShellState(): ShellState {

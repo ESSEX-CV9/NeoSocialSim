@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { Button, Card, useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import type { SimulatorStatus } from '@socialsim/shared';
-import { btn, btnPrimary as btnActive } from '../ui.js';
 import { infoOn } from '../state/info-store.js';
 
 /** 活动世界时钟锚点：轮询拾取，本地按流速推算当前世界时间。 */
@@ -27,10 +27,11 @@ function formatSimTime(ms: number): string {
 }
 
 /**
- * 控制台：卡片栅格布局（对齐 docs/editor-mockup.html）。
- * 「当前世界」卡实时展示世界 + 时钟并提供时钟控制；其余卡（模拟器/快照/世界列表等）随对应功能落地再加。
+ * 控制台：卡片栅格。「当前世界」卡实时展示世界 + 时钟并提供时钟控制；「模拟器」卡显示运行态。
+ * 已按重构重建表现层：设计系统组件（Card/Button）+ 令牌 + 全 i18n；轮询/时钟逻辑复用。
  */
 export function ConsolePanel(_props: PanelProps) {
+  const { t } = useI18n();
   const anchorRef = useRef<Anchor | null>(null);
   const simRef = useRef<SimulatorStatus | null>(null);
   const [, rerender] = useState(0);
@@ -70,7 +71,7 @@ export function ConsolePanel(_props: PanelProps) {
     }
     void poll();
     const pollId = setInterval(() => void poll(), POLL_INTERVAL_MS);
-    const tickId = setInterval(() => rerender((t) => t + 1), TICK_INTERVAL_MS);
+    const tickId = setInterval(() => rerender((n) => n + 1), TICK_INTERVAL_MS);
     return () => {
       alive = false;
       clearInterval(pollId);
@@ -108,64 +109,67 @@ export function ConsolePanel(_props: PanelProps) {
   const currentSim = simNow();
   return (
     <div className="p-3.5">
-      {error && <p className="text-(--pink) text-sm mb-3">编辑器后端不可达：{error}</p>}
-      {!a && !error && <p className="text-(--dim) text-sm">连接中…</p>}
+      {error && <p className="text-(--crit) text-sm mb-3">{t('console.backendDown', { error })}</p>}
+      {!a && !error && <p className="text-(--text-dim) text-sm">{t('console.connecting')}</p>}
       {a && (
         <div className="grid grid-cols-2 gap-3">
-          <div className="bg-(--panel) border border-(--border) rounded-xl px-3.5 py-3">
+          <Card className="px-3.5 py-3">
             <h4 className="flex items-center gap-1.5 text-[13px] font-semibold mb-2">
-              <i className="ri-global-line" /> 当前世界
-              <span className="ml-auto font-normal text-(--dim) text-xs">{a.id}</span>
+              <i className="ri-global-line text-(--accent)" /> {t('console.world')}
+              <span className="ml-auto font-normal text-(--text-faint) text-xs">{a.id}</span>
             </h4>
-            <Kv k="名称" v={a.name} />
-            <Kv k="语言 / 分级" v={`${a.locale} / ${a.contentRating}`} />
-            <Kv k="模拟时间" v={<span className="font-mono tabular-nums">{formatSimTime(currentSim)}</span>} />
-            <Kv k="流速" v={
-              <span style={{ color: a.paused ? 'var(--amber)' : 'var(--green)' }}>
-                ×{a.scale} · {a.paused ? '已暂停' : '运行中'}
-              </span>
-            } />
+            <Kv k={t('console.kv.name')} v={a.name} />
+            <Kv k={t('console.kv.langRating')} v={`${a.locale} / ${a.contentRating}`} />
+            <Kv k={t('console.kv.simTime')} v={<span className="font-mono tabular-nums">{formatSimTime(currentSim)}</span>} />
+            <Kv
+              k={t('console.speed')}
+              v={
+                <span style={{ color: a.paused ? 'var(--warn)' : 'var(--good)' }}>
+                  ×{a.scale} · {a.paused ? t('console.paused') : t('console.running')}
+                </span>
+              }
+            />
 
             <div className="mt-3 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <button className={btn} onClick={() => void sendClock({ type: a.paused ? 'resume' : 'pause' })}>
-                  <i className={a.paused ? 'ri-play-line' : 'ri-pause-line'} /> {a.paused ? '恢复' : '暂停'}
-                </button>
-                <span className="text-(--dim) text-xs">流速</span>
+                <Button size="sm" icon={a.paused ? 'ri-play-line' : 'ri-pause-line'} onClick={() => void sendClock({ type: a.paused ? 'resume' : 'pause' })}>
+                  {a.paused ? t('console.resume') : t('console.pause')}
+                </Button>
+                <span className="text-(--text-dim) text-xs">{t('console.speed')}</span>
                 {SCALES.map((s) => (
-                  <button key={s} className={a.scale === s ? btnActive : btn} onClick={() => void sendClock({ type: 'setScale', scale: s })}>
+                  <Button key={s} variant={a.scale === s ? 'primary' : 'ghost'} size="sm" onClick={() => void sendClock({ type: 'setScale', scale: s })}>
                     ×{s}
-                  </button>
+                  </Button>
                 ))}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-(--dim) text-xs">跳转</span>
-                <button className={btn} onClick={() => void sendClock({ type: 'setTime', simTimeMs: Math.round(simNow() + 3_600_000) })}>
-                  <i className="ri-skip-forward-line" /> +1 时
-                </button>
-                <button className={btn} onClick={() => void sendClock({ type: 'setTime', simTimeMs: Math.round(simNow() + 86_400_000) })}>
-                  <i className="ri-skip-forward-line" /> +1 天
-                </button>
+                <span className="text-(--text-dim) text-xs">{t('console.jump')}</span>
+                <Button size="sm" icon="ri-skip-forward-line" onClick={() => void sendClock({ type: 'setTime', simTimeMs: Math.round(simNow() + 3_600_000) })}>
+                  {t('console.plus1h')}
+                </Button>
+                <Button size="sm" icon="ri-skip-forward-line" onClick={() => void sendClock({ type: 'setTime', simTimeMs: Math.round(simNow() + 86_400_000) })}>
+                  {t('console.plus1d')}
+                </Button>
               </div>
             </div>
-          </div>
+          </Card>
 
-          <div className="bg-(--panel) border border-(--border) rounded-xl px-3.5 py-3">
+          <Card className="px-3.5 py-3">
             <h4 className="flex items-center gap-1.5 text-[13px] font-semibold mb-2">
-              <i className="ri-cpu-line" /> 模拟器
+              <i className="ri-cpu-line text-(--accent)" /> {t('console.sim')}
               <span
                 className="ml-auto flex items-center gap-1.5 font-normal text-xs"
-                style={{ color: sim?.running ? 'var(--green)' : 'var(--dim)' }}
+                style={{ color: sim?.running ? 'var(--good)' : 'var(--text-faint)' }}
               >
-                <span className="w-1.5 h-1.5 rounded-full" style={{ background: sim?.running ? 'var(--green)' : 'var(--dim)' }} />
-                {sim?.running ? '运行中' : '未运行'}
+                <span className="w-1.5 h-1.5 rounded-full" style={{ background: sim?.running ? 'var(--good)' : 'var(--text-faint)' }} />
+                {sim?.running ? t('console.running') : t('console.simStopped')}
               </span>
             </h4>
-            <Kv k="正在驱动的世界" v={sim?.boundWorldId ?? '—'} />
-            <Kv k="被驱动账号" v={sim?.accountCount ?? 0} />
-            <Kv k="已推进步数" v={`${sim?.tickNumber ?? 0}`} info="模拟器每推进一小步算一步——数字一直在涨说明它在正常运转。" />
-            <Kv k="上次存档的世界" v={sim?.lastFlushedWorldId ?? '—'} info="切世界前，模拟器会把上一个世界的运行状态存盘，这里显示上次存的是哪个。" />
-          </div>
+            <Kv k={t('console.kv.boundWorld')} v={sim?.boundWorldId ?? '—'} />
+            <Kv k={t('console.kv.accounts')} v={sim?.accountCount ?? 0} />
+            <Kv k={t('console.kv.steps')} v={`${sim?.tickNumber ?? 0}`} info={t('console.kv.steps.info')} />
+            <Kv k={t('console.kv.lastFlush')} v={sim?.lastFlushedWorldId ?? '—'} info={t('console.kv.lastFlush.info')} />
+          </Card>
         </div>
       )}
     </div>
@@ -174,8 +178,8 @@ export function ConsolePanel(_props: PanelProps) {
 
 function Kv({ k, v, info }: { k: string; v: React.ReactNode; info?: string }) {
   return (
-    <div className="flex justify-between py-1 border-b border-[#15171b] text-xs">
-      <span className="text-(--dim)" {...(info ? { ...infoOn(info), style: { cursor: 'help' } } : {})}>{k}</span>
+    <div className="flex justify-between py-1 border-b border-(--border) text-xs">
+      <span className="text-(--text-dim)" {...(info ? { ...infoOn(info), style: { cursor: 'help' } } : {})}>{k}</span>
       <span>{v}</span>
     </div>
   );

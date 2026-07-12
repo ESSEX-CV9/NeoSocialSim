@@ -1,6 +1,6 @@
 import type { MediaView } from '@socialsim/shared';
 
-/** NPC 设计器各页签共享的取数助手与媒体 URL 拼装（视觉层的共享控件在 renderer/ui.tsx）。 */
+/** NPC 设计器各页签共享的取数助手与媒体 URL 拼装（视觉层的共享控件在 @socialsim/ui）。 */
 
 export const base = (): string => window.editor.backendUrl;
 

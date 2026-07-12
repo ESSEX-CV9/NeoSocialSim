@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Button, Checkbox, useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import { infoOn } from '../state/info-store.js';
 
@@ -6,6 +7,7 @@ import { infoOn } from '../state/info-store.js';
  * 确定性层调参面板（docs/editor-redesign.md §7）：分组浏览全局默认 tuning 值 + 世界级覆盖。
  * 全局默认（data/global-config/defaults.json）只读参考；改的是这个世界的覆盖（tuning.json，深合并盖默认）。
  * 留空 = 用默认；填了 = 这个世界用你的值。命名空间（mood/reaction/cascade…）分组折叠、可搜索、可只看已覆盖。
+ * 已按重构重建表现层：设计系统组件（Button/Checkbox/.ui-input）+ 令牌 + 全 i18n；数据逻辑复用。
  */
 
 type Leaf = { path: string[]; group: string; rel: string; def: unknown };
@@ -81,6 +83,7 @@ function displayValue(v: unknown): string {
 }
 
 export function TuningPanel(_props: PanelProps) {
+  const { t } = useI18n();
   const backend = window.editor.backendUrl;
   const [defaults, setDefaults] = useState<Record<string, unknown> | null>(null);
   const [overrides, setOverrides] = useState<Record<string, unknown>>({});
@@ -112,7 +115,7 @@ export function TuningPanel(_props: PanelProps) {
   const leaves = useMemo(() => (defaults ? flatten(defaults) : []), [defaults]);
   const groups = useMemo(() => [...new Set(leaves.map((l) => l.group))], [leaves]);
 
-  if (!defaults) return <div className="p-3 text-xs text-(--dim)">{err ?? '加载调参…'}</div>;
+  if (!defaults) return <div className="p-3 text-xs text-(--text-dim)">{err ?? t('tuning.loading')}</div>;
 
   const key = (l: Leaf): string => l.path.join('.');
   const overrideOf = (l: Leaf): unknown => getAt(overrides, l.path);
@@ -140,7 +143,7 @@ export function TuningPanel(_props: PanelProps) {
       const r = await fetch(`${backend}/api/tuning`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ overrides }),
       });
-      if (!r.ok) { const j = (await r.json().catch(() => ({}))) as { error?: string }; setErr(j.error ?? `保存失败 ${r.status}`); return; }
+      if (!r.ok) { const j = (await r.json().catch(() => ({}))) as { error?: string }; setErr(j.error ?? t('tuning.saveFail', { status: r.status })); return; }
       const d = (await r.json()) as { overrides?: Record<string, unknown> };
       setOverrides(d.overrides ?? {});
       setDrafts({});
@@ -155,30 +158,26 @@ export function TuningPanel(_props: PanelProps) {
 
   return (
     <div className="flex flex-col h-full text-(--text)">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border) text-xs">
-        <i className="ri-equalizer-line text-(--blue)" />
-        <span className="font-semibold">确定性调参</span>
-        <span className="text-(--dim)">{overriddenCount} 项已覆盖 / {leaves.length}</span>
-        <div className="flex items-center gap-1.5 bg-(--panel2) border border-(--border) rounded px-2 py-0.5 ml-2">
-          <i className="ri-search-line text-(--dim)" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜键名…" spellCheck={false} className="w-40 bg-transparent outline-none text-xs" />
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md text-xs">
+        <i className="ri-equalizer-line text-(--accent)" />
+        <span className="font-semibold">{t('tuning.title')}</span>
+        <span className="text-(--text-dim)">{t('tuning.overriddenCount', { n: overriddenCount, total: leaves.length })}</span>
+        <div className="flex items-center gap-1.5 bg-(--surface) border border-(--border) rounded px-2 py-0.5 ml-2">
+          <i className="ri-search-line text-(--text-dim)" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('tuning.search.ph')} spellCheck={false} className="w-40 bg-transparent outline-none text-xs" />
         </div>
-        <label className="flex items-center gap-1 cursor-pointer text-(--dim) hover:text-(--text)" {...infoOn('只显示这个世界改过（覆盖了默认）的项。')}>
-          <input type="checkbox" checked={onlyOverridden} onChange={(e) => setOnlyOverridden(e.target.checked)} /> 只看已覆盖
-        </label>
-        <button
-          onClick={() => void save()}
-          disabled={!dirty || saving}
-          className={`ml-auto px-2 py-0.5 rounded border cursor-pointer text-xs disabled:cursor-default ${dirty ? 'border-(--blue) text-(--blue) hover:bg-[#15202b]' : 'border-(--border) text-(--dim)'}`}
-        >
-          <i className="ri-save-line" /> {saving ? '保存中…' : dirty ? '保存' : '已保存'}
-        </button>
+        <span {...infoOn(t('tuning.onlyOverridden.info'))}>
+          <Checkbox checked={onlyOverridden} onChange={setOnlyOverridden}>{t('tuning.onlyOverridden')}</Checkbox>
+        </span>
+        <Button variant={dirty ? 'primary' : 'ghost'} size="sm" icon="ri-save-line" className="ml-auto" onClick={() => void save()} disabled={!dirty || saving}>
+          {saving ? t('tuning.saving') : dirty ? t('tuning.save') : t('tuning.saved')}
+        </Button>
       </div>
 
-      {err && <p className="px-3 py-1.5 text-(--pink) text-xs">{err}</p>}
+      {err && <p className="px-3 py-1.5 text-(--crit) text-xs">{err}</p>}
 
       <div className="flex-1 overflow-y-auto text-xs">
-        <p className="px-3 py-1.5 text-[11px] text-(--dim)">留空的用全局默认；填了值 = 这个世界用你的值（深合并覆盖）。</p>
+        <p className="px-3 py-1.5 text-[11px] text-(--text-dim)">{t('tuning.desc')}</p>
         {visibleGroups.map((g) => {
           const rows = visible.filter((l) => l.group === g);
           const isCollapsed = collapsed.has(g);
@@ -187,11 +186,11 @@ export function TuningPanel(_props: PanelProps) {
             <div key={g} className="border-b border-(--border)">
               <button
                 onClick={() => setCollapsed((s) => { const n = new Set(s); n.has(g) ? n.delete(g) : n.add(g); return n; })}
-                className="flex items-center gap-1.5 w-full px-3 py-1.5 text-left bg-(--panel2) hover:bg-[#1a1d22] cursor-pointer sticky top-0 z-10"
+                className="flex items-center gap-1.5 w-full px-3 py-1.5 text-left bg-(--glass-2) backdrop-blur-md hover:bg-(--surface) cursor-pointer sticky top-0 z-10 transition-colors"
               >
                 <i className={isCollapsed ? 'ri-arrow-right-s-line' : 'ri-arrow-down-s-line'} />
                 <span className="font-semibold">{g}</span>
-                <span className="text-(--dim)">{rows.length}{gOverridden ? ` · ${gOverridden} 覆盖` : ''}</span>
+                <span className="text-(--text-dim)">{rows.length}{gOverridden ? t('tuning.overriddenSuffix', { n: gOverridden }) : ''}</span>
               </button>
               {!isCollapsed && rows.map((l) => {
                 const ov = overrideOf(l);
@@ -200,10 +199,10 @@ export function TuningPanel(_props: PanelProps) {
                 const raw = drafts[k] ?? (overridden ? displayValue(ov) : '');
                 const invalid = raw.trim() !== '' && parseInput(raw, l.def) === INVALID;
                 return (
-                  <div key={k} className="flex items-center gap-2 px-3 py-1 hover:bg-[#15171b]">
+                  <div key={k} className="flex items-center gap-2 px-3 py-1 hover:bg-(--surface) transition-colors">
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-mono text-[11px]" title={k}>{l.rel}</div>
-                      <div className="text-(--dim) text-[10px]">默认 <span className="font-mono">{displayValue(l.def)}</span></div>
+                      <div className="text-(--text-dim) text-[10px]">{t('tuning.default')} <span className="font-mono">{displayValue(l.def)}</span></div>
                     </div>
                     <input
                       value={raw}
@@ -212,14 +211,14 @@ export function TuningPanel(_props: PanelProps) {
                       onKeyDown={(e) => { if (e.key === 'Enter') { commitEdit(l, (e.target as HTMLInputElement).value); (e.target as HTMLInputElement).blur(); } }}
                       placeholder={displayValue(l.def)}
                       spellCheck={false}
-                      title={typeof l.def === 'boolean' ? '填 true / false（留空=默认）' : Array.isArray(l.def) || (l.def !== null && typeof l.def === 'object') ? '填 JSON（留空=默认）' : '留空=默认'}
-                      className={`w-40 shrink-0 bg-(--panel) border rounded px-1.5 py-0.5 font-mono text-[11px] tabular-nums outline-none ${invalid ? 'border-(--pink)' : overridden ? 'border-(--blue)' : 'border-(--border)'} focus:border-(--blue)`}
+                      title={typeof l.def === 'boolean' ? t('tuning.hint.boolean') : Array.isArray(l.def) || (l.def !== null && typeof l.def === 'object') ? t('tuning.hint.json') : t('tuning.hint.empty')}
+                      className={`w-40 shrink-0 bg-(--surface) border rounded px-1.5 py-0.5 font-mono text-[11px] tabular-nums outline-none ${invalid ? 'border-(--crit)' : overridden ? 'border-(--accent)' : 'border-(--border)'} focus:border-(--accent)`}
                     />
                     <button
                       onClick={() => { setOverrides((prev) => deleteAt(prev, l.path)); setDrafts((d) => { const n = { ...d }; delete n[k]; return n; }); setDirty(true); }}
                       disabled={!overridden}
-                      title="恢复默认"
-                      className="text-(--dim) hover:text-(--text) cursor-pointer disabled:opacity-25 disabled:cursor-default"
+                      title={t('tuning.restoreDefault')}
+                      className="text-(--text-dim) hover:text-(--text) cursor-pointer disabled:opacity-25 disabled:cursor-default"
                     >
                       <i className="ri-arrow-go-back-line text-[13px]" />
                     </button>
@@ -229,7 +228,7 @@ export function TuningPanel(_props: PanelProps) {
             </div>
           );
         })}
-        {visible.length === 0 && <p className="px-3 py-4 text-(--dim)">没有匹配的项。</p>}
+        {visible.length === 0 && <p className="px-3 py-4 text-(--text-dim)">{t('tuning.noMatch')}</p>}
       </div>
     </div>
   );

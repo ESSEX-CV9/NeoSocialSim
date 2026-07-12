@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Segmented, useI18n } from '@socialsim/ui';
 import type { PanelProps } from '../types.js';
 import {
   ALIGNMENT_NAMES,
@@ -13,7 +14,6 @@ import {
 import { useNpcProfiles } from '../../state/npc-bus.js';
 import { useFocusNpc, setFocusNpc } from '../../state/focus-store.js';
 import { api, base } from '../npc/ui.js';
-import { btn, btnPrimary, input } from '../../ui.js';
 import { BandEditor } from './BandEditor.js';
 import { DefCard } from './DefCard.js';
 import { buildKnownRefs, traitRange, type RefEntry } from './expr-utils.js';
@@ -24,6 +24,7 @@ import { buildKnownRefs, traitRange, type RefEntry } from './expr-utils.js';
  * 右=运作设置卡（注册表参数）+ 横标尺分档（选中档可拖边界）+ 档编辑区（档名/行为指导/结构化例帖/三字段/扩展段）。
  * 作用域：全局默认（写世界的"一般人"）/ 角色覆盖（维度级跟随/覆盖 + 对指定某人的专属关系档）。
  * 覆盖粒度=整条维度（数据模型如此：覆盖整条替换该维度的分档表）。
+ * 已按重构重建表现层：设计系统组件 + 令牌 + 全 i18n；数据读写逻辑复用。
  */
 
 type Group = 'alignment' | 'traits' | 'mood' | 'rel';
@@ -37,16 +38,10 @@ interface Item {
   custom?: boolean;
 }
 
-const GROUP_LABELS: Record<Group, string> = {
-  alignment: '善恶 / 秩序（档案双轴）',
-  traits: '性格细项（基本不变）',
-  mood: '心情与参数（随模拟实时变）',
-  rel: '关系（按人写材料）',
-};
-
 const deepCopy = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 export function BridgePanel(_props: PanelProps) {
+  const { t } = useI18n();
   const { profiles } = useNpcProfiles();
   const [scope, setScope] = useState<'global' | 'npc'>('global');
   // 选中的角色走跨面板焦点 store——与 NPC 设计器同步（同工作区列表选谁，这里就编谁的材料）。
@@ -64,6 +59,13 @@ export function BridgePanel(_props: PanelProps) {
   const [busy, setBusy] = useState(false);
   const [pickOpen, setPickOpen] = useState(false);
 
+  const GROUP_LABELS: Record<Group, string> = {
+    alignment: t('bridge.group.alignment'),
+    traits: t('bridge.group.traits'),
+    mood: t('bridge.group.mood'),
+    rel: t('bridge.group.rel'),
+  };
+
   async function loadAll(): Promise<void> {
     try {
       const [g, o, p] = await Promise.all([
@@ -75,7 +77,7 @@ export function BridgePanel(_props: PanelProps) {
       setOvAll(o ?? {});
       setParams(p);
     } catch (e) {
-      setMsg(`读取失败：${String(e)}`);
+      setMsg(t('bridge.loadFail', { e: String(e) }));
     }
   }
   async function reloadParams(): Promise<void> {
@@ -178,10 +180,10 @@ export function BridgePanel(_props: PanelProps) {
       else if (ctx === 'target') res = await api(`/api/relations/${encodeURIComponent(handle)}/${encodeURIComponent(relTarget)}`, 'PUT', relMap[relTarget] ?? {});
       else res = await api(`/api/persona-overrides/${encodeURIComponent(handle)}`, 'PUT', ovAll[handle] ?? {});
       setMsg(res.ok
-        ? ctx === 'global' ? '已保存全局默认' : ctx === 'target' ? `已保存对 @${relTarget} 的关系档` : '已保存角色覆盖'
-        : `保存失败：${res.status}`);
+        ? ctx === 'global' ? t('bridge.saved.global') : ctx === 'target' ? t('bridge.saved.target', { target: relTarget }) : t('bridge.saved.override')
+        : t('bridge.saveFail', { status: res.status }));
     } catch (e) {
-      setMsg(`保存失败：${String(e)}`);
+      setMsg(t('bridge.saveFail', { status: String(e) }));
     } finally {
       setBusy(false);
     }
@@ -221,7 +223,7 @@ export function BridgePanel(_props: PanelProps) {
     [items],
   );
 
-  if (!gcfg || !params || !cur) return <div className="p-3 text-sm text-(--dim)">{msg ?? '加载下行桥配置…'}</div>;
+  if (!gcfg || !params || !cur) return <div className="p-3 text-sm text-(--text-dim)">{msg ?? t('bridge.loading')}</div>;
 
   const relTargets = Object.keys(relMap);
   const tryValue = tryV ?? (cur.range[0] + cur.range[1]) / 2;
@@ -231,35 +233,36 @@ export function BridgePanel(_props: PanelProps) {
   return (
     <div className="flex h-full text-(--text) text-sm">
       {/* ─── 左：参数列表 ─── */}
-      <div className="w-56 shrink-0 border-r border-(--border) overflow-y-auto py-2 flex flex-col">
+      <div className="w-56 shrink-0 border-r border-(--border) bg-(--glass-2) backdrop-blur-md overflow-y-auto py-2 flex flex-col">
         {(['alignment', 'traits', 'mood', 'rel'] as Group[]).map((g) => (
           <div key={g}>
-            <div className="px-3 pt-2 pb-1 text-[11px] text-(--dim) tracking-wide">{GROUP_LABELS[g]}</div>
+            <div className="px-3 pt-2 pb-1 text-[11px] text-(--text-dim) tracking-wide">{GROUP_LABELS[g]}</div>
             {g === 'rel' && scope === 'npc' ? (
               <>
-                {[{ id: '*', label: '任何人', fb: true }, ...relTargets.map((t) => ({ id: t, label: `@${t}`, fb: false }))].map((t) => {
-                  const on = sel.group === 'rel' && relTarget === t.id;
-                  const has = t.id === '*'
+                {[{ id: '*', label: t('bridge.anyone'), fb: true }, ...relTargets.map((tg) => ({ id: tg, label: `@${tg}`, fb: false }))].map((tg) => {
+                  const on = sel.group === 'rel' && relTarget === tg.id;
+                  const has = tg.id === '*'
                     ? Object.values(ov.rel ?? {}).some((b) => !!b?.length)
-                    : Object.values(relMap[t.id] ?? {}).some((b) => !!b?.length);
+                    : Object.values(relMap[tg.id] ?? {}).some((b) => !!b?.length);
                   return (
                     <div
-                      key={t.id}
-                      className={`flex items-center gap-2 pl-6 pr-3 py-1.5 cursor-pointer hover:bg-[#1a1d22] ${on ? 'bg-[#15202b] shadow-[inset_3px_0_0_var(--blue)]' : ''}`}
-                      onClick={() => { setSel({ group: 'rel', key: 'affinity' }); setRelTarget(t.id); setBandIdx(0); setTryV(null); }}
+                      key={tg.id}
+                      className={`flex items-center gap-2 pl-6 pr-3 py-1.5 cursor-pointer transition-colors ${on ? 'text-(--accent)' : 'hover:bg-(--surface)'}`}
+                      style={on ? { background: 'color-mix(in oklab, var(--accent) 14%, transparent)' } : undefined}
+                      onClick={() => { setSel({ group: 'rel', key: 'affinity' }); setRelTarget(tg.id); setBandIdx(0); setTryV(null); }}
                     >
-                      <span className="w-1.5 h-1.5 rounded-full shrink-0" style={has ? { background: 'var(--green)' } : { border: '1px solid var(--border)' }} />
-                      <span className="flex-1 truncate text-xs">{t.label}</span>
-                      {t.fb && <span className="text-[10px] text-(--dim) border border-(--border) rounded px-1">兜底模板</span>}
+                      <span className="w-1.5 h-1.5 rounded-full shrink-0" style={has ? { background: 'var(--good)' } : { border: '1px solid var(--border)' }} />
+                      <span className="flex-1 truncate text-xs">{tg.label}</span>
+                      {tg.fb && <span className="text-[10px] text-(--text-faint) border border-(--border) rounded px-1">{t('bridge.fallbackTag')}</span>}
                     </div>
                   );
                 })}
                 <div
-                  className="flex items-center gap-2 pl-6 pr-3 py-1.5 cursor-pointer text-(--blue) text-xs hover:bg-[#1a1d22]"
+                  className="flex items-center gap-2 pl-6 pr-3 py-1.5 cursor-pointer text-(--accent) text-xs hover:bg-(--surface) transition-colors"
                   onClick={() => setPickOpen(true)}
                 >
-                  <span className="w-1.5 h-1.5 rounded-full border border-dashed border-(--blue) shrink-0" />
-                  + 指定某人…
+                  <span className="w-1.5 h-1.5 rounded-full border border-dashed border-(--accent) shrink-0" />
+                  {t('bridge.pickSomeone')}
                 </div>
               </>
             ) : (
@@ -270,63 +273,61 @@ export function BridgePanel(_props: PanelProps) {
                 return (
                   <div
                     key={x.key}
-                    className={`flex items-center gap-2 px-3 py-1.5 cursor-pointer hover:bg-[#1a1d22] ${on ? 'bg-[#15202b] shadow-[inset_3px_0_0_var(--blue)]' : ''}`}
+                    className={`flex items-center gap-2 px-3 py-1.5 cursor-pointer transition-colors ${on ? 'text-(--accent)' : 'hover:bg-(--surface)'}`}
+                    style={on ? { background: 'color-mix(in oklab, var(--accent) 14%, transparent)' } : undefined}
                     onClick={() => { setSel({ group: x.group, key: x.key }); setRelTarget('*'); setBandIdx(0); setTryV(null); }}
                   >
-                    <span className="w-1.5 h-1.5 rounded-full shrink-0" style={ovHas ? { background: 'var(--amber)' } : gb ? { background: 'var(--green)' } : { border: '1px solid var(--border)' }} />
+                    <span className="w-1.5 h-1.5 rounded-full shrink-0" style={ovHas ? { background: 'var(--warn)' } : gb ? { background: 'var(--good)' } : { border: '1px solid var(--border)' }} />
                     <span className="flex-1 truncate text-xs">
                       {x.zh}
-                      {x.custom && <span className="ml-1 text-[10px] text-(--amber) border border-(--amber) rounded px-1">自定义</span>}
-                      {x.group === 'rel' && <span className="ml-1 text-[10px] text-(--dim) border border-(--border) rounded px-1">通用模板</span>}
+                      {x.custom && <span className="ml-1 text-[10px] text-(--warn) border border-(--warn) rounded px-1">{t('bridge.customTag')}</span>}
+                      {x.group === 'rel' && <span className="ml-1 text-[10px] text-(--text-faint) border border-(--border) rounded px-1">{t('bridge.genericTag')}</span>}
                     </span>
-                    <span className="text-[10px] text-(--dim) font-mono">{x.key}</span>
+                    <span className="text-[10px] text-(--text-faint) font-mono">{x.key}</span>
                   </div>
                 );
               })
             )}
           </div>
         ))}
-        <div className="px-3 py-3 text-[11px] text-(--dim) leading-relaxed">
-          新增/管理参数在 <b className="text-(--text)">搭世界 → 参数定义</b>（世界级配置）。这里只写各参数各档的说话材料。
+        <div className="px-3 py-3 text-[11px] text-(--text-dim) leading-relaxed">
+          {t('bridge.footer.pre')}<b className="text-(--text)">{t('bridge.footer.bold')}</b>{t('bridge.footer.post')}
         </div>
       </div>
 
       {/* ─── 右：工作区 ─── */}
       <div className="flex-1 min-w-0 overflow-y-auto">
         {/* 顶条：作用域 + 角色 + 保存 */}
-        <div className="sticky top-0 z-10 bg-(--panel) border-b border-(--border) px-3 py-2 flex items-center gap-2">
-          <div className="flex rounded-lg overflow-hidden border border-(--border)">
-            {(['global', 'npc'] as const).map((s) => (
-              <button
-                key={s}
-                className={`px-3 py-1 text-xs cursor-pointer ${scope === s ? 'bg-(--blue) text-white' : 'bg-(--chip) text-(--text)'}`}
-                onClick={() => { setScope(s); setBandIdx(0); }}
-              >
-                {s === 'global' ? '全局默认' : '角色覆盖'}
-              </button>
-            ))}
-          </div>
+        <div className="sticky top-0 z-10 bg-(--glass-2) backdrop-blur-md border-b border-(--border) px-3 py-2 flex items-center gap-2">
+          <Segmented
+            value={scope}
+            onChange={(s) => { setScope(s); setBandIdx(0); }}
+            options={[
+              { value: 'global', label: t('bridge.scope.global') },
+              { value: 'npc', label: t('bridge.scope.npc') },
+            ]}
+          />
           {scope === 'npc' && (
-            <select className={input} value={handle} onChange={(e) => { setFocusNpc(e.target.value); setRelTarget('*'); setBandIdx(0); }}>
+            <select className="ui-input" value={handle} onChange={(e) => { setFocusNpc(e.target.value); setRelTarget('*'); setBandIdx(0); }}>
               {(profiles ?? []).map((p) => <option key={p.handle} value={p.handle}>@{p.handle}</option>)}
             </select>
           )}
-          <span className="text-[11px] text-(--dim)">
-            {scope === 'global' ? '改这里影响所有角色——写的是这个世界的一般人到了各档会怎样' : '只有已覆盖的维度是这个角色专属，其余跟全局'}
+          <span className="text-[11px] text-(--text-dim)">
+            {scope === 'global' ? t('bridge.scope.hint.global') : t('bridge.scope.hint.npc')}
           </span>
-          <button className={`${btnPrimary} ml-auto`} disabled={busy || ctx === 'follow'} onClick={() => void save()}>
-            {ctx === 'global' ? '保存全局' : ctx === 'target' ? '保存关系档' : '保存角色覆盖'}
-          </button>
-          {msg && <span className="text-[11px] text-(--dim)">{msg}</span>}
+          <Button variant="primary" size="sm" className="ml-auto" disabled={busy || ctx === 'follow'} onClick={() => void save()}>
+            {ctx === 'global' ? t('bridge.save.global') : ctx === 'target' ? t('bridge.save.target') : t('bridge.save.override')}
+          </Button>
+          {msg && <span className="text-[11px] text-(--text-dim)">{msg}</span>}
         </div>
 
         <div className="p-3 space-y-3">
           {/* 参数头 + 运作设置 */}
           <div className="flex items-baseline gap-2">
             <span className="text-base font-bold">{cur.zh}</span>
-            <span className="text-[11px] text-(--dim) font-mono">{cur.key}</span>
-            <span className="text-[11px] text-(--dim)">范围 {cur.range[0]} ~ {cur.range[1]}</span>
-            <button className={`${btn} ml-auto`} onClick={addBand}>+ 加一档</button>
+            <span className="text-[11px] text-(--text-dim) font-mono">{cur.key}</span>
+            <span className="text-[11px] text-(--text-dim)">{t('bridge.rangeLabel', { lo: cur.range[0], hi: cur.range[1] })}</span>
+            <Button size="sm" icon="ri-add-line" className="ml-auto" onClick={addBand}>{t('bridge.addBand')}</Button>
           </div>
           {cur.group === 'mood' && mergedEntry && (
             <DefCard
@@ -339,56 +340,50 @@ export function BridgePanel(_props: PanelProps) {
             />
           )}
           {cur.group !== 'mood' && (
-            <div className="text-[11px] text-(--dim)">
+            <div className="text-[11px] text-(--text-dim)">
               {cur.group === 'rel'
-                ? '关系数值由关系系统按互动维护——好感是态度冷热，熟悉度是处了多深（随互动累积、随时间衰减）。这里只写"数值到了哪一档该怎么演"。'
+                ? t('bridge.hint.rel')
                 : cur.group === 'alignment'
-                  ? '双轴是档案静态值（NPC 设计器数值页设置），这里只写各档的表现材料。'
-                  : '性格细项由双轴派生（可在 NPC 设计器覆盖），这里只写各档的表现材料。'}
+                  ? t('bridge.hint.alignment')
+                  : t('bridge.hint.traits')}
             </div>
           )}
 
           {/* 关系维度切换（角色作用域下左栏是"人"，维度在这里切） */}
           {isRel && scope === 'npc' && (
             <div className="flex items-center gap-2">
-              <span className="text-[11px] text-(--dim)">维度</span>
-              <div className="flex rounded-lg overflow-hidden border border-(--border)">
-                {REL_NAMES.map((r) => (
-                  <button
-                    key={r.key}
-                    className={`px-2.5 py-1 text-[11px] cursor-pointer ${sel.key === r.key ? 'bg-(--blue) text-white' : 'bg-(--chip) text-(--text)'}`}
-                    onClick={() => { setSel({ group: 'rel', key: r.key }); setBandIdx(0); setTryV(null); }}
-                  >
-                    {r.zh}
-                  </button>
-                ))}
-              </div>
+              <span className="text-[11px] text-(--text-dim)">{t('bridge.dimension')}</span>
+              <Segmented
+                value={sel.key}
+                onChange={(k) => { setSel({ group: 'rel', key: k }); setBandIdx(0); setTryV(null); }}
+                options={REL_NAMES.map((r) => ({ value: r.key, label: r.zh }))}
+              />
             </div>
           )}
 
           {/* 关系语境行 */}
           {isRel && (
-            <div className="text-[11px] text-(--dim)">
+            <div className="text-[11px] text-(--text-dim)">
               {scope === 'global'
-                ? '全局层不指名任何人——写的是「这个世界一般人对各好感档的人什么态度」。要写对具体某人，切「角色覆盖」、在左栏点那个人。'
+                ? t('bridge.rel.ctx.global')
                 : relTarget === '*'
-                  ? <>正在写：<b className="text-(--text)">@{handle} 对「任何人」的兜底模板</b>——没写专属档的人都用这套；再没有才落到全局。</>
-                  : <>正在写：<b className="text-(--text)">@{handle} → @{relTarget}</b> 的专属关系。切法可与兜底完全不同；没写到的情况回落「任何人」→ 全局。</>}
+                  ? <>{t('bridge.rel.ctx.anyPre')}<b className="text-(--text)">{t('bridge.rel.ctx.anyBold', { handle })}</b>{t('bridge.rel.ctx.anyPost')}</>
+                  : <>{t('bridge.rel.ctx.targetPre')}<b className="text-(--text)">{t('bridge.rel.ctx.targetBold', { handle, target: relTarget })}</b>{t('bridge.rel.ctx.targetPost')}</>}
             </div>
           )}
 
           {/* 跟随/覆盖开关（角色作用域、非指定对象） */}
           {scope === 'npc' && ctx !== 'target' && (
             <div className="flex items-center gap-2">
-              <div className="flex rounded-lg overflow-hidden border border-(--border)">
-                <button className={`px-2.5 py-1 text-[11px] cursor-pointer ${ctx === 'follow' ? 'bg-(--panel2) text-(--text)' : 'bg-(--chip) text-(--dim)'}`} onClick={clearOverride}>
-                  跟随全局
-                </button>
-                <button className={`px-2.5 py-1 text-[11px] cursor-pointer ${ctx === 'override' ? 'bg-(--amber) text-black font-semibold' : 'bg-(--chip) text-(--dim)'}`} onClick={toOverride}>
-                  本角色覆盖
-                </button>
-              </div>
-              {ctx === 'follow' && <span className="text-[11px] text-(--dim)">此维度跟随全局（下方只读）。点「本角色覆盖」以全局为底稿开写专属版本——覆盖粒度是整条维度。</span>}
+              <Segmented
+                value={ctx === 'override' ? 'override' : 'follow'}
+                onChange={(v) => (v === 'override' ? toOverride() : clearOverride())}
+                options={[
+                  { value: 'follow', label: t('bridge.followGlobal') },
+                  { value: 'override', label: t('bridge.override') },
+                ]}
+              />
+              {ctx === 'follow' && <span className="text-[11px] text-(--text-dim)">{t('bridge.follow.hint')}</span>}
             </div>
           )}
 
@@ -404,29 +399,29 @@ export function BridgePanel(_props: PanelProps) {
           />
           {/* 试值 */}
           <div className="flex items-center gap-2">
-            <span className="text-[11px] text-(--dim) shrink-0">试一个值</span>
+            <span className="text-[11px] text-(--text-dim) shrink-0">{t('bridge.tryValue')}</span>
             <input
               type="range"
-              className="flex-1 accent-(--green)"
+              className="flex-1 accent-(--good)"
               min={cur.range[0]} max={cur.range[1]} step={cur.range[1] - cur.range[0] <= 1 ? 0.01 : 1}
               value={tryValue}
               onChange={(e) => setTryV(Number(e.target.value))}
             />
-            <span className="w-12 text-right tabular-nums text-xs" style={{ color: 'var(--green)' }}>
+            <span className="w-12 text-right tabular-nums text-xs" style={{ color: 'var(--good)' }}>
               {cur.range[1] - cur.range[0] <= 1 ? tryValue.toFixed(2) : Math.round(tryValue)}
             </span>
-            <span className="text-[11px] text-(--dim)">绿框 = 此值命中的档</span>
+            <span className="text-[11px] text-(--text-dim)">{t('bridge.tryHint')}</span>
           </div>
 
           {/* 档编辑 */}
           {bands.length === 0 ? (
-            <div className="text-center py-8 text-(--dim)">
+            <div className="text-center py-8 text-(--text-dim)">
               <div className="mb-2">
                 {ctx === 'target'
-                  ? `对 @${relTarget} 还没有专属分档——没有就用「任何人」的，再没有用全局。`
-                  : `「${cur.zh}」${ctx === 'override' ? '的角色覆盖' : ''}还没有分档——没分档 = 数值只驱动引擎，不产生提示词材料。`}
+                  ? t('bridge.empty.target', { target: relTarget })
+                  : t('bridge.empty.dim', { name: cur.zh, suffix: ctx === 'override' ? t('bridge.empty.overrideSuffix') : '' })}
               </div>
-              <button className={btnPrimary} onClick={addBand}>切第一档（先覆盖整个范围）</button>
+              <Button variant="primary" size="sm" onClick={addBand}>{t('bridge.cutFirst')}</Button>
             </div>
           ) : band ? (
             <BandEditor
@@ -436,7 +431,7 @@ export function BridgePanel(_props: PanelProps) {
               onDelete={() => deleteBand(bandIdx)}
             />
           ) : (
-            <div className="text-(--dim) text-xs">点标尺上的一档开始编辑。</div>
+            <div className="text-(--text-dim) text-xs">{t('bridge.pickBand')}</div>
           )}
         </div>
       </div>
@@ -444,10 +439,10 @@ export function BridgePanel(_props: PanelProps) {
       {pickOpen && (
         <AccountPicker
           exclude={[handle, ...relTargets]}
-          onPick={(t) => {
-            setRelMap((prev) => ({ ...prev, [t]: { affinity: [] } }));
+          onPick={(tg) => {
+            setRelMap((prev) => ({ ...prev, [tg]: { affinity: [] } }));
             setSel({ group: 'rel', key: 'affinity' });
-            setRelTarget(t);
+            setRelTarget(tg);
             setBandIdx(0);
             setPickOpen(false);
           }}
@@ -470,6 +465,7 @@ function Ruler({
   onSelect: (i: number) => void;
   onChange: (b: PersonaBand[]) => void;
 }) {
+  const { t } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
   const [lo, hi] = range;
   const pct = (v: number): number => ((v - lo) / (hi - lo)) * 100;
@@ -525,7 +521,7 @@ function Ruler({
       {/* 尺体 56px：8px 上留白 + 40px 档块（对齐 docs/下行桥编辑-mockup.html 的 .ruler/.rband） */}
       <div ref={ref} className="relative select-none" style={{ height: 56 }}>
         {/* 凹陷轨道：未被档覆盖的区间可读（空档=不产材料） */}
-        <div className="absolute rounded-lg" style={{ left: 0, right: 0, top: 8, height: 40, background: 'var(--panel2)' }} />
+        <div className="absolute rounded-lg" style={{ left: 0, right: 0, top: 8, height: 40, background: 'var(--surface)' }} />
         {bands.map((b, i) => {
           const bLo = b.min ?? lo;
           const bHi = b.max ?? hi;
@@ -541,14 +537,14 @@ function Ruler({
                 height: 40,
                 padding: '0 8px',
                 borderRadius: 8,
-                border: `1px solid ${on ? 'var(--blue)' : 'var(--border)'}`,
-                background: on ? '#15202b' : 'var(--chip)',
-                boxShadow: i === hitIdx ? 'inset 0 0 0 2px var(--green)' : undefined,
+                border: `1px solid ${on ? 'var(--accent)' : 'var(--border)'}`,
+                background: on ? 'color-mix(in oklab, var(--accent) 14%, transparent)' : 'var(--card)',
+                boxShadow: i === hitIdx ? 'inset 0 0 0 2px var(--good)' : undefined,
               }}
               onClick={() => onSelect(i)}
             >
-              <div className="text-xs font-semibold truncate">{b.name?.trim() || '（未命名档）'}</div>
-              <div className="text-[10px] text-(--dim) tabular-nums truncate">{fmt(bLo)} ~ {fmt(bHi)}</div>
+              <div className="text-xs font-semibold truncate">{b.name?.trim() || t('bridge.unnamedBand')}</div>
+              <div className="text-[10px] text-(--text-faint) tabular-nums truncate">{fmt(bLo)} ~ {fmt(bHi)}</div>
             </div>
           );
         })}
@@ -561,14 +557,14 @@ function Ruler({
               className="absolute z-10 group flex justify-center cursor-ew-resize"
               style={{ left: `calc(${pct(v)}% - 5.5px)`, top: 2, height: 52, width: 11 }}
               onMouseDown={(e) => dragEdge(selIdx, edge, e)}
-              title="拖动调整边界"
+              title={t('bridge.dragBoundary')}
             >
-              <span className="w-0.75 rounded bg-(--dim) group-hover:bg-(--blue)" />
+              <span className="w-0.75 rounded bg-(--text-dim) group-hover:bg-(--accent)" />
             </div>
           );
         })}
       </div>
-      <div className="relative h-4 text-[10px] text-(--dim) tabular-nums">
+      <div className="relative h-4 text-[10px] text-(--text-faint) tabular-nums">
         {[0, 1, 2, 3, 4].map((k) => (
           <span key={k} className="absolute -translate-x-1/2" style={{ left: `${k * 25}%` }}>
             {fmt(lo + ((hi - lo) * k) / 4)}
@@ -581,6 +577,7 @@ function Ruler({
 
 /** 指定某人：账号选择弹窗（roster 来自编辑器后端代理的公开账号列表）。 */
 function AccountPicker({ exclude, onPick, onClose }: { exclude: string[]; onPick: (handle: string) => void; onClose: () => void }) {
+  const { t } = useI18n();
   const [q, setQ] = useState('');
   const [users, setUsers] = useState<{ handle: string; displayName: string }[] | null>(null);
   useEffect(() => {
@@ -594,27 +591,26 @@ function AccountPicker({ exclude, onPick, onClose }: { exclude: string[]; onPick
   );
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center" onClick={onClose}>
-      <div className="w-96 max-h-[80vh] bg-(--panel) border border-(--border) rounded-xl p-4 flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
-        <div className="font-semibold text-sm">指定某人 · 选择账号</div>
-        <input className={`${input} w-full`} autoFocus placeholder="搜索昵称 / @handle…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="w-96 max-h-[80vh] bg-(--surface) border border-(--border) rounded-xl shadow-xl p-4 flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+        <div className="font-semibold text-sm">{t('bridge.picker.title')}</div>
+        <input className="ui-input w-full" autoFocus placeholder={t('bridge.picker.ph')} value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="overflow-y-auto space-y-0.5">
-          {users === null && <div className="text-(--dim) text-xs p-2">加载账号…</div>}
+          {users === null && <div className="text-(--text-dim) text-xs p-2">{t('bridge.picker.loading')}</div>}
           {list.map((u) => (
-            <div key={u.handle} className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-[#1a1d22]" onClick={() => onPick(u.handle)}>
-              <span className="w-8 h-8 rounded-full bg-(--chip) border border-(--border) flex items-center justify-center font-bold text-xs shrink-0">
+            <div key={u.handle} className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-(--surface) transition-colors" onClick={() => onPick(u.handle)}>
+              <span className="w-8 h-8 rounded-full bg-(--card) border border-(--border) flex items-center justify-center font-bold text-xs shrink-0">
                 {u.displayName?.[0] ?? u.handle[0]}
               </span>
               <span>
                 <div className="text-xs font-semibold">{u.displayName}</div>
-                <div className="text-[11px] text-(--dim)">@{u.handle}</div>
+                <div className="text-[11px] text-(--text-dim)">@{u.handle}</div>
               </span>
             </div>
           ))}
-          {users !== null && !list.length && <div className="text-(--dim) text-xs p-2">没有匹配的账号</div>}
+          {users !== null && !list.length && <div className="text-(--text-dim) text-xs p-2">{t('bridge.picker.noMatch')}</div>}
         </div>
-        <div className="flex justify-end"><button className={btn} onClick={onClose}>取消</button></div>
+        <div className="flex justify-end"><Button size="sm" onClick={onClose}>{t('bridge.cancel')}</Button></div>
       </div>
     </div>
   );
 }
-

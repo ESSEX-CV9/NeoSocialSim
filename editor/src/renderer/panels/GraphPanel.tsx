@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button, Checkbox, useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import { infoOn } from '../state/info-store.js';
 import { setFocusNpc } from '../state/focus-store.js';
@@ -8,6 +9,7 @@ import { setFocusNpc } from '../state/focus-store.js';
  * 力导向图——一眼看清谁围着谁转、哪些号是孤岛。节点大小随粉丝数；点节点设跨面板焦点
  * （切到「建角色」即编辑该角色）；拖节点摆位、拖空白平移、滚轮缩放。布局为手写力模拟（无依赖，
  * 世界人口量级为几十到几百节点，O(n²) 完全够用）。
+ * 已按重构重建表现层：设计系统组件（Button/Checkbox）+ 令牌 + 全 i18n；力布局与画布逻辑复用。
  */
 
 interface GNode {
@@ -24,6 +26,7 @@ const SIM_TICKS = 300; // 加载后跑的布局迭代数（之后静止，拖动
 const pairKey = (a: number, b: number): string => (a < b ? `${a}-${b}` : `${b}-${a}`);
 
 export function GraphPanel(_props: PanelProps) {
+  const { t } = useI18n();
   const backend = window.editor.backendUrl;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -153,6 +156,10 @@ export function GraphPanel(_props: PanelProps) {
         }
         if (hotRef.current > 0) { simStep(); hotRef.current--; }
         const ctx = canvas.getContext('2d')!;
+        // 节点填色读设计令牌（与图例保持一致，换主题即联动）；缺省回落到早前的固定色。
+        const cs = getComputedStyle(canvas);
+        const colBot = cs.getPropertyValue('--accent').trim() || '#2f6db8';
+        const colHuman = cs.getPropertyValue('--good').trim() || '#3ba36f';
         const { x: ox, y: oy, k } = viewRef.current;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, w, h);
@@ -194,8 +201,8 @@ export function GraphPanel(_props: PanelProps) {
           ctx.lineTo(b.x, b.y);
           ctx.stroke();
           // 箭头：边上 75% 处一枚小三角指向 b（被关注者）。
-          const t = 0.72;
-          const mx = a.x + (b.x - a.x) * t, my = a.y + (b.y - a.y) * t;
+          const tt = 0.72;
+          const mx = a.x + (b.x - a.x) * tt, my = a.y + (b.y - a.y) * tt;
           const ang = Math.atan2(b.y - a.y, b.x - a.x);
           const s = 4.5 / k;
           ctx.fillStyle = hovered ? 'rgba(90,160,255,0.9)' : 'rgba(120,130,145,0.4)';
@@ -212,7 +219,7 @@ export function GraphPanel(_props: PanelProps) {
           const isHover = hoverRef.current?.id === p.id;
           ctx.beginPath();
           ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-          ctx.fillStyle = p.isBot ? '#2f6db8' : '#3ba36f';
+          ctx.fillStyle = p.isBot ? colBot : colHuman;
           ctx.fill();
           if (isHover) { ctx.lineWidth = 2 / k; ctx.strokeStyle = '#fff'; ctx.stroke(); }
           if (k > 0.45 || isHover) {
@@ -305,44 +312,38 @@ export function GraphPanel(_props: PanelProps) {
   return (
     <div className="flex flex-col h-full text-(--text)">
       <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border) text-xs">
-        <i className="ri-share-line text-(--blue)" />
-        <span className="font-semibold">社交图谱</span>
-        {count && <span className="text-(--dim)">{count.nodes} 账号 · {count.edges} 关注</span>}
-        <span className="flex items-center gap-1 text-(--dim)"><span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: '#2f6db8' }} /> 虚拟</span>
-        <span className="flex items-center gap-1 text-(--dim)"><span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: '#3ba36f' }} /> 真人</span>
+        <i className="ri-share-line text-(--accent)" />
+        <span className="font-semibold">{t('graph.title')}</span>
+        {count && <span className="text-(--text-dim)">{t('graph.count', { nodes: count.nodes, edges: count.edges })}</span>}
+        <span className="flex items-center gap-1 text-(--text-dim)"><span className="w-2.5 h-2.5 rounded-full inline-block bg-(--accent)" /> {t('graph.legend.bot')}</span>
+        <span className="flex items-center gap-1 text-(--text-dim)"><span className="w-2.5 h-2.5 rounded-full inline-block bg-(--good)" /> {t('graph.legend.human')}</span>
         <span
-          className="flex items-center gap-1 text-(--dim)"
-          {...infoOn('线越粗＝这两个账号互动越频繁（回复/引用/点赞/转发的真实往来，不含合成注水数字）。零互动的关注保持最细。')}
+          className="flex items-center gap-1 text-(--text-dim)"
+          {...infoOn(t('graph.legend.thickness.info'))}
         >
-          <span className="inline-block w-4 h-0.75 rounded" style={{ background: 'rgba(150,160,175,0.7)' }} /> 粗细＝互动密度
+          <span className="inline-block w-4 h-0.75 rounded bg-(--text-faint)" /> {t('graph.legend.thickness')}
         </span>
-        <label
-          className="flex items-center gap-1 cursor-pointer text-(--dim) hover:text-(--text)"
-          {...infoOn('把「有互动但两人都没关注对方」的关系用淡橙虚线画出来（比如没关注却常互相点赞/撕逼）。默认不画。')}
-        >
-          <input type="checkbox" checked={showInteractionEdges} onChange={(e) => setShowInteractionEdges(e.target.checked)} /> 纯互动边
-        </label>
-        <label
-          className="flex items-center gap-1 cursor-pointer text-(--dim) hover:text-(--text)"
-          {...infoOn('没有任何关注关系、也没发过帖的账号（多为长尾氛围皮）默认不画，防止把图挤成星云。')}
-        >
-          <input type="checkbox" checked={showLongTailIsolates} onChange={(e) => setShowLongTailIsolates(e.target.checked)} /> 孤立账号
-        </label>
-        <button
-          onClick={() => { hotRef.current = SIM_TICKS; }}
-          {...infoOn('重新跑一遍力布局（节点会重新舒展开）。')}
-          className="ml-auto px-1.5 py-0.5 rounded border border-(--border) bg-(--chip) cursor-pointer hover:bg-[#2a2e33]"
-        >
-          <i className="ri-magic-line" /> 重排
-        </button>
-        <button onClick={() => void reload()} className="px-1.5 py-0.5 rounded border border-(--border) bg-(--chip) cursor-pointer hover:bg-[#2a2e33]">
-          <i className="ri-refresh-line" /> 刷新
-        </button>
+        <span {...infoOn(t('graph.pureInteraction.info'))}>
+          <Checkbox checked={showInteractionEdges} onChange={setShowInteractionEdges}>
+            <span className="text-(--text-dim)">{t('graph.pureInteraction')}</span>
+          </Checkbox>
+        </span>
+        <span {...infoOn(t('graph.isolates.info'))}>
+          <Checkbox checked={showLongTailIsolates} onChange={setShowLongTailIsolates}>
+            <span className="text-(--text-dim)">{t('graph.isolates')}</span>
+          </Checkbox>
+        </span>
+        <Button size="sm" icon="ri-magic-line" className="ml-auto" onClick={() => { hotRef.current = SIM_TICKS; }} {...infoOn(t('graph.rearrange.info'))}>
+          {t('graph.rearrange')}
+        </Button>
+        <Button size="sm" icon="ri-refresh-line" onClick={() => void reload()}>
+          {t('graph.refresh')}
+        </Button>
       </div>
 
-      {err && <p className="px-3 py-1.5 text-(--pink) text-xs">编辑器后端 / 社交站不可达：{err}</p>}
+      {err && <p className="px-3 py-1.5 text-(--crit) text-xs">{t('graph.backendDown', { err })}</p>}
       {count && count.nodes === 0 && (
-        <p className="px-3 py-3 text-(--dim) text-xs">这个世界还没有账号。建号后，关注关系会在这里连成网。</p>
+        <p className="px-3 py-3 text-(--text-dim) text-xs">{t('graph.empty')}</p>
       )}
 
       <div
@@ -355,9 +356,9 @@ export function GraphPanel(_props: PanelProps) {
       >
         <canvas ref={canvasRef} className="absolute inset-0" />
         {hover && (
-          <div className="absolute left-2 bottom-2 rounded-lg border border-(--border) bg-(--panel) px-2.5 py-1.5 text-[11px] pointer-events-none shadow-lg">
-            <div className="font-semibold">{hover.displayName} <span className="text-(--dim)">@{hover.handle}</span></div>
-            <div className="text-(--dim)">粉丝 {hover.followers} · 关注 {hover.following} · 帖 {hover.posts} · 互动权重 {hoverInteraction}（点击＝设为当前角色）</div>
+          <div className="absolute left-2 bottom-2 rounded-lg border border-(--border) bg-(--glass-2) backdrop-blur-md px-2.5 py-1.5 text-[11px] pointer-events-none shadow-lg">
+            <div className="font-semibold">{hover.displayName} <span className="text-(--text-dim)">@{hover.handle}</span></div>
+            <div className="text-(--text-dim)">{t('graph.tooltip.stats', { followers: hover.followers, following: hover.following, posts: hover.posts, weight: hoverInteraction })}</div>
           </div>
         )}
       </div>

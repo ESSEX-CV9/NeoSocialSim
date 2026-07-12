@@ -1,9 +1,16 @@
 import type { BandExample, BandExampleGenre, PersonaBand } from '@socialsim/shared';
-import { btn, input } from '../../ui.js';
+import { Button, useI18n } from '@socialsim/ui';
 
 /** 单个档的编辑区：档名 / 行为指导 / 结构化例帖 / 语气·爱聊·底线 / 自由扩展段。受控组件，改动经 onChange 回传。 */
 
 const GENRES: BandExampleGenre[] = ['帖子', '回复', '引用', '私信'];
+/** 体裁值是数据（BandExampleGenre），只本地化显示标签，option value 仍存原值。 */
+const GENRE_KEY: Record<BandExampleGenre, string> = {
+  帖子: 'bridge.genre.post',
+  回复: 'bridge.genre.reply',
+  引用: 'bridge.genre.quote',
+  私信: 'bridge.genre.dm',
+};
 
 export function BandEditor({
   band,
@@ -16,6 +23,7 @@ export function BandEditor({
   onChange: (b: PersonaBand) => void;
   onDelete: () => void;
 }) {
+  const { t } = useI18n();
   // 值传 undefined = 删该字段（exactOptionalPropertyTypes 下用显式 undefined 型的补丁）。
   type BandPatch = { [K in keyof PersonaBand]?: PersonaBand[K] | undefined };
   const patch = (p: BandPatch): void => {
@@ -37,52 +45,52 @@ export function BandEditor({
     <div className={`flex flex-col gap-3 ${readOnly ? 'opacity-50 pointer-events-none' : ''}`}>
       <div className="flex items-center gap-2">
         <input
-          className={`${input} w-44 font-semibold`}
-          placeholder="档名（作者给这一档起的名）"
+          className="ui-input w-44 font-semibold"
+          placeholder={t('bridge.band.name.ph')}
           value={band.name ?? ''}
           onChange={(e) => patch({ name: e.target.value || undefined })}
         />
-        <span className="text-(--dim) text-xs tabular-nums">
+        <span className="text-(--text-dim) text-xs tabular-nums">
           {band.min ?? '−∞'} ~ {band.max ?? '+∞'}
         </span>
-        <button className={`${btn} ml-auto`} onClick={onDelete} title="删掉这一档">删档</button>
+        <Button size="sm" className="ml-auto" onClick={onDelete} title={t('bridge.band.delete.title')}>{t('bridge.band.delete')}</Button>
       </div>
 
       <div>
-        <div className="text-[11px] text-(--dim) mb-1">
-          行为指导 <span className="opacity-70">— 这一档下怎么说话、在乎什么、如何反应、避开什么；写满写具体，别一句话</span>
+        <div className="text-[11px] text-(--text-dim) mb-1">
+          {t('bridge.band.behavior')} <span className="opacity-70">{t('bridge.band.behavior.hint')}</span>
         </div>
         <textarea
-          className={`${input} w-full min-h-24 resize-y leading-relaxed`}
+          className="ui-input w-full min-h-24 resize-y leading-relaxed"
           value={band.behavior}
           onChange={(e) => patch({ behavior: e.target.value })}
         />
       </div>
 
       <div>
-        <div className="text-[11px] text-(--dim) mb-1 flex items-center">
-          示例帖 <span className="opacity-70 ml-1">— 每条标清体裁和场景，模型不用猜语境</span>
+        <div className="text-[11px] text-(--text-dim) mb-1 flex items-center">
+          {t('bridge.band.examples')} <span className="opacity-70 ml-1">{t('bridge.band.examples.hint')}</span>
           <button
-            className="ml-auto text-(--blue) text-[11px] cursor-pointer"
+            className="ml-auto text-(--accent) text-[11px] cursor-pointer"
             onClick={() => patch({ examples: [...(band.examples ?? []), { genre: '帖子', text: '' }] })}
           >
-            + 加一条
+            {t('bridge.band.addExample')}
           </button>
         </div>
         <div className="space-y-1.5">
           {(band.examples ?? []).map((ex, i) => (
-            <div key={i} className="border border-(--border) rounded-lg p-2 space-y-1.5 bg-(--panel)">
+            <div key={i} className="border border-(--border) rounded-lg p-2 space-y-1.5 bg-(--surface)">
               <div className="flex items-center gap-1.5">
                 <select
-                  className={input}
+                  className="ui-input"
                   value={ex.genre}
                   onChange={(e) => setExample(i, { genre: e.target.value as BandExampleGenre })}
                 >
-                  {GENRES.map((g) => <option key={g}>{g}</option>)}
+                  {GENRES.map((g) => <option key={g} value={g}>{t(GENRE_KEY[g])}</option>)}
                 </select>
                 <input
-                  className={`${input} flex-1`}
-                  placeholder="场景 / 对什么人什么事（如：对方发了条晒成绩的帖）"
+                  className="ui-input flex-1"
+                  placeholder={t('bridge.band.example.ctx.ph')}
                   value={ex.ctx ?? ''}
                   onChange={(e) => {
                     const arr = [...(band.examples ?? [])];
@@ -92,69 +100,69 @@ export function BandEditor({
                   }}
                 />
                 <button
-                  className="text-(--dim) hover:text-(--pink) cursor-pointer text-xs"
-                  title="删这条"
+                  className="text-(--text-dim) hover:text-(--crit) cursor-pointer text-xs"
+                  title={t('bridge.band.deleteExample.title')}
                   onClick={() => patch({ examples: (band.examples ?? []).filter((_, j) => j !== i) })}
                 >
                   ✕
                 </button>
               </div>
               <textarea
-                className={`${input} w-full min-h-9 resize-y`}
-                placeholder="内容"
+                className="ui-input w-full min-h-9 resize-y"
+                placeholder={t('bridge.band.content.ph')}
                 value={ex.text}
                 onChange={(e) => setExample(i, { text: e.target.value })}
               />
             </div>
           ))}
           {!(band.examples ?? []).length && (
-            <div className="text-(--dim) text-[11px]">（这一档还没有示例帖——「人设RP → 示例帖」里的基础库仍会喂给模型，这里只放"此状态下才会说的话"）</div>
+            <div className="text-(--text-dim) text-[11px]">{t('bridge.band.examples.empty')}</div>
           )}
         </div>
       </div>
 
       <div>
-        <div className="text-[11px] text-(--dim) mb-1">语气 / 爱聊 / 底线</div>
+        <div className="text-[11px] text-(--text-dim) mb-1">{t('bridge.band.tone3')}</div>
         <div className="grid grid-cols-3 gap-2">
-          <input className={input} placeholder="语气（如：松弛、爱玩梗）" value={band.tone ?? ''}
+          <input className="ui-input" placeholder={t('bridge.band.tone.ph')} value={band.tone ?? ''}
             onChange={(e) => patch({ tone: e.target.value || undefined })} />
-          <input className={input} placeholder="爱聊（如：cos 进度、商单）" value={band.topics ?? ''}
+          <input className="ui-input" placeholder={t('bridge.band.topics.ph')} value={band.topics ?? ''}
             onChange={(e) => patch({ topics: e.target.value || undefined })} />
-          <input className={input} placeholder="底线 / 禁忌（如：不端架子）" value={band.taboo ?? ''}
+          <input className="ui-input" placeholder={t('bridge.band.taboo.ph')} value={band.taboo ?? ''}
             onChange={(e) => patch({ taboo: e.target.value || undefined })} />
         </div>
       </div>
 
       <div>
-        <div className="text-[11px] text-(--dim) mb-1 flex items-center">
-          自由扩展段 <span className="opacity-70 ml-1">— 推荐模板外想加什么小节就加什么</span>
+        <div className="text-[11px] text-(--text-dim) mb-1 flex items-center">
+          {t('bridge.band.extra')} <span className="opacity-70 ml-1">{t('bridge.band.extra.hint')}</span>
           <button
-            className="ml-auto text-(--blue) text-[11px] cursor-pointer"
+            className="ml-auto text-(--accent) text-[11px] cursor-pointer"
             onClick={() => setExtra([...extraEntries, ['', '']])}
           >
-            + 加一段
+            {t('bridge.band.addExtra')}
           </button>
         </div>
         <div className="space-y-1.5">
           {extraEntries.map(([title, body], i) => (
-            <div key={i} className="border border-(--border) rounded-lg p-2 space-y-1.5 bg-(--panel)">
+            <div key={i} className="border border-(--border) rounded-lg p-2 space-y-1.5 bg-(--surface)">
               <div className="flex items-center gap-1.5">
                 <input
-                  className={`${input} w-44 font-semibold`}
-                  placeholder="小标题"
+                  className="ui-input w-44 font-semibold"
+                  placeholder={t('bridge.band.subtitle.ph')}
                   value={title}
                   onChange={(e) => setExtra(extraEntries.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))}
                 />
                 <button
-                  className="ml-auto text-(--dim) hover:text-(--pink) cursor-pointer text-xs"
+                  className="ml-auto text-(--text-dim) hover:text-(--crit) cursor-pointer text-xs"
                   onClick={() => setExtra(extraEntries.filter((_, j) => j !== i))}
                 >
                   ✕
                 </button>
               </div>
               <textarea
-                className={`${input} w-full min-h-9 resize-y`}
-                placeholder="内容"
+                className="ui-input w-full min-h-9 resize-y"
+                placeholder={t('bridge.band.content.ph')}
                 value={body}
                 onChange={(e) => setExtra(extraEntries.map((x, j) => (j === i ? [x[0], e.target.value] : x)))}
               />

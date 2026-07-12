@@ -16,6 +16,7 @@
     "@fastify/swagger-ui": "^5.2.6",
     "@socialsim/shared": "*",
     "better-sqlite3": "^12.2.0",
+    "dockview-react": "^7.0.2",
     "fastify": "^5.4.0",
     "js-yaml": "^4.3.0",
     "prismjs": "^1.30.0",

@@ -3,8 +3,9 @@ import Editor from 'react-simple-code-editor';
 import Prism from 'prismjs';
 import 'prismjs/components/prism-yaml';
 import type { ConcernEntry, LifeIntent, LifeLineEntry } from '@socialsim/shared';
+import { Button, Checkbox, useI18n } from '@socialsim/ui';
 import { api } from './ui.js';
-import { btn, btnPrimary, Checkbox, input } from '../../ui.js';
+import { infoOn } from '../../state/info-store.js';
 import { formatSimTime } from '../trace-meta.js';
 import { useActiveWorld } from '../../hooks/useActiveWorld.js';
 
@@ -13,8 +14,10 @@ import { useActiveWorld } from '../../hooks/useActiveWorld.js';
  * 上半 = 作者基线 lifeline.yaml（初始生活线 + 剧情引导；文件为准，开世界灌库、仅该角色无运行态时生效）；
  * 下半 = 运行态（npc-state.db，由生活线推演维护）：查看进行中/归档条目与发帖意向，
  *        手改经模拟器控制口（单写者原则；模拟器不在跑时置灰提示），另有「手动推演一次」调试钮。
+ * 已按重构重建表现层：设计系统组件 + 令牌 + 全 i18n；生活线/意向/心事逻辑复用。
  */
 
+// 文档模板（写入 lifeline.yaml 的内容，非界面 chrome，故不做 i18n）。
 const BASELINE_TEMPLATE = `guidance: |
   作者的剧情引导（推演的走向须符合它）。例：月底有 CP 展，这个月主线是备展。
 lines:
@@ -40,6 +43,7 @@ function highlightYaml(code: string): string {
 }
 
 export function LifelineTab({ handle, userId }: { handle: string; userId: number }) {
+  const { t } = useI18n();
   // ---- 基线文件 ----
   const [baseline, setBaseline] = useState('');
   const [savedBaseline, setSavedBaseline] = useState('');
@@ -77,9 +81,9 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
       const res = await api(`/api/npc-doc/${encodeURIComponent(handle)}/lifeline`, 'PUT', { content: baseline });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setSavedBaseline(baseline);
-      setMsg('已保存。开世界时导入；该角色已有运行数据则不覆盖。');
+      setMsg(t('npc.lifeline.baseline.saved'));
     } catch (e) {
-      setMsg(`保存失败：${String(e)}`);
+      setMsg(t('npc.lifeline.saveFail', { e: String(e) }));
     } finally {
       setBusy(false);
     }
@@ -91,9 +95,9 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
     setRunMsg(null);
     try {
       const res = await api('/api/lifeline/runtime', 'PUT', { handle, entry });
-      if (res.status === 503) { setRunMsg('模拟器不在运行——运行态只能经模拟器写入；先启动模拟器，或改上方基线文件'); return; }
+      if (res.status === 503) { setRunMsg(t('npc.lifeline.runtime.simOffline')); return; }
       const j = (await res.json()) as { ok?: boolean; error?: string };
-      if (!j.ok) { setRunMsg(j.error ?? '写入失败'); return; }
+      if (!j.ok) { setRunMsg(j.error ?? t('npc.lifeline.runtime.writeFail')); return; }
       setEditing(null);
       await loadAll();
     } catch (e) {
@@ -105,12 +109,12 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
 
   async function runOnce(): Promise<void> {
     setBusy(true);
-    setRunMsg('推演中…（LLM 调用，几秒到几十秒）');
+    setRunMsg(t('npc.lifeline.run.running'));
     try {
       const res = await api('/api/lifeline/run', 'POST', { handle });
-      if (res.status === 503) { setRunMsg('模拟器不在跑'); return; }
+      if (res.status === 503) { setRunMsg(t('npc.lifeline.run.simOffline')); return; }
       const j = (await res.json()) as { ok?: boolean; summary?: string; error?: string };
-      setRunMsg(j.ok ? `推演完成：${j.summary ?? ''}` : `推演失败：${j.error ?? ''}`);
+      setRunMsg(j.ok ? t('npc.lifeline.run.done', { summary: j.summary ?? '' }) : t('npc.lifeline.run.fail', { error: j.error ?? '' }));
       await loadAll();
     } catch (e) {
       setRunMsg(String(e));
@@ -124,22 +128,22 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
   const pending = intents.filter((i) => i.status === 'pending');
 
   return (
-    <div className="p-3 space-y-4 text-xs">
+    <div className="p-3 space-y-4 text-xs text-(--text)">
       {/* 基线文件 */}
       <section>
         <div className="flex items-center gap-2 mb-1.5">
-          <span className="text-sm font-semibold">作者基线（lifeline.yaml）</span>
-          <span className="text-(--dim)">初始生活线 + 剧情引导；开世界时导入，此后以下方运行态为准</span>
-          <button className={`${btnPrimary} ml-auto`} disabled={busy || baseline === savedBaseline} onClick={() => void saveBaseline()}>
-            <i className="ri-save-line" /> 保存
-          </button>
+          <span className="text-sm font-semibold">{t('npc.lifeline.baseline.title')}</span>
+          <span className="text-(--text-dim)">{t('npc.lifeline.baseline.desc')}</span>
+          <Button variant="primary" size="sm" icon="ri-save-line" className="ml-auto" disabled={busy || baseline === savedBaseline} onClick={() => void saveBaseline()}>
+            {t('npc.lifeline.save')}
+          </Button>
           {!baseline && (
-            <button className={btn} onClick={() => setBaseline(BASELINE_TEMPLATE)}>
-              <i className="ri-file-add-line" /> 用模板起点
-            </button>
+            <Button size="sm" icon="ri-file-add-line" onClick={() => setBaseline(BASELINE_TEMPLATE)}>
+              {t('npc.lifeline.useTemplate')}
+            </Button>
           )}
         </div>
-        <div className="border border-(--border) rounded-md bg-(--panel) overflow-auto max-h-64">
+        <div className="border border-(--border) rounded-md bg-(--surface) overflow-auto max-h-64">
           <Editor
             value={baseline}
             onValueChange={setBaseline}
@@ -149,33 +153,33 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
             style={{ fontFamily: 'ui-monospace, monospace', fontSize: 12, minHeight: 120 }}
           />
         </div>
-        {msg && <p className="text-(--dim) mt-1">{msg}</p>}
+        {msg && <p className="text-(--text-dim) mt-1">{msg}</p>}
       </section>
 
       {/* 运行态 */}
       <section>
         <div className="flex items-center gap-2 mb-1.5">
-          <span className="text-sm font-semibold">运行态（推演维护）</span>
-          <span className="text-(--dim)">进行中 {active.length} · 归档 {archived.length} · 待发计划 {pending.length}</span>
-          <button className={`${btn} ml-auto`} disabled={busy} onClick={() => void runOnce()} title="立即让生活线推演跑一次（调试/验收用）">
-            <i className="ri-play-line" /> 手动推演一次
-          </button>
+          <span className="text-sm font-semibold">{t('npc.lifeline.runtime.title')}</span>
+          <span className="text-(--text-dim)">{t('npc.lifeline.runtime.counts', { active: active.length, archived: archived.length, pending: pending.length })}</span>
+          <Button size="sm" icon="ri-play-line" className="ml-auto" disabled={busy} onClick={() => void runOnce()} {...infoOn(t('npc.lifeline.runOnce.info'))}>
+            {t('npc.lifeline.runOnce')}
+          </Button>
         </div>
-        {runMsg && <p className="text-(--amber) mb-2">{runMsg}</p>}
+        {runMsg && <p className="text-(--warn) mb-2">{runMsg}</p>}
 
-        {active.length === 0 && <p className="text-(--dim)">还没有进行中的生活线（模拟器开世界时导入基线，或由首轮推演生成）。</p>}
+        {active.length === 0 && <p className="text-(--text-dim)">{t('npc.lifeline.runtime.empty')}</p>}
         {active.map((l) => (
           <LineCard key={l.id} entry={l} onEdit={() => setEditing({ ...l })} />
         ))}
 
         {pending.length > 0 && (
-          <div className="mt-2 border border-dashed border-(--blue) rounded-md p-2">
-            <div className="text-(--blue) font-semibold mb-1"><i className="ri-alarm-line" /> 待发计划（角色自己排的）</div>
+          <div className="mt-2 border border-dashed border-(--accent) rounded-md p-2">
+            <div className="text-(--accent) font-semibold mb-1"><i className="ri-alarm-line" /> {t('npc.lifeline.pending.title')}</div>
             {pending.map((i) => {
               // 显示生活线标题而非内部 latin id。
               const lineTitle = i.lineId ? [...active, ...archived].find((l) => l.id === i.lineId)?.title : undefined;
               return (
-                <div key={i.id} className="text-(--dim)">· {formatSimTime(i.dueAt)}：{i.note}{lineTitle ? `（关于「${lineTitle}」）` : ''}</div>
+                <div key={i.id} className="text-(--text-dim)">{t('npc.lifeline.pending.item', { time: formatSimTime(i.dueAt), note: i.note })}{lineTitle ? t('npc.lifeline.pending.about', { title: lineTitle }) : ''}</div>
               );
             })}
           </div>
@@ -183,8 +187,8 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
 
         {archived.length > 0 && (
           <div className="mt-2">
-            <button className="text-(--dim) hover:text-(--text) cursor-pointer" onClick={() => setShowArchived((v) => !v)}>
-              <i className={showArchived ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} /> 已完结 {archived.length} 条
+            <button className="text-(--text-dim) hover:text-(--text) cursor-pointer" onClick={() => setShowArchived((v) => !v)}>
+              <i className={showArchived ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} /> {t('npc.lifeline.archivedToggle', { n: archived.length })}
             </button>
             {showArchived && archived.map((l) => <LineCard key={l.id} entry={l} />)}
           </div>
@@ -195,16 +199,16 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
 
       {/* 手改运行态（就地小表单） */}
       {editing && (
-        <section className="border border-(--blue) rounded-md p-2 space-y-2 bg-(--panel)">
-          <div className="font-semibold text-(--blue)">手改「{editing.title}」（直接改运行态，不动作者基线）</div>
+        <section className="border border-(--accent) rounded-md p-2 space-y-2 bg-(--surface)">
+          <div className="font-semibold text-(--accent)">{t('npc.lifeline.editRuntime.title', { title: editing.title })}</div>
           <label className="block">
-            <div className="text-(--dim) mb-0.5">标题</div>
-            <input className={`${input} w-full`} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
+            <div className="text-(--text-dim) mb-0.5">{t('npc.lifeline.field.title')}</div>
+            <input className="ui-input w-full" value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
           </label>
           <label className="block">
-            <div className="text-(--dim) mb-0.5">现状叙述（写满）</div>
+            <div className="text-(--text-dim) mb-0.5">{t('npc.lifeline.field.status')}</div>
             <textarea
-              className={`${input} w-full h-24 resize-y`}
+              className="ui-input w-full h-24 resize-y"
               value={editing.status}
               onChange={(e) => setEditing({ ...editing, status: e.target.value })}
             />
@@ -214,11 +218,11 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
               checked={editing.visibility === 'private'}
               onChange={(v) => setEditing({ ...editing, visibility: v ? 'private' : 'public' })}
             >
-              未公开的私事
+              {t('npc.lifeline.field.private')}
             </Checkbox>
             {editing.visibility === 'private' && (
               <Checkbox checked={!!editing.affectsMood} onChange={(affectsMood) => setEditing({ ...editing, affectsMood })}>
-                当前正影响角色的情绪表达
+                {t('npc.lifeline.field.affectsMood')}
               </Checkbox>
             )}
             <Checkbox
@@ -228,22 +232,22 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
                 setEditing(v ? { ...restEntry, archived: true, archivedAt: editing.updatedAt } : { ...restEntry, archived: false });
               }}
             >
-              标记完结
+              {t('npc.lifeline.field.archive')}
             </Checkbox>
           </div>
           {editing.archived && (
             <label className="block">
-              <div className="text-(--dim) mb-0.5">一行索引（归档后她记忆里这件事的样子）</div>
+              <div className="text-(--text-dim) mb-0.5">{t('npc.lifeline.field.archiveSummary')}</div>
               <input
-                className={`${input} w-full`}
+                className="ui-input w-full"
                 value={editing.archiveSummary ?? ''}
                 onChange={(e) => setEditing({ ...editing, archiveSummary: e.target.value })}
               />
             </label>
           )}
           <div className="flex gap-2">
-            <button className={btnPrimary} disabled={busy} onClick={() => void saveRuntime(editing)}>保存运行态</button>
-            <button className={btn} onClick={() => setEditing(null)}>取消</button>
+            <Button variant="primary" size="sm" disabled={busy} onClick={() => void saveRuntime(editing)}>{t('npc.lifeline.editRuntime.save')}</Button>
+            <Button size="sm" onClick={() => setEditing(null)}>{t('npc.lifeline.cancel')}</Button>
           </div>
         </section>
       )}
@@ -256,6 +260,7 @@ export function LifelineTab({ handle, userId }: { handle: string; userId: number
  * 不经模拟器）。写者=剧情推演与作者；只喂生活线推演，由推演决定何时长进她的日子。
  */
 function ConcernsSection({ handle }: { handle: string }) {
+  const { t } = useI18n();
   const world = useActiveWorld();
   const [concerns, setConcerns] = useState<ConcernEntry[]>([]);
   const [editing, setEditing] = useState<{ entry: ConcernEntry; isNew: boolean } | null>(null);
@@ -283,7 +288,7 @@ function ConcernsSection({ handle }: { handle: string }) {
       const res = await api(`/api/npc-concerns/${encodeURIComponent(handle)}`, 'PUT', { concerns: next });
       if (!res.ok) {
         const j = (await res.json().catch(() => ({}))) as { error?: string };
-        setMsg(j.error ?? `保存失败 ${res.status}`);
+        setMsg(j.error ?? t('npc.lifeline.concerns.saveFail', { status: res.status }));
         return;
       }
       setEditing(null);
@@ -303,7 +308,7 @@ function ConcernsSection({ handle }: { handle: string }) {
   function save(): void {
     if (!editing) return;
     const e = editing.entry;
-    if (!e.target.trim() || !e.title.trim() || !e.text.trim()) { setMsg('关于谁 / 标题 / 叙述都要填'); return; }
+    if (!e.target.trim() || !e.title.trim() || !e.text.trim()) { setMsg(t('npc.lifeline.concerns.validate')); return; }
     const now = world.currentSimMs || Date.now();
     let id = e.id.trim() || e.title.trim();
     if (editing.isNew) for (let n = 2; concerns.some((c) => c.id === id); n++) id = `${e.title.trim()}-${n}`;
@@ -326,76 +331,76 @@ function ConcernsSection({ handle }: { handle: string }) {
   return (
     <section>
       <div className="flex items-center gap-2 mb-1.5">
-        <span className="text-sm font-semibold">心事</span>
-        <span className="text-(--dim)">她对具体某人惦记的事——剧情推演与你都能写；只喂生活线推演，由推演决定何时冒进她的日子</span>
-        <button className={`${btn} ml-auto`} disabled={busy} onClick={startNew}>
-          <i className="ri-add-line" /> 记一桩
-        </button>
+        <span className="text-sm font-semibold">{t('npc.lifeline.concerns.title')}</span>
+        <span className="text-(--text-dim)">{t('npc.lifeline.concerns.desc')}</span>
+        <Button size="sm" icon="ri-add-line" className="ml-auto" disabled={busy} onClick={startNew}>
+          {t('npc.lifeline.concerns.add')}
+        </Button>
       </div>
-      {msg && <p className="text-(--pink) mb-1.5">{msg}</p>}
-      {open.length === 0 && !editing && <p className="text-(--dim)">现在没有惦记的事。</p>}
+      {msg && <p className="text-(--crit) mb-1.5">{msg}</p>}
+      {open.length === 0 && !editing && <p className="text-(--text-dim)">{t('npc.lifeline.concerns.empty')}</p>}
       {open.map((c) => (
-        <div key={c.id} className="border border-(--border) rounded-md p-2 mb-1.5 bg-(--panel)">
+        <div key={c.id} className="border border-(--border) rounded-md p-2 mb-1.5 bg-(--surface)">
           <div className="flex items-center gap-2">
             <span className="font-semibold">{c.title}</span>
-            <span className="text-(--dim) text-[10px] border border-(--border) rounded px-1">关于 {c.target}{c.targetHandle ? `（@${c.targetHandle}）` : ''}</span>
-            <span className="text-(--dim) ml-auto">{formatSimTime(c.startedAt)} → {formatSimTime(c.updatedAt)}</span>
-            <button className="text-(--blue) hover:underline cursor-pointer" onClick={() => setEditing({ entry: { ...c }, isNew: false })}>改</button>
+            <span className="text-(--text-dim) text-[10px] border border-(--border) rounded px-1">{t('npc.lifeline.concerns.about', { target: c.target })}{c.targetHandle ? `（@${c.targetHandle}）` : ''}</span>
+            <span className="text-(--text-dim) ml-auto">{formatSimTime(c.startedAt)} → {formatSimTime(c.updatedAt)}</span>
+            <button className="text-(--accent) hover:underline cursor-pointer" onClick={() => setEditing({ entry: { ...c }, isNew: false })}>{t('npc.lifeline.concerns.editBtn')}</button>
             <button
-              className="text-(--dim) hover:underline cursor-pointer"
-              title="标记这桩事已了结（归档保留，不再进推演）"
+              className="text-(--text-dim) hover:underline cursor-pointer"
+              {...infoOn(t('npc.lifeline.concerns.close.info'))}
               onClick={() => void putAll(concerns.map((x) => (x.id === c.id ? { ...x, status: 'closed' as const, updatedAt: world.currentSimMs || Date.now() } : x)))}
             >
-              了结
+              {t('npc.lifeline.concerns.close')}
             </button>
           </div>
-          <p className="text-(--dim) mt-1 whitespace-pre-wrap leading-relaxed">{c.text}</p>
+          <p className="text-(--text-dim) mt-1 whitespace-pre-wrap leading-relaxed">{c.text}</p>
         </div>
       ))}
       {closed.length > 0 && (
         <div className="mt-1">
-          <button className="text-(--dim) hover:text-(--text) cursor-pointer" onClick={() => setShowClosed((v) => !v)}>
-            <i className={showClosed ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} /> 已了结 {closed.length} 桩
+          <button className="text-(--text-dim) hover:text-(--text) cursor-pointer" onClick={() => setShowClosed((v) => !v)}>
+            <i className={showClosed ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} /> {t('npc.lifeline.concerns.closedToggle', { n: closed.length })}
           </button>
           {showClosed && closed.map((c) => (
-            <div key={c.id} className="border border-(--border) rounded-md p-2 mb-1.5 bg-(--panel) opacity-70">
+            <div key={c.id} className="border border-(--border) rounded-md p-2 mb-1.5 bg-(--surface) opacity-70">
               <div className="flex items-center gap-2">
                 <span className="font-semibold">{c.title}</span>
-                <span className="text-(--dim) text-[10px]">关于 {c.target} · 已了结</span>
-                <span className="text-(--dim) ml-auto">{formatSimTime(c.startedAt)} → {formatSimTime(c.updatedAt)}</span>
-                <button className="text-(--pink) hover:underline cursor-pointer" onClick={() => void putAll(concerns.filter((x) => x.id !== c.id))}>删除</button>
+                <span className="text-(--text-dim) text-[10px]">{t('npc.lifeline.concerns.aboutClosed', { target: c.target })}</span>
+                <span className="text-(--text-dim) ml-auto">{formatSimTime(c.startedAt)} → {formatSimTime(c.updatedAt)}</span>
+                <button className="text-(--crit) hover:underline cursor-pointer" onClick={() => void putAll(concerns.filter((x) => x.id !== c.id))}>{t('npc.lifeline.delete')}</button>
               </div>
-              <p className="text-(--dim) mt-1 whitespace-pre-wrap leading-relaxed">{c.text}</p>
+              <p className="text-(--text-dim) mt-1 whitespace-pre-wrap leading-relaxed">{c.text}</p>
             </div>
           ))}
         </div>
       )}
       {editing && (
-        <div className="border border-(--blue) rounded-md p-2 space-y-2 bg-(--panel) mt-1.5">
-          <div className="font-semibold text-(--blue)">{editing.isNew ? '记一桩心事' : `改「${editing.entry.title}」`}</div>
+        <div className="border border-(--accent) rounded-md p-2 space-y-2 bg-(--surface) mt-1.5">
+          <div className="font-semibold text-(--accent)">{editing.isNew ? t('npc.lifeline.concerns.newTitle') : t('npc.lifeline.concerns.editTitle', { title: editing.entry.title })}</div>
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
-              <div className="text-(--dim) mb-0.5">关于谁（人名，可以是站外人物）</div>
-              <input className={`${input} w-full`} value={editing.entry.target} onChange={(e) => setEditing({ ...editing, entry: { ...editing.entry, target: e.target.value } })} />
+              <div className="text-(--text-dim) mb-0.5">{t('npc.lifeline.concerns.field.target')}</div>
+              <input className="ui-input w-full" value={editing.entry.target} onChange={(e) => setEditing({ ...editing, entry: { ...editing.entry, target: e.target.value } })} />
             </label>
             <label className="block">
-              <div className="text-(--dim) mb-0.5">站内账号（有则填 handle，可空）</div>
-              <input className={`${input} w-full`} value={editing.entry.targetHandle ?? ''} onChange={(e) => setEditing({ ...editing, entry: { ...editing.entry, targetHandle: e.target.value } })} spellCheck={false} />
+              <div className="text-(--text-dim) mb-0.5">{t('npc.lifeline.concerns.field.handle')}</div>
+              <input className="ui-input w-full" value={editing.entry.targetHandle ?? ''} onChange={(e) => setEditing({ ...editing, entry: { ...editing.entry, targetHandle: e.target.value } })} spellCheck={false} />
             </label>
           </div>
           <label className="block">
-            <div className="text-(--dim) mb-0.5">一句话标题</div>
-            <input className={`${input} w-full`} value={editing.entry.title} onChange={(e) => setEditing({ ...editing, entry: { ...editing.entry, title: e.target.value } })} />
+            <div className="text-(--text-dim) mb-0.5">{t('npc.lifeline.concerns.field.title')}</div>
+            <input className="ui-input w-full" value={editing.entry.title} onChange={(e) => setEditing({ ...editing, entry: { ...editing.entry, title: e.target.value } })} />
           </label>
           <label className="block">
-            <div className="text-(--dim) mb-0.5">叙述（写满：因为什么起的、她现在怎么想、悬着的是什么）</div>
-            <textarea className={`${input} w-full h-20 resize-y`} value={editing.entry.text} onChange={(e) => setEditing({ ...editing, entry: { ...editing.entry, text: e.target.value } })} />
+            <div className="text-(--text-dim) mb-0.5">{t('npc.lifeline.concerns.field.text')}</div>
+            <textarea className="ui-input w-full h-20 resize-y" value={editing.entry.text} onChange={(e) => setEditing({ ...editing, entry: { ...editing.entry, text: e.target.value } })} />
           </label>
           <div className="flex gap-2">
-            <button className={btnPrimary} disabled={busy} onClick={save}>保存</button>
-            <button className={btn} onClick={() => setEditing(null)}>取消</button>
+            <Button variant="primary" size="sm" disabled={busy} onClick={save}>{t('npc.lifeline.save')}</Button>
+            <Button size="sm" onClick={() => setEditing(null)}>{t('npc.lifeline.cancel')}</Button>
             {!editing.isNew && (
-              <button className={`${btn} ml-auto text-(--pink)`} disabled={busy} onClick={() => void putAll(concerns.filter((x) => x.id !== editing.entry.id))}>删除</button>
+              <Button variant="danger" size="sm" className="ml-auto" disabled={busy} onClick={() => void putAll(concerns.filter((x) => x.id !== editing.entry.id))}>{t('npc.lifeline.delete')}</Button>
             )}
           </div>
         </div>
@@ -405,20 +410,21 @@ function ConcernsSection({ handle }: { handle: string }) {
 }
 
 function LineCard({ entry, onEdit }: { entry: LifeLineEntry; onEdit?: () => void }) {
+  const { t } = useI18n();
   const priv = entry.visibility === 'private';
   return (
-    <div className={`border rounded-md p-2 mb-1.5 ${entry.archived ? 'border-(--border) opacity-70' : priv ? 'border-[#7e6bd6]' : 'border-(--border)'} bg-(--panel)`}>
+    <div className={`border rounded-md p-2 mb-1.5 ${entry.archived ? 'border-(--border) opacity-70' : priv ? 'border-(--accent-2)' : 'border-(--border)'} bg-(--surface)`}>
       <div className="flex items-center gap-2">
         <span className="font-semibold">{entry.title}</span>
-        {priv && <span className="text-[#c9bef5] text-[10px] border border-[#7e6bd6] rounded px-1">未公开{entry.affectsMood ? ' · 正影响情绪' : ''}</span>}
-        {entry.archived && <span className="text-(--dim) text-[10px]">已完结</span>}
-        <span className="text-(--dim) ml-auto">{formatSimTime(entry.startedAt)} → {formatSimTime(entry.archived ? entry.archivedAt ?? entry.updatedAt : entry.updatedAt)}</span>
+        {priv && <span className="text-(--accent-2) text-[10px] border border-(--accent-2) rounded px-1">{t('npc.lifeline.card.private')}{entry.affectsMood ? t('npc.lifeline.card.affectsMoodSuffix') : ''}</span>}
+        {entry.archived && <span className="text-(--text-dim) text-[10px]">{t('npc.lifeline.card.archived')}</span>}
+        <span className="text-(--text-dim) ml-auto">{formatSimTime(entry.startedAt)} → {formatSimTime(entry.archived ? entry.archivedAt ?? entry.updatedAt : entry.updatedAt)}</span>
         {onEdit && (
-          <button className="text-(--blue) hover:underline cursor-pointer" onClick={onEdit}>手改</button>
+          <button className="text-(--accent) hover:underline cursor-pointer" onClick={onEdit}>{t('npc.lifeline.card.editBtn')}</button>
         )}
       </div>
-      <p className="text-(--dim) mt-1 whitespace-pre-wrap leading-relaxed">{entry.archived ? entry.archiveSummary ?? entry.status : entry.status}</p>
-      {entry.media?.length ? <p className="text-(--dim) mt-1">素材：{entry.media.map((m) => m.note ?? m.url ?? m.mediaId).join('、')}</p> : null}
+      <p className="text-(--text-dim) mt-1 whitespace-pre-wrap leading-relaxed">{entry.archived ? entry.archiveSummary ?? entry.status : entry.status}</p>
+      {entry.media?.length ? <p className="text-(--text-dim) mt-1">{t('npc.lifeline.card.media', { list: entry.media.map((m) => m.note ?? m.url ?? m.mediaId).join('、') })}</p> : null}
     </div>
   );
 }

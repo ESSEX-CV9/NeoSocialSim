@@ -1,96 +1,77 @@
 import { useState } from 'react';
+import { useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import { PanelBody } from '../shell/PanelBody.js';
 import { ComingSoon } from './ComingSoon.js';
 import { infoOn } from '../state/info-store.js';
 
 /**
- * 搭世界枢纽（docs/editor-redesign.md §3/§5）：把整个世界共享的旋钮聚到一处，
- * 与单个实体（角色/话题）的编辑物理分开。左侧子导航切世界旋钮，右侧渲染对应编辑面。
- * 已实现的复用现有面板；话题/派系/调参/参数定义先占位为「待建」引导。
+ * 搭世界枢纽（docs/editor-redesign.md §3/§5）：把整个世界共享的旋钮聚到一处，与单个实体
+ * （角色/话题）的编辑物理分开。左侧子导航切世界旋钮，右侧渲染对应编辑面（复用现有面板）。
+ * 已按重构重建表现层：走设计系统令牌 + 全 i18n（label/info 为文案键，见 i18n/messages.ts）。
  */
 
 interface Knob {
   key: string;
-  label: string;
+  /** i18n 键（worldhub.<key>.label / .info）。 */
   icon: string;
-  info: string;
   panel?: string;
   params?: Record<string, unknown>;
   coming?: string;
 }
 
 const KNOBS: Knob[] = [
-  { key: 'lore', label: '设定文档', icon: 'ri-booklet-line', info: '世界观设定，大模型生成内容时按需查阅。', panel: 'lore' },
-  { key: 'pools', label: '内容池', icon: 'ri-stack-line', info: '最廉价的兜底内容——模板碎片拼句，只在没有大模型内容时用。', panel: 'pools' },
-  { key: 'roster', label: '人口·锚点', icon: 'ri-group-2-line', info: '氛围人口册与锚点氛围号声明（新闻号/机构号这类常驻面孔）。', panel: 'roster' },
-  { key: 'media', label: '媒体库', icon: 'ri-image-2-line', info: '全世界媒体的聚合总览——谁的号存了什么图/视频。单账号图库管理在建角色的媒体页签。', panel: 'media' },
-  {
-    key: 'params',
-    label: '参数定义',
-    icon: 'ri-sliders-line',
-    info: '定义角色内心由哪些数字构成、怎么随时间变、大模型能不能动。',
-    panel: 'params',
-  },
-  {
-    key: 'topics',
-    label: '话题',
-    icon: 'ri-hashtag',
-    info: '话题档案：背景、常聊角度、典型看法、说话习惯、例帖、受众词与指定名单——批量写手对圈子的全部认知。',
-    panel: 'topics',
-  },
-  {
-    key: 'factions',
-    label: '派系与对立',
-    icon: 'ri-sword-line',
-    info: '角色属于哪些圈子、哪些圈子互为对家——决定兴趣与立场对立。',
-    panel: 'factions',
-  },
-  {
-    key: 'tuning',
-    label: '确定性调参',
-    icon: 'ri-equalizer-line',
-    info: '心情回落速率、发帖概率、撕架门槛等世界旋钮；内容节奏档（世界每真实小时冒多少条）在 pace 组。',
-    panel: 'tuning',
-  },
-  {
-    key: 'aura',
-    label: '真人玩家',
-    icon: 'ri-user-star-line',
-    info: '真人玩家的光环档位（世界有多捧他的帖）与设定档（他在这世界里是谁，喂剧情 agent 与 NPC 备料）。',
-    panel: 'aura',
-  },
+  { key: 'lore', icon: 'ri-booklet-line', panel: 'lore' },
+  { key: 'pools', icon: 'ri-stack-line', panel: 'pools' },
+  { key: 'roster', icon: 'ri-group-2-line', panel: 'roster' },
+  { key: 'media', icon: 'ri-image-2-line', panel: 'media' },
+  { key: 'params', icon: 'ri-sliders-line', panel: 'params' },
+  { key: 'topics', icon: 'ri-hashtag', panel: 'topics' },
+  { key: 'factions', icon: 'ri-sword-line', panel: 'factions' },
+  { key: 'tuning', icon: 'ri-equalizer-line', panel: 'tuning' },
+  { key: 'aura', icon: 'ri-user-star-line', panel: 'aura' },
 ];
 
 export function WorldSetupHub(_props: PanelProps) {
+  const { t } = useI18n();
   const [sel, setSel] = useState('lore');
   const cur = KNOBS.find((k) => k.key === sel) ?? KNOBS[0]!;
   return (
     <div className="flex h-full min-h-0">
-      <div className="w-44 shrink-0 border-r border-(--border) bg-(--panel2) overflow-y-auto py-2">
-        <div className="px-3 pb-1.5 text-[11px] text-(--dim)">世界旋钮 · 整个世界共享</div>
+      {/* 左侧世界旋钮导航（玻璃质感，圆角选中行） */}
+      <div className="w-48 shrink-0 border-r border-(--border) bg-(--glass-2) backdrop-blur-md overflow-y-auto py-2 px-1.5 flex flex-col gap-0.5">
+        <div className="px-2.5 pt-0.5 pb-1.5 text-[10.5px] uppercase tracking-wide text-(--text-faint) font-medium">
+          {t('worldhub.header')}
+        </div>
         {KNOBS.map((k) => {
           const on = k.key === sel;
+          const label = t(`worldhub.${k.key}.label`);
           return (
             <button
               key={k.key}
               onClick={() => setSel(k.key)}
-              {...infoOn(k.info)}
-              className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs cursor-pointer ${
-                on ? 'bg-[#15202b] text-(--blue) shadow-[inset_3px_0_0_var(--blue)]' : 'text-(--text) hover:bg-[#1a1d22]'
+              title={label}
+              {...infoOn(t(`worldhub.${k.key}.info`))}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] text-[12.5px] cursor-pointer transition-all duration-150 ${
+                on ? 'text-(--accent) font-medium' : 'text-(--text-dim) hover:text-(--text) hover:bg-(--surface)'
               }`}
+              style={on ? { background: 'color-mix(in oklab, var(--accent) 14%, transparent)' } : undefined}
             >
-              <i className={k.icon} />
-              <span className="flex-1 text-left truncate">{k.label}</span>
+              <i className={`${k.icon} text-[15px]`} />
+              <span className="flex-1 text-left truncate">{label}</span>
               {k.coming && <i className="ri-hammer-line text-[10px] opacity-50" />}
             </button>
           );
         })}
       </div>
-      {/* 同外壳栏：给面板内容最小宽度地板，窄时横向滚动不挤压穿模。 */}
+      {/* 右侧内容：最小宽度地板，窄时横向滚动不挤压穿模 */}
       <div className="flex-1 min-w-0 min-h-0 overflow-auto">
-        <div className="h-full min-w-80">
-          {cur.panel ? <PanelBody type={cur.panel} params={cur.params} /> : <ComingSoon label={cur.label} hint={cur.coming} />}
+        <div className="h-full min-w-[320px]">
+          {cur.panel ? (
+            <PanelBody type={cur.panel} params={cur.params} />
+          ) : (
+            <ComingSoon label={t(`worldhub.${cur.key}.label`)} hint={cur.coming} />
+          )}
         </div>
       </div>
     </div>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Fragment } from '@socialsim/shared';
-import { btn as btnCls, input as inputCls } from '../ui.js';
+import { Button, useI18n } from '@socialsim/ui';
 
 /**
  * 可复用片段编辑器：编辑一组候选片段（用词/句子），每条 = 文本 + 可选高级标签。
@@ -93,6 +93,7 @@ export function FragmentListEditor({ initial, resetKey, onChange, knownKeys }: {
   /** 占位符 {key} 的已知来源（组件名 ∪ 本池片段覆盖名 ∪ 通用/绑定占位符）；提供则对无来源占位符告警。 */
   knownKeys?: Set<string>;
 }) {
+  const { t } = useI18n();
   const [items, setItems] = useState<EditFrag[]>(() => toEdit(initial));
   const [bulk, setBulk] = useState('');
   const [showBulk, setShowBulk] = useState(false);
@@ -114,63 +115,65 @@ export function FragmentListEditor({ initial, resetKey, onChange, knownKeys }: {
     if (added.length) { commit([...items, ...added]); setBulk(''); setShowBulk(false); }
   }
 
+  const bulkCount = bulk.split('\n').map((l) => l.trim()).filter(Boolean).length;
+
   return (
     <div className="space-y-1.5">
       {items.map((ef, i) => {
         const tc = tagCount(ef);
         const warn = knownKeys ? unknownPlaceholders(ef.text, knownKeys) : [];
         return (
-          <div key={i} className="rounded-lg border border-(--border) bg-(--panel)">
+          <div key={i} className="rounded-lg border border-(--border) bg-(--surface)">
             <div className="flex items-center gap-1.5 p-1.5">
               <input
-                className={`${inputCls} flex-1`}
+                className="ui-input flex-1"
                 value={ef.text}
                 onChange={(e) => patch(i, { text: e.target.value })}
-                placeholder="片段文本（可含 {组件名} 占位符）"
+                placeholder={t('pools.frag.text.ph')}
               />
               <button
-                className={`px-1.5 py-1 text-[11px] rounded-lg border cursor-pointer ${ef.open ? 'bg-(--blue) border-(--blue) text-white' : tc ? 'bg-(--chip) border-(--blue) text-(--blue)' : 'bg-(--chip) border-(--border) text-(--dim)'}`}
+                className={`px-1.5 py-1 text-[11px] rounded-lg border cursor-pointer ${ef.open ? 'bg-(--accent) border-(--accent) text-white' : tc ? 'bg-(--card) border-(--accent) text-(--accent)' : 'bg-(--card) border-(--border) text-(--text-dim)'}`}
                 onClick={() => patch(i, { open: !ef.open })}
-                title="高级标签"
+                title={t('pools.frag.advanced')}
               >
                 <i className="ri-price-tag-3-line" />{tc > 0 && ` ${tc}`}
               </button>
-              <button className="px-1.5 py-1 text-(--pink) cursor-pointer" title="删除" onClick={() => commit(items.filter((_, j) => j !== i))}>
+              <button className="px-1.5 py-1 text-(--crit) cursor-pointer" title={t('pools.frag.delete')} onClick={() => commit(items.filter((_, j) => j !== i))}>
                 <i className="ri-close-line" />
               </button>
             </div>
             {warn.length > 0 && (
-              <div className="px-2 pb-1.5 text-[11px] text-(--amber)">
-                <i className="ri-error-warning-line" /> 占位符 {warn.map((k) => `{${k}}`).join(' ')} 无来源——既不是组件、也不是本池片段覆盖，组装时含它的片段会被丢弃。
+              <div className="px-2 pb-1.5 text-[11px] text-(--warn)">
+                <i className="ri-error-warning-line" /> {t('pools.frag.unknownPh', { ph: warn.map((k) => `{${k}}`).join(' ') })}
               </div>
             )}
             {ef.open && (
-              <div className="px-2 pb-2 space-y-2 border-t border-[#15171b] pt-2">
+              <div className="px-2 pb-2 space-y-2 border-t border-(--border) pt-2">
                 {/* 生效：腔调偏好（alignment 加权） */}
                 <div>
-                  <div className="text-[11px] text-(--green) mb-1"><i className="ri-checkbox-circle-line" /> 腔调偏好（已生效：按说话人性格双轴加权选此片段）</div>
-                  <div className="flex items-center gap-2 flex-wrap text-[11px] text-(--dim)">
-                    <label className="flex items-center gap-1">守序<input className={`${inputCls} w-16`} type="number" value={ef.law} placeholder="-100~100" onChange={(e) => patch(i, { law: e.target.value })} /></label>
-                    <label className="flex items-center gap-1">善恶<input className={`${inputCls} w-16`} type="number" value={ef.mor} placeholder="-100~100" onChange={(e) => patch(i, { mor: e.target.value })} /></label>
-                    <label className="flex items-center gap-1">容差<input className={`${inputCls} w-14`} type="number" value={ef.tol} placeholder="可选" onChange={(e) => patch(i, { tol: e.target.value })} /></label>
+                  <div className="text-[11px] text-(--good) mb-1"><i className="ri-checkbox-circle-line" /> {t('pools.frag.alignment')}</div>
+                  <div className="flex items-center gap-2 flex-wrap text-[11px] text-(--text-dim)">
+                    <label className="flex items-center gap-1">{t('pools.frag.law')}<input className="ui-input w-16" type="number" value={ef.law} placeholder={t('pools.frag.range.ph')} onChange={(e) => patch(i, { law: e.target.value })} /></label>
+                    <label className="flex items-center gap-1">{t('pools.frag.mor')}<input className="ui-input w-16" type="number" value={ef.mor} placeholder={t('pools.frag.range.ph')} onChange={(e) => patch(i, { mor: e.target.value })} /></label>
+                    <label className="flex items-center gap-1">{t('pools.frag.tol')}<input className="ui-input w-14" type="number" value={ef.tol} placeholder={t('pools.frag.optional.ph')} onChange={(e) => patch(i, { tol: e.target.value })} /></label>
                   </div>
                 </div>
                 {/* 待状态机层消费 */}
                 <div>
-                  <div className="text-[11px] text-(--amber) mb-1"><i className="ri-time-line" /> 以下标签暂不生效（可预先标注，对应机制上线后自动生效）</div>
-                  <div className="grid grid-cols-2 gap-1.5 text-[11px] text-(--dim)">
-                    <label className="flex items-center gap-1">说话人派系<input className={`${inputCls} flex-1`} value={ef.speaker} placeholder="逗号分隔" onChange={(e) => patch(i, { speaker: e.target.value })} /></label>
-                    <label className="flex items-center gap-1">对象派系<input className={`${inputCls} flex-1`} value={ef.target} placeholder="逗号分隔" onChange={(e) => patch(i, { target: e.target.value })} /></label>
-                    <label className="flex items-center gap-1">话题<input className={`${inputCls} flex-1`} value={ef.topics} placeholder="逗号分隔" onChange={(e) => patch(i, { topics: e.target.value })} /></label>
+                  <div className="text-[11px] text-(--warn) mb-1"><i className="ri-time-line" /> {t('pools.frag.pending')}</div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] text-(--text-dim)">
+                    <label className="flex items-center gap-1">{t('pools.frag.speakerFaction')}<input className="ui-input flex-1" value={ef.speaker} placeholder={t('pools.frag.commaSep.ph')} onChange={(e) => patch(i, { speaker: e.target.value })} /></label>
+                    <label className="flex items-center gap-1">{t('pools.frag.targetFaction')}<input className="ui-input flex-1" value={ef.target} placeholder={t('pools.frag.commaSep.ph')} onChange={(e) => patch(i, { target: e.target.value })} /></label>
+                    <label className="flex items-center gap-1">{t('pools.frag.topics')}<input className="ui-input flex-1" value={ef.topics} placeholder={t('pools.frag.commaSep.ph')} onChange={(e) => patch(i, { topics: e.target.value })} /></label>
                     <span className="flex items-center gap-1.5">
-                      <label className="flex items-center gap-1">语域
-                        <select className={inputCls} value={ef.register} onChange={(e) => patch(i, { register: e.target.value })}>
-                          <option value="">任意</option><option value="slang">黑话</option><option value="casual">口语</option><option value="formal">正式</option>
+                      <label className="flex items-center gap-1">{t('pools.frag.register')}
+                        <select className="ui-input" value={ef.register} onChange={(e) => patch(i, { register: e.target.value })}>
+                          <option value="">{t('pools.frag.any')}</option><option value="slang">{t('pools.frag.register.slang')}</option><option value="casual">{t('pools.frag.register.casual')}</option><option value="formal">{t('pools.frag.register.formal')}</option>
                         </select>
                       </label>
-                      <label className="flex items-center gap-1">精力
-                        <select className={inputCls} value={ef.energy} onChange={(e) => patch(i, { energy: e.target.value })}>
-                          <option value="">任意</option><option value="low">低</option><option value="mid">中</option><option value="high">高</option>
+                      <label className="flex items-center gap-1">{t('pools.frag.energy')}
+                        <select className="ui-input" value={ef.energy} onChange={(e) => patch(i, { energy: e.target.value })}>
+                          <option value="">{t('pools.frag.any')}</option><option value="low">{t('pools.frag.energy.low')}</option><option value="mid">{t('pools.frag.energy.mid')}</option><option value="high">{t('pools.frag.energy.high')}</option>
                         </select>
                       </label>
                     </span>
@@ -183,14 +186,14 @@ export function FragmentListEditor({ initial, resetKey, onChange, knownKeys }: {
       })}
 
       <div className="flex items-center gap-2 pt-0.5">
-        <button className={btnCls} onClick={addOne}><i className="ri-add-line" /> 加一条</button>
-        <button className={btnCls} onClick={() => setShowBulk((v) => !v)}><i className="ri-clipboard-line" /> 批量粘贴</button>
-        {!items.length && <span className="text-(--dim) text-[11px]">还没有片段。</span>}
+        <Button size="sm" icon="ri-add-line" onClick={addOne}>{t('pools.frag.addOne')}</Button>
+        <Button size="sm" icon="ri-clipboard-line" onClick={() => setShowBulk((v) => !v)}>{t('pools.frag.bulk')}</Button>
+        {!items.length && <span className="text-(--text-dim) text-[11px]">{t('pools.frag.empty')}</span>}
       </div>
       {showBulk && (
         <div className="space-y-1.5">
-          <textarea className={`${inputCls} w-full h-24 font-mono`} value={bulk} onChange={(e) => setBulk(e.target.value)} placeholder="每行一条纯文本片段，点「追加」批量加入（适合 主体/用词 这类词库）" />
-          <button className={btnCls} onClick={appendBulk}><i className="ri-add-line" /> 追加 {bulk.split('\n').map((l) => l.trim()).filter(Boolean).length} 条</button>
+          <textarea className="ui-input w-full h-24 font-mono" value={bulk} onChange={(e) => setBulk(e.target.value)} placeholder={t('pools.frag.bulk.ph')} />
+          <Button size="sm" icon="ri-add-line" onClick={appendBulk}>{t('pools.frag.append', { n: bulkCount })}</Button>
         </div>
       )}
     </div>

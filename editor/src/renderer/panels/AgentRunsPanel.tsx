@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import { formatSimTime } from './trace-meta.js';
 import { infoOn } from '../state/info-store.js';
@@ -9,6 +10,7 @@ import { infoOn } from '../state/info-store.js';
  * 产出/落库操作。数据源 = 编辑器后端 GET /api/agent-logs（gm_agent_log 表：CA 备料 ca /
  * RP 回合 rp_round / 生活线推演 life / 状态回写 status_writeback / 批量生成 batch / 打包发布 publish）。
  * 左列表（按 kind 过滤 + beforeId 向早翻页）｜右详情回放。
+ * 已按重构重建表现层：设计系统令牌 + 全 i18n；数据逻辑复用。
  */
 
 interface AgentLogRow {
@@ -21,48 +23,49 @@ interface AgentLogRow {
   detail?: string;
 }
 
-const KIND_META: Record<string, { label: string; color: string }> = {
-  ca: { label: 'CA 备料', color: 'var(--green)' },
-  rp_round: { label: 'RP 回合', color: 'var(--blue)' },
-  life: { label: '生活线推演', color: 'var(--amber)' },
-  status_writeback: { label: '状态回写', color: '#7e6bd6' },
-  batch: { label: '批量生成', color: '#22b8cf' },
-  publish: { label: '打包发布', color: '#e0823d' },
-  story: { label: '剧情推演', color: '#d6608f' },
+/** kind → 徽章色（令牌）。 */
+const KIND_COLOR: Record<string, string> = {
+  ca: 'var(--good)',
+  rp_round: 'var(--accent)',
+  life: 'var(--warn)',
+  status_writeback: 'var(--accent-2)',
+  batch: 'var(--c3)',
+  publish: 'var(--warn)',
+  story: 'var(--crit)',
 };
 const KIND_FILTERS = ['all', 'ca', 'rp_round', 'life', 'status_writeback', 'batch', 'publish', 'story'] as const;
 
 const POLL_MS = 4000;
 const LIST_LIMIT = 100;
 
-/** detail JSON 里已知的长文本字段 → 展示标题（按此顺序渲染成可折叠块）。 */
-const TEXT_FIELDS: Array<[string, string]> = [
-  ['reason', '触发理由'],
-  ['trigger', '触发'],
-  ['task', '任务'],
-  ['guidance', '作者引导语'],
-  ['eventDesc', '事件'],
-  ['material', '备料材料'],
-  ['userMessage', '用户消息'],
-  ['system', '系统提示词'],
-  ['summary', '产出总结'],
-  ['error', '错误'],
-];
+/** detail JSON 里已知的长文本字段（按此顺序渲染成可折叠块，标题走 i18n agentruns.text.<field>）。 */
+const TEXT_FIELDS = [
+  'reason',
+  'trigger',
+  'task',
+  'guidance',
+  'eventDesc',
+  'material',
+  'userMessage',
+  'system',
+  'summary',
+  'error',
+] as const;
 
-/** detail JSON 里已知的结构化字段 → 中文标题（未登记的字段按原名展示）。 */
-const FIELD_LABELS: Record<string, string> = {
-  applied: '落库的操作',
-  rejected: '被拒的参数操作',
-  outcome: '回合产出',
-  request: '生成请求',
-  inserted: '入库条目',
-  looseCount: '松散条数',
-  hasPackage: '含打包串',
-  itemId: '库存条目',
-  topic: '话题',
-  floors: '楼层数',
-  tokens: 'token 用量',
-};
+/** detail JSON 里已知的结构化字段（有 i18n 标题；未登记的按原名展示）。 */
+const KNOWN_FIELDS = new Set([
+  'applied',
+  'rejected',
+  'outcome',
+  'request',
+  'inserted',
+  'looseCount',
+  'hasPackage',
+  'itemId',
+  'topic',
+  'floors',
+  'tokens',
+]);
 
 interface DetailLogStep {
   step?: number;
@@ -89,7 +92,18 @@ interface BatchItemRow {
   pkg?: BatchPkgNode;
 }
 
+type TFn = (key: string, vars?: Record<string, string | number>) => string;
+
+function kindLabel(t: TFn, kind: string): string {
+  if (kind === 'all') return t('agentruns.filter.all');
+  return kind in KIND_COLOR ? t(`agentruns.kind.${kind}`) : kind;
+}
+function fieldLabel(t: TFn, field: string): string {
+  return KNOWN_FIELDS.has(field) ? t(`agentruns.field.${field}`) : field;
+}
+
 export function AgentRunsPanel(_props: PanelProps) {
+  const { t } = useI18n();
   const [rows, setRows] = useState<AgentLogRow[]>([]);
   const [older, setOlder] = useState<AgentLogRow[]>([]);
   const [noMore, setNoMore] = useState(false);
@@ -123,10 +137,10 @@ export function AgentRunsPanel(_props: PanelProps) {
       }
     }
     void poll();
-    const t = setInterval(() => void poll(), POLL_MS);
+    const timer = setInterval(() => void poll(), POLL_MS);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearInterval(timer);
     };
   }, [backend, kind]);
 
@@ -163,44 +177,50 @@ export function AgentRunsPanel(_props: PanelProps) {
   return (
     <div className="flex h-full min-h-0 text-xs text-(--text)">
       {/* 左：列表 + kind 过滤 */}
-      <div className="w-90 shrink-0 flex flex-col border-r border-(--border) bg-(--panel2) min-h-0">
+      <div className="w-90 shrink-0 flex flex-col border-r border-(--border) bg-(--glass-2) backdrop-blur-md min-h-0">
         <div className="flex items-center gap-1 px-3 py-2 border-b border-(--border)">
-          <i className="ri-robot-2-line text-(--blue)" />
-          <span className="font-semibold">Agent 记录</span>
-          <span className="text-(--dim)">{merged.length}</span>
+          <i className="ri-robot-2-line text-(--accent)" />
+          <span className="font-semibold">{t('agentruns.title')}</span>
+          <span className="text-(--text-dim)">{merged.length}</span>
         </div>
-        <div className="flex flex-wrap gap-1 px-3 py-1.5 border-b border-(--border)" {...infoOn('按类型筛选：只看某一类 agent 干的活——写帖、备料、推演生活线、批量生成、打包发布…')}>
-          {KIND_FILTERS.map((k) => (
-            <button
-              key={k}
-              onClick={() => setKind(k)}
-              className={`px-1.5 py-0.5 rounded border cursor-pointer ${kind === k ? 'border-(--blue) text-(--blue)' : 'border-(--border) text-(--dim) hover:text-(--text)'}`}
-            >
-              {k === 'all' ? '全部' : KIND_META[k]?.label ?? k}
-            </button>
-          ))}
+        <div className="flex flex-wrap gap-1 px-3 py-1.5 border-b border-(--border)" {...infoOn(t('agentruns.filter.info'))}>
+          {KIND_FILTERS.map((k) => {
+            const active = kind === k;
+            return (
+              <button
+                key={k}
+                onClick={() => setKind(k)}
+                className={`px-1.5 py-0.5 rounded border cursor-pointer transition-colors ${active ? 'border-(--accent) text-(--accent)' : 'border-(--border) text-(--text-dim) hover:bg-(--surface)'}`}
+                style={active ? { backgroundColor: 'color-mix(in oklab, var(--accent) 14%, transparent)' } : undefined}
+              >
+                {kindLabel(t, k)}
+              </button>
+            );
+          })}
         </div>
-        {error && <p className="px-3 py-2 text-(--pink)">编辑器后端不可达：{error}</p>}
+        {error && <p className="px-3 py-2 text-(--crit)">{t('agentruns.backendDown', { error })}</p>}
         <div className="flex-1 overflow-y-auto">
           {merged.length === 0 && !error && (
-            <p className="px-3 py-3 text-(--dim)">还没有记录——agent 运行（备料 / 回合 / 推演 / 回写 / 批量生成 / 打包发布）后会出现在这里。</p>
+            <p className="px-3 py-3 text-(--text-dim)">{t('agentruns.empty')}</p>
           )}
           {merged.map((r) => {
-            const meta = KIND_META[r.kind];
+            const color = KIND_COLOR[r.kind];
+            const active = selId === r.id;
             return (
               <button
                 key={r.id}
                 onClick={() => setSelId(r.id)}
-                className={`block w-full text-left px-3 py-2 border-b border-[#15171b] hover:bg-[#1a1d22] cursor-pointer ${selId === r.id ? 'bg-[#1a2230]' : ''}`}
+                className={`block w-full text-left px-3 py-2 border-b border-(--border) cursor-pointer transition-colors ${active ? 'text-(--accent)' : 'hover:bg-(--surface)'}`}
+                style={active ? { backgroundColor: 'color-mix(in oklab, var(--accent) 14%, transparent)' } : undefined}
               >
                 <div className="flex items-center gap-1.5">
-                  <span className="px-1 rounded text-[10px] border shrink-0 whitespace-nowrap" style={{ color: meta?.color ?? 'var(--dim)', borderColor: meta?.color ?? 'var(--border)' }}>
-                    {meta?.label ?? r.kind}
+                  <span className="px-1 rounded text-[10px] border shrink-0 whitespace-nowrap" style={{ color: color ?? 'var(--text-dim)', borderColor: color ?? 'var(--border)' }}>
+                    {kindLabel(t, r.kind)}
                   </span>
-                  <span className="text-(--dim) truncate min-w-0 flex-1" title={r.taskLabel}>{r.taskLabel}</span>
-                  <span className="text-(--dim) shrink-0 tabular-nums">{formatSimTime(r.simTime)}</span>
+                  <span className="text-(--text-dim) truncate min-w-0 flex-1" title={r.taskLabel}>{r.taskLabel}</span>
+                  <span className="text-(--text-dim) shrink-0 tabular-nums">{formatSimTime(r.simTime)}</span>
                 </div>
-                <div className="mt-0.5 truncate">{r.summary ?? '（无摘要）'}</div>
+                <div className="mt-0.5 truncate text-(--text)">{r.summary ?? t('agentruns.noSummary')}</div>
               </button>
             );
           })}
@@ -208,9 +228,9 @@ export function AgentRunsPanel(_props: PanelProps) {
             <button
               onClick={() => void loadOlder()}
               disabled={loadingOlder}
-              className="block w-full text-center px-3 py-2 text-(--dim) hover:text-(--text) cursor-pointer"
+              className="block w-full text-center px-3 py-2 text-(--text-dim) hover:text-(--text) cursor-pointer transition-colors"
             >
-              {loadingOlder ? '加载中…' : '加载更早的记录'}
+              {loadingOlder ? t('agentruns.loadingOlder') : t('agentruns.loadOlder')}
             </button>
           )}
         </div>
@@ -218,7 +238,7 @@ export function AgentRunsPanel(_props: PanelProps) {
 
       {/* 右：详情回放 */}
       <div className="flex-1 min-w-0 overflow-y-auto p-3">
-        {!sel && <p className="text-(--dim)">点左侧一条记录，回放它的完整过程（提示词 / 工具链 / 产出）。</p>}
+        {!sel && <p className="text-(--text-dim)">{t('agentruns.pickHint')}</p>}
         {sel && <RunDetail row={sel} />}
       </div>
     </div>
@@ -239,7 +259,8 @@ function prettyMaybeJson(text: string): string {
 }
 
 function RunDetail({ row }: { row: AgentLogRow }) {
-  const meta = KIND_META[row.kind];
+  const { t } = useI18n();
+  const color = KIND_COLOR[row.kind];
   let detail: Record<string, unknown> | null = null;
   try {
     detail = row.detail ? (JSON.parse(row.detail) as Record<string, unknown>) : null;
@@ -254,29 +275,29 @@ function RunDetail({ row }: { row: AgentLogRow }) {
     : [];
   const rest: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(detail ?? {})) {
-    if (k === 'log' || k === 'items' || k === 'research' || TEXT_FIELDS.some(([f]) => f === k)) continue;
+    if (k === 'log' || k === 'items' || k === 'research' || (TEXT_FIELDS as readonly string[]).includes(k)) continue;
     rest[k] = v;
   }
   return (
     <div className="space-y-3 max-w-3xl">
       <div className="flex items-center gap-2">
-        <span className="px-1.5 py-0.5 rounded text-[11px] border" style={{ color: meta?.color ?? 'var(--dim)', borderColor: meta?.color ?? 'var(--border)' }}>
-          {meta?.label ?? row.kind}
+        <span className="px-1.5 py-0.5 rounded text-[11px] border" style={{ color: color ?? 'var(--text-dim)', borderColor: color ?? 'var(--border)' }}>
+          {kindLabel(t, row.kind)}
         </span>
         <span className="font-semibold">{row.taskLabel}</span>
-        <span className="text-(--dim)">模拟时间 {formatSimTime(row.simTime)} · 现实 {new Date(row.at).toLocaleString()}</span>
+        <span className="text-(--text-dim)">{t('agentruns.detail.time', { simTime: formatSimTime(row.simTime), real: new Date(row.at).toLocaleString() })}</span>
       </div>
       {row.summary && <p className="text-(--text)">{row.summary}</p>}
-      {!detail && <p className="text-(--dim)">此记录没有可回放的详细过程。</p>}
+      {!detail && <p className="text-(--text-dim)">{t('agentruns.noDetail')}</p>}
       {detail &&
-        TEXT_FIELDS.map(([field, label]) => {
+        TEXT_FIELDS.map((field) => {
           const v = detail[field];
           if (typeof v !== 'string' || !v.trim()) return null;
-          return <Collapsible key={field} title={label} text={v} defaultOpen={field !== 'system' && field !== 'userMessage'} />;
+          return <Collapsible key={field} title={t(`agentruns.text.${field}`)} text={v} defaultOpen={field !== 'system' && field !== 'userMessage'} />;
         })}
       {log.length > 0 && (
         <section>
-          <div className="font-semibold mb-1">运行过程（{log.length} 步）</div>
+          <div className="font-semibold mb-1">{t('agentruns.log.title', { n: log.length })}</div>
           <div className="space-y-1">
             {log.map((s, i) => (
               <LogStep key={i} step={s} index={i} />
@@ -286,7 +307,7 @@ function RunDetail({ row }: { row: AgentLogRow }) {
       )}
       {batchItems.length > 0 && (
         <section>
-          <div className="font-semibold mb-1">入库条目（{batchItems.length} 条）</div>
+          <div className="font-semibold mb-1">{t('agentruns.batchItems.title', { n: batchItems.length })}</div>
           <div className="space-y-1">
             {batchItems.map((it, i) => (
               <BatchItemCard key={i} item={it} />
@@ -296,12 +317,12 @@ function RunDetail({ row }: { row: AgentLogRow }) {
       )}
       {researchRuns.length > 0 && (
         <section>
-          <div className="font-semibold mb-1">研究助理（{researchRuns.length} 趟）</div>
+          <div className="font-semibold mb-1">{t('agentruns.research.title', { n: researchRuns.length })}</div>
           <div className="space-y-2">
             {researchRuns.map((r, i) => (
-              <div key={i} className="border border-(--border) rounded p-2 bg-(--panel)">
-                <div className="text-(--dim) mb-1">
-                  <i className="ri-search-eye-line" /> 指令：<span className="text-(--text)">{r.instruction ?? '—'}</span>
+              <div key={i} className="border border-(--border) rounded-[10px] p-2 bg-(--surface)">
+                <div className="text-(--text-dim) mb-1">
+                  <i className="ri-search-eye-line" /> {t('agentruns.research.instructionLabel')}<span className="text-(--text)">{r.instruction ?? '—'}</span>
                 </div>
                 <div className="space-y-1">
                   {(r.log ?? []).map((s, j) => (
@@ -316,12 +337,12 @@ function RunDetail({ row }: { row: AgentLogRow }) {
       {Object.keys(rest).length > 0 && (
         <section className="space-y-1">
           {Object.entries(rest).map(([k, v]) => {
-            const label = FIELD_LABELS[k] ?? k;
+            const label = fieldLabel(t, k);
             if (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
               return (
                 <div key={k}>
-                  <span className="text-(--dim)">{label}</span>{' '}
-                  <span className="break-all">{v === null ? '—' : typeof v === 'boolean' ? (v ? '是' : '否') : String(v)}</span>
+                  <span className="text-(--text-dim)">{label}</span>{' '}
+                  <span className="break-all">{v === null ? '—' : typeof v === 'boolean' ? (v ? t('agentruns.yes') : t('agentruns.no')) : String(v)}</span>
                 </div>
               );
             }
@@ -335,25 +356,26 @@ function RunDetail({ row }: { row: AgentLogRow }) {
 
 /** 单步回放：模型输出（正文 + token 徽章）｜工具调用（工具名 + 入参键值 + 结果可折叠）。 */
 function LogStep({ step: s, index }: { step: DetailLogStep; index: number }) {
+  const { t } = useI18n();
   const isTool = s.role === 'tool';
   const params =
     isTool && s.toolInput && typeof s.toolInput === 'object' ? Object.entries(s.toolInput as Record<string, unknown>) : [];
   return (
-    <div className="border border-(--border) rounded p-2 bg-(--panel)">
-      <div className="flex items-center gap-2 text-(--dim)">
-        <span>第 {s.step ?? index + 1} 步</span>
+    <div className="border border-(--border) rounded-[10px] p-2 bg-(--surface)">
+      <div className="flex items-center gap-2 text-(--text-dim)">
+        <span>{t('agentruns.log.step', { n: s.step ?? index + 1 })}</span>
         {isTool ? (
-          <span className="text-(--blue)">
-            <i className="ri-tools-line" /> {s.toolName ?? '工具'}
+          <span className="text-(--accent)">
+            <i className="ri-tools-line" /> {s.toolName ?? t('agentruns.log.tool')}
           </span>
         ) : (
           <span className="text-(--text)">
-            <i className="ri-chat-4-line" /> 模型输出
+            <i className="ri-chat-4-line" /> {t('agentruns.log.modelOutput')}
           </span>
         )}
         {s.tokens && (
           <span className="ml-auto tabular-nums text-[10px]">
-            tokens 入 {s.tokens.input ?? 0} / 出 {s.tokens.output ?? 0}
+            {t('agentruns.log.tokens', { in: s.tokens.input ?? 0, out: s.tokens.output ?? 0 })}
           </span>
         )}
       </div>
@@ -361,15 +383,15 @@ function LogStep({ step: s, index }: { step: DetailLogStep; index: number }) {
         <div className="mt-1 space-y-0.5">
           {params.map(([k, v]) => (
             <div key={k} className="flex gap-1.5">
-              <span className="text-(--dim) shrink-0">{k}</span>
-              <span className="break-all text-(--blue) text-[11px]">{typeof v === 'string' ? v : JSON.stringify(v)}</span>
+              <span className="text-(--text-dim) shrink-0">{k}</span>
+              <span className="break-all text-(--accent) text-[11px]">{typeof v === 'string' ? v : JSON.stringify(v)}</span>
             </div>
           ))}
         </div>
       )}
       {s.content &&
         (isTool ? (
-          <CollapsibleInline title="结果" text={prettyMaybeJson(s.content)} />
+          <CollapsibleInline title={t('agentruns.log.result')} text={prettyMaybeJson(s.content)} />
         ) : (
           <pre className="whitespace-pre-wrap break-words text-[11px] mt-1 leading-relaxed">{s.content}</pre>
         ))}
@@ -381,11 +403,11 @@ function Collapsible({ title, text, defaultOpen }: { title: string; text: string
   const [open, setOpen] = useState(!!defaultOpen);
   return (
     <section>
-      <button onClick={() => setOpen((v) => !v)} className="font-semibold cursor-pointer hover:text-(--blue)">
+      <button onClick={() => setOpen((v) => !v)} className="font-semibold cursor-pointer hover:text-(--accent)">
         <i className={open ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} /> {title}
       </button>
       {open && (
-        <pre className="whitespace-pre-wrap break-words text-[11px] leading-relaxed border border-(--border) rounded p-2 mt-1 bg-(--panel) max-h-96 overflow-y-auto">
+        <pre className="whitespace-pre-wrap break-words text-[11px] leading-relaxed border border-(--border) rounded p-2 mt-1 bg-(--surface) max-h-96 overflow-y-auto">
           {text}
         </pre>
       )}
@@ -395,13 +417,14 @@ function Collapsible({ title, text, defaultOpen }: { title: string; text: string
 
 /** 一条补货入库条目：标记 chips + 正文；打包件递归摊开整棵回复树。 */
 function BatchItemCard({ item }: { item: BatchItemRow }) {
+  const { t } = useI18n();
   return (
-    <div className="border border-(--border) rounded p-2 bg-(--panel)">
+    <div className="border border-(--border) rounded-[10px] p-2 bg-(--surface)">
       <div className="flex items-center gap-1.5 flex-wrap mb-1">
-        {item.kind === 'package' && <Chip text="打包串" color="#22b8cf" />}
-        {item.shape && <Chip text={item.shape} />}
-        {item.stance && <Chip text={item.stance} />}
-        {item.genre && <Chip text={item.genre} />}
+        {item.kind === 'package' && <Pill text={t('agentruns.chip.package')} color="var(--c3)" />}
+        {item.shape && <Pill text={item.shape} />}
+        {item.stance && <Pill text={item.stance} />}
+        {item.genre && <Pill text={item.genre} />}
       </div>
       <p className="whitespace-pre-wrap wrap-break-word leading-relaxed">{item.text}</p>
       {item.pkg?.replies?.length ? <PkgReplies nodes={item.pkg.replies} depth={1} /> : null}
@@ -415,8 +438,8 @@ function PkgReplies({ nodes, depth }: { nodes: BatchPkgNode[]; depth: number }) 
       {nodes.map((n, i) => (
         <div key={i} className="border-l-2 border-(--border) pl-2">
           <div className="flex items-center gap-1.5 flex-wrap">
-            {n.stance && <Chip text={n.stance} />}
-            {n.genre && <Chip text={n.genre} />}
+            {n.stance && <Pill text={n.stance} />}
+            {n.genre && <Pill text={n.genre} />}
           </div>
           <p className="whitespace-pre-wrap wrap-break-word leading-relaxed">{n.text}</p>
           {n.replies?.length ? <PkgReplies nodes={n.replies} depth={depth + 1} /> : null}
@@ -426,9 +449,9 @@ function PkgReplies({ nodes, depth }: { nodes: BatchPkgNode[]; depth: number }) 
   );
 }
 
-function Chip({ text, color }: { text: string; color?: string }) {
+function Pill({ text, color }: { text: string; color?: string }) {
   return (
-    <span className="px-1 rounded text-[10px] border" style={{ color: color ?? 'var(--dim)', borderColor: color ?? 'var(--border)' }}>
+    <span className="px-1 rounded text-[10px] border" style={{ color: color ?? 'var(--text-dim)', borderColor: color ?? 'var(--border)' }}>
       {text}
     </span>
   );
@@ -440,12 +463,12 @@ function CollapsibleInline({ title, text }: { title: string; text: string }) {
   const preview = text.replace(/\s+/g, ' ').slice(0, 120);
   return (
     <div className="mt-1">
-      <button onClick={() => setOpen((v) => !v)} className="cursor-pointer text-(--dim) hover:text-(--text) text-left w-full">
+      <button onClick={() => setOpen((v) => !v)} className="cursor-pointer text-(--text-dim) hover:text-(--text) text-left w-full transition-colors">
         <i className={open ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} /> {title}
         {!open && <span className="ml-1 text-[10px]">{preview}{text.length > 120 ? '…' : ''}</span>}
       </button>
       {open && (
-        <pre className="whitespace-pre-wrap break-words text-[11px] leading-relaxed border border-(--border) rounded p-2 mt-1 bg-(--panel2) max-h-72 overflow-y-auto">
+        <pre className="whitespace-pre-wrap break-words text-[11px] leading-relaxed border border-(--border) rounded p-2 mt-1 bg-(--surface) max-h-72 overflow-y-auto">
           {text}
         </pre>
       )}

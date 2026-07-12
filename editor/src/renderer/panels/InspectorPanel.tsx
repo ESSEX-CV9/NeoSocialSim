@@ -1,19 +1,24 @@
 import { useEffect, useState } from 'react';
+import { Chip, IconButton, useI18n, type ChipTone } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import type { PostView, StoredSimTraceEvent } from '@socialsim/shared';
 import { useSelectedBlock, setSelectedBlock, useSelectedStory } from '../state/selection.js';
 import type { TimelineBlock, PostBlock, LikeBlock, RepostBlock, FollowBlock } from './timeline-model.js';
-import { formatSimTime, ACTION_LABEL } from './trace-meta.js';
+import { formatSimTime } from './trace-meta.js';
 import { Avatar } from './Avatar.js';
 import { StoryInspector } from './story-inspector.js';
 
 /**
- * 检视器：展示当前选中块的详情（样式对齐 docs/editor-mockup.html）。
+ * 检视器：展示当前选中块的详情。
  * 帖子块→帖子预览；赞/转块→互动者 + 被作用帖预览；关注块→关注者 + 被关注者。
  * 帖子/赞/转块下附**决策轨迹"为什么"**（T.4）：若该动作是模拟器做的，按 postId / (actor+目标帖+动作)
  * 关联 sim-trace.db 的轨迹，展示意图/形态/池/配图原因等决策依据；真人或种子内容无轨迹。
  * 剧情维度的选中（旁白/生活线/意向）走 StoryInspector：就地显示并直接编辑，不弹窗。
+ * 已按重构重建表现层：设计系统组件 + 令牌 + 全 i18n；数据逻辑复用。
  */
+
+/** 强调色胶囊（顶层帖/生活线等）：Chip 无 accent 语气，用令牌任意值覆盖。 */
+const accentChip = 'text-(--accent) border-transparent bg-[color-mix(in_oklab,var(--accent)_14%,transparent)]';
 
 /** 时间窗兜底半宽：老数据无 postId 时按 simTime≈createdAt 取最接近的轨迹。 */
 const TRACE_FALLBACK_WINDOW_MS = 5 * 60_000;
@@ -93,6 +98,7 @@ function useBlockTrace(block: TimelineBlock | null): { trace: StoredSimTraceEven
   return { trace, loading };
 }
 export function InspectorPanel(_props: PanelProps) {
+  const { t } = useI18n();
   const block = useSelectedBlock();
   const storySel = useSelectedStory();
   const { trace, loading } = useBlockTrace(block);
@@ -101,37 +107,29 @@ export function InspectorPanel(_props: PanelProps) {
 
   if (!block) {
     return (
-      <div className="p-4 text-sm text-(--dim)">
-        <p>在时间轴点选一个块，这里显示它的详情。</p>
+      <div className="p-4 text-sm text-(--text-dim)">
+        <p>{t('inspector.empty')}</p>
       </div>
     );
   }
 
   // 排程帖块不进检视器（在时间轴上直接点击编辑），此处仅为类型收敛兜底。
   if (block.kind === 'scheduled') {
-    return <div className="p-4 text-sm text-(--dim)"><p>排程帖在时间轴上直接点击编辑。</p></div>;
+    return <div className="p-4 text-sm text-(--text-dim)"><p>{t('inspector.scheduledHint')}</p></div>;
   }
 
   const pill = blockPill(block);
-  const title = block.kind === 'follow' ? '关注' : `帖子 #${block.post.id}`;
+  const title = block.kind === 'follow' ? t('inspector.title.follow') : t('inspector.title.post', { id: block.post.id });
   return (
     <div className="text-xs text-(--text) overflow-y-auto h-full">
-      <div className="flex items-center gap-2 px-3 py-2.5 border-b border-(--border)">
-        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md text-white" style={{ background: pill.color }}>
-          {pill.label}
-        </span>
+      <div className="flex items-center gap-2 px-3 py-2.5 border-b border-(--border) bg-(--glass-2) backdrop-blur-md">
+        <Chip tone={pill.tone} className={pill.accent ? accentChip : undefined}>{t(pill.key)}</Chip>
         <b className="text-[13px]">{title}</b>
-        <button
-          onClick={() => setSelectedBlock(null)}
-          className="ml-auto text-(--dim) hover:text-(--text) cursor-pointer"
-          title="清除选中"
-        >
-          <i className="ri-close-line" />
-        </button>
+        <IconButton icon="ri-close-line" className="ml-auto" onClick={() => setSelectedBlock(null)} title={t('inspector.clearSelection')} />
       </div>
       {block.kind === 'post' && <PostDetail block={block} />}
-      {block.kind === 'like' && <ActorPostDetail block={block} verb="赞了" />}
-      {block.kind === 'repost' && <ActorPostDetail block={block} verb="转发了" />}
+      {block.kind === 'like' && <ActorPostDetail block={block} verb={t('inspector.verb.liked')} />}
+      {block.kind === 'repost' && <ActorPostDetail block={block} verb={t('inspector.verb.reposted')} />}
       {block.kind === 'follow' && <FollowDetail block={block} />}
       {block.kind !== 'follow' && <TraceWhy trace={trace} loading={loading} />}
     </div>
@@ -139,25 +137,28 @@ export function InspectorPanel(_props: PanelProps) {
 }
 
 function PostDetail({ block }: { block: PostBlock }) {
+  const { t } = useI18n();
   const p = block.post;
+  const formKey = block.action === 'post' ? 'inspector.form.post' : block.action === 'reply' ? 'inspector.form.reply' : 'inspector.form.quote';
   return (
     <>
       <PostCard post={p} />
-      <Field k="作者">{p.author.displayName} · @{p.author.handle}</Field>
-      <Field k="发布时间"><span className="font-mono">{formatSimTime(block.time)}</span></Field>
-      <Field k="形态">{block.action === 'post' ? '顶层帖' : block.action === 'reply' ? '回复' : '引用'}</Field>
-      {p.replyToId != null && <Field k="回复对象"><span className="font-mono">#{p.replyToId}</span></Field>}
-      {p.quoteOfId != null && <Field k="引用对象"><span className="font-mono">#{p.quoteOfId}</span></Field>}
-      <Field k="帖子 id"><span className="font-mono">#{p.id}</span></Field>
+      <Field k={t('inspector.field.author')}>{p.author.displayName} · @{p.author.handle}</Field>
+      <Field k={t('inspector.field.postedAt')}><span className="font-mono">{formatSimTime(block.time)}</span></Field>
+      <Field k={t('inspector.field.form')}>{t(formKey)}</Field>
+      {p.replyToId != null && <Field k={t('inspector.field.replyTo')}><span className="font-mono">#{p.replyToId}</span></Field>}
+      {p.quoteOfId != null && <Field k={t('inspector.field.quoteOf')}><span className="font-mono">#{p.quoteOfId}</span></Field>}
+      <Field k={t('inspector.field.postId')}><span className="font-mono">#{p.id}</span></Field>
       {/* 原帖内容：回复→被回复帖；引用→被引用帖。拉取并展示其正文，而非只给一个 id。 */}
-      {p.replyToId != null && <RelatedPost id={p.replyToId} label="被回复帖" icon="ri-reply-line" />}
-      {p.quoteOfId != null && <RelatedPost id={p.quoteOfId} label="被引用帖" icon="ri-double-quotes-l" />}
+      {p.replyToId != null && <RelatedPost id={p.replyToId} label={t('inspector.related.reply')} icon="ri-reply-line" />}
+      {p.quoteOfId != null && <RelatedPost id={p.quoteOfId} label={t('inspector.related.quote')} icon="ri-double-quotes-l" />}
     </>
   );
 }
 
 /** 按 id 拉取并展示一条原帖（被回复 / 被引用帖）的内容。 */
 function RelatedPost({ id, label, icon }: { id: number; label: string; icon: string }) {
+  const { t } = useI18n();
   const [post, setPost] = useState<PostView | null>(null);
   const [state, setState] = useState<'loading' | 'ok' | 'gone'>('loading');
   useEffect(() => {
@@ -188,15 +189,15 @@ function RelatedPost({ id, label, icon }: { id: number; label: string; icon: str
 
   return (
     <div className="mt-1">
-      <div className="flex items-center gap-1.5 px-3 py-2 border-b border-(--border) bg-(--panel2)">
-        <i className={`${icon} text-(--blue)`} />
+      <div className="flex items-center gap-1.5 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md">
+        <i className={`${icon} text-(--accent)`} />
         <b className="text-[12px]">{label}</b>
-        <span className="text-(--dim) font-mono ml-auto">#{id}</span>
+        <span className="text-(--text-dim) font-mono ml-auto">#{id}</span>
       </div>
       {state === 'loading' ? (
-        <p className="px-3 py-2 text-(--dim)">查询中…</p>
+        <p className="px-3 py-2 text-(--text-dim)">{t('inspector.loading')}</p>
       ) : state === 'gone' || !post ? (
-        <p className="px-3 py-2 text-(--dim)">原帖不可用（已删除或取不到）。</p>
+        <p className="px-3 py-2 text-(--text-dim)">{t('inspector.related.gone')}</p>
       ) : (
         <PostCard post={post} />
       )}
@@ -205,18 +206,19 @@ function RelatedPost({ id, label, icon }: { id: number; label: string; icon: str
 }
 
 function ActorPostDetail({ block, verb }: { block: LikeBlock | RepostBlock; verb: string }) {
+  const { t } = useI18n();
   return (
     <>
-      <div className="flex items-center gap-1.5 px-3 pt-3 text-(--dim)">
+      <div className="flex items-center gap-1.5 px-3 pt-3 text-(--text-dim)">
         <i className={block.kind === 'like' ? 'ri-heart-line' : 'ri-repeat-line'} />
         <Avatar handle={block.entity} name={block.actorName} size={16} />
         <span className="text-(--text)">{block.actorName}</span> {verb}
       </div>
       <PostCard post={block.post} />
-      <Field k={block.kind === 'like' ? '点赞者' : '转发者'}>{block.actorName} · @{block.entity}</Field>
-      <Field k={block.kind === 'like' ? '点赞时间' : '转发时间'}><span className="font-mono">{formatSimTime(block.time)}</span></Field>
-      <Field k="原帖作者">{block.post.author.displayName} · @{block.post.author.handle}</Field>
-      <Field k="原帖 id"><span className="font-mono">#{block.post.id}</span></Field>
+      <Field k={block.kind === 'like' ? t('inspector.field.liker') : t('inspector.field.reposter')}>{block.actorName} · @{block.entity}</Field>
+      <Field k={block.kind === 'like' ? t('inspector.field.likedAt') : t('inspector.field.repostedAt')}><span className="font-mono">{formatSimTime(block.time)}</span></Field>
+      <Field k={t('inspector.field.origAuthor')}>{block.post.author.displayName} · @{block.post.author.handle}</Field>
+      <Field k={t('inspector.field.origPostId')}><span className="font-mono">#{block.post.id}</span></Field>
     </>
   );
 }
@@ -226,27 +228,28 @@ function ActorPostDetail({ block, verb }: { block: LikeBlock | RepostBlock; verb
  * 模拟器产出的帖/赞/转才有轨迹；真人或种子内容、或模拟器在本特性前发的内容显示"无轨迹"。
  */
 function TraceWhy({ trace, loading }: { trace: StoredSimTraceEvent | null; loading: boolean }) {
+  const { t } = useI18n();
   return (
     <div className="mt-1">
-      <div className="flex items-center gap-1.5 px-3 py-2 border-b border-(--border) bg-(--panel2)">
-        <i className="ri-flow-chart text-(--blue)" />
-        <b className="text-[12px]">决策轨迹 · 为什么</b>
+      <div className="flex items-center gap-1.5 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md">
+        <i className="ri-flow-chart text-(--accent)" />
+        <b className="text-[12px]">{t('inspector.trace.title')}</b>
       </div>
       {loading ? (
-        <p className="px-3 py-2 text-(--dim)">查询中…</p>
+        <p className="px-3 py-2 text-(--text-dim)">{t('inspector.loading')}</p>
       ) : !trace ? (
-        <p className="px-3 py-2 text-(--dim)">无决策轨迹（真人 / 种子内容，或非模拟器产出）。</p>
+        <p className="px-3 py-2 text-(--text-dim)">{t('inspector.trace.none')}</p>
       ) : (
         <>
-          <Field k="动作">{ACTION_LABEL[trace.action]}</Field>
-          {trace.intent && <Field k="意图">{trace.intent}</Field>}
-          {trace.activityState && <Field k="活动状态">{trace.activityState}</Field>}
-          {trace.shape && <Field k="形态">{trace.shape}</Field>}
-          {trace.poolId && <Field k="命中池"><span className="font-mono">{trace.poolId}</span></Field>}
-          {trace.entryId && <Field k="语法/条目"><span className="font-mono">{trace.entryId}</span></Field>}
-          <Field k="配图">{trace.mediaAttached ? trace.mediaReason || '是' : '否'}</Field>
-          <Field k="世界时间"><span className="font-mono">{formatSimTime(trace.simTime)}</span></Field>
-          <Field k="现实时间"><span className="font-mono">{formatSimTime(trace.at)}</span></Field>
+          <Field k={t('inspector.field.action')}>{t(`inspector.action.${trace.action}`)}</Field>
+          {trace.intent && <Field k={t('inspector.field.intent')}>{trace.intent}</Field>}
+          {trace.activityState && <Field k={t('inspector.field.activityState')}>{trace.activityState}</Field>}
+          {trace.shape && <Field k={t('inspector.field.shape')}>{trace.shape}</Field>}
+          {trace.poolId && <Field k={t('inspector.field.pool')}><span className="font-mono">{trace.poolId}</span></Field>}
+          {trace.entryId && <Field k={t('inspector.field.entry')}><span className="font-mono">{trace.entryId}</span></Field>}
+          <Field k={t('inspector.field.media')}>{trace.mediaAttached ? trace.mediaReason || t('inspector.yes') : t('inspector.no')}</Field>
+          <Field k={t('inspector.field.worldTime')}><span className="font-mono">{formatSimTime(trace.simTime)}</span></Field>
+          <Field k={t('inspector.field.realTime')}><span className="font-mono">{formatSimTime(trace.at)}</span></Field>
         </>
       )}
     </div>
@@ -254,37 +257,39 @@ function TraceWhy({ trace, loading }: { trace: StoredSimTraceEvent | null; loadi
 }
 
 function FollowDetail({ block }: { block: FollowBlock }) {
+  const { t } = useI18n();
   return (
     <>
-      <div className="flex items-center gap-1.5 px-3 py-3 border-b border-[#15171b]">
+      <div className="flex items-center gap-1.5 px-3 py-3 border-b border-(--border)">
         <Avatar handle={block.entity} name={block.actorName} size={20} />
         <span className="font-semibold">{block.actorName}</span>
-        <i className="ri-arrow-right-line text-(--dim)" /> 关注了
+        <i className="ri-arrow-right-line text-(--text-dim)" /> {t('inspector.follow.followedVerb')}
         <Avatar handle={block.target.handle} name={block.target.displayName} size={20} />
         <span className="font-semibold">{block.target.displayName}</span>
       </div>
-      <Field k="关注者">{block.actorName} · @{block.entity}</Field>
-      <Field k="被关注者">{block.target.displayName} · @{block.target.handle}</Field>
-      <Field k="关注时间"><span className="font-mono">{formatSimTime(block.time)}</span></Field>
+      <Field k={t('inspector.field.follower')}>{block.actorName} · @{block.entity}</Field>
+      <Field k={t('inspector.field.followee')}>{block.target.displayName} · @{block.target.handle}</Field>
+      <Field k={t('inspector.field.followedAt')}><span className="font-mono">{formatSimTime(block.time)}</span></Field>
     </>
   );
 }
 
 function PostCard({ post: p }: { post: PostView }) {
+  const { t } = useI18n();
   return (
-    <div className="m-3 px-3 py-2.5 rounded-xl bg-(--panel2) border border-(--border)">
+    <div className="m-3 px-3 py-2.5 rounded-[10px] bg-(--surface) border border-(--border)">
       <div className="flex items-center gap-2">
         <Avatar handle={p.author.handle} name={p.author.displayName} size={22} />
         <span className="font-semibold truncate">{p.author.displayName}</span>
-        <span className="text-(--dim) truncate">@{p.author.handle}</span>
+        <span className="text-(--text-dim) truncate">@{p.author.handle}</span>
       </div>
       <div className="mt-2 whitespace-pre-wrap wrap-break-word">
-        {p.content || <span className="text-(--dim)">（无正文）</span>}
+        {p.content || <span className="text-(--text-dim)">{t('inspector.post.noContent')}</span>}
       </div>
       {p.media.length > 0 && (
-        <div className="mt-2 text-(--dim)"><i className="ri-image-line" /> {p.media.length} 个媒体</div>
+        <div className="mt-2 text-(--text-dim)"><i className="ri-image-line" /> {t('inspector.post.mediaCount', { n: p.media.length })}</div>
       )}
-      <div className="mt-2 flex items-center gap-4 text-(--dim) text-[11px]">
+      <div className="mt-2 flex items-center gap-4 text-(--text-dim) text-[11px]">
         <span><i className="ri-heart-line" /> {p.likeCount}</span>
         <span><i className="ri-repeat-line" /> {p.repostCount}</span>
         <span><i className="ri-chat-1-line" /> {p.replyCount}</span>
@@ -294,25 +299,25 @@ function PostCard({ post: p }: { post: PostView }) {
   );
 }
 
-function blockPill(b: TimelineBlock): { label: string; color: string } {
+function blockPill(b: TimelineBlock): { key: string; tone: ChipTone; accent?: boolean } {
   switch (b.kind) {
-    case 'like': return { label: '点赞', color: '#3a3f46' };
-    case 'repost': return { label: '转发', color: '#3a3f46' };
-    case 'follow': return { label: '关注', color: '#3a3f46' };
-    case 'scheduled': return { label: '排程', color: '#3ba39a' };
+    case 'like': return { key: 'inspector.pill.like', tone: 'neutral' };
+    case 'repost': return { key: 'inspector.pill.repost', tone: 'neutral' };
+    case 'follow': return { key: 'inspector.pill.follow', tone: 'neutral' };
+    case 'scheduled': return { key: 'inspector.pill.scheduled', tone: 'good' };
     default:
       return b.action === 'reply'
-        ? { label: '回复', color: 'var(--green)' }
+        ? { key: 'inspector.pill.reply', tone: 'good' }
         : b.action === 'quote'
-          ? { label: '引用', color: 'var(--amber)' }
-          : { label: '顶层帖', color: 'var(--blue)' };
+          ? { key: 'inspector.pill.quote', tone: 'warn' }
+          : { key: 'inspector.pill.post', tone: 'neutral', accent: true };
   }
 }
 
 function Field({ k, children }: { k: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[74px_1fr] gap-2 px-3 py-1.5 border-b border-[#15171b]">
-      <span className="text-(--dim)">{k}</span>
+    <div className="grid grid-cols-[74px_1fr] gap-2 px-3 py-1.5 border-b border-(--border)">
+      <span className="text-(--text-dim)">{k}</span>
       <span className="min-w-0 wrap-break-word">{children}</span>
     </div>
   );

@@ -8,6 +8,7 @@ import { WorldSetupHub } from '../panels/WorldSetupHub.js';
  */
 
 export interface ColumnDef {
+  /** i18n 键（在 i18n/messages.ts）；渲染处用 t(label) 解析，不放字面文案。 */
   label: string;
   /** 注册表面板 id（与 component/coming 三选一）。 */
   panel?: string;
@@ -24,8 +25,10 @@ export interface ColumnDef {
 
 export interface WorkspaceDef {
   id: string;
+  /** i18n 键（在 i18n/messages.ts）；渲染处用 t(name) 解析。 */
   name: string;
   icon: string;
+  /** i18n 键：工作区的一句话说明（rail 悬停显示在底部 Info 栏）。 */
   info: string;
   /** 'tools'=rail 分隔线下方（接入与调试）；缺省=建构类，分隔线上方。 */
   section?: 'tools';
@@ -35,76 +38,76 @@ export interface WorkspaceDef {
 export const WORKSPACES: WorkspaceDef[] = [
   {
     id: 'overview',
-    name: '世界总览',
+    name: 'ws.overview.name',
     icon: 'ri-home-4-line',
-    info: '世界总览与建构进度——从这里开始，看下一步该干嘛。',
+    info: 'ws.overview.info',
     columns: [
-      { label: '总览', panel: 'overview' },
-      { label: '控制台', panel: 'console', width: 380 },
+      { label: 'col.overview', panel: 'overview' },
+      { label: 'col.console', panel: 'console', width: 380 },
     ],
   },
   {
     id: 'world',
-    name: '搭世界',
+    name: 'ws.world.name',
     icon: 'ri-tools-line',
-    info: '整个世界共享的设定与旋钮：设定文档、参数、派系、话题、内容池、调参、锚点。',
-    columns: [{ label: '世界设置', component: WorldSetupHub, swappable: false }],
+    info: 'ws.world.info',
+    columns: [{ label: 'col.worldSetup', component: WorldSetupHub, swappable: false }],
   },
   {
     id: 'npc',
-    name: '建角色',
+    name: 'ws.npc.name',
     icon: 'ri-user-settings-line',
-    info: '一个个把角色建出来：身份、数值、人设，以及各状态下怎么说话（下行桥）；社交图谱看你搭出来的关注网。',
+    info: 'ws.npc.info',
     columns: [
-      { label: '角色', panel: 'npc' },
-      { label: '下行桥', panel: 'bridge', width: 500 },
-      { label: '社交图谱', panel: 'graph', width: 340 },
+      { label: 'col.character', panel: 'npc' },
+      { label: 'col.bridge', panel: 'bridge', width: 500 },
+      { label: 'col.graph', panel: 'graph', width: 340 },
     ],
   },
   {
     id: 'preview',
-    name: '预览',
+    name: 'ws.preview.name',
     icon: 'ri-eye-line',
-    info: '跑模拟前看清：给定状态拼出的完整提示词、真跑一次的产出、agent 怎么跑。',
+    info: 'ws.preview.info',
     columns: [
-      { label: '提示词预览', panel: 'prompt-preview' },
-      { label: '预览器', panel: 'preview', width: 440 },
-      { label: 'Agent 记录', panel: 'agent-runs', width: 400 },
+      { label: 'col.promptPreview', panel: 'prompt-preview' },
+      { label: 'col.previewer', panel: 'preview', width: 440 },
+      { label: 'col.agentRuns', panel: 'agent-runs', width: 400 },
     ],
   },
   {
     id: 'schedule',
-    name: '排程',
+    name: 'ws.schedule.name',
     icon: 'ri-calendar-schedule-line',
-    info: '手动给角色加历史帖、排未来帖、写旁白：点时间轴空白处加帖，早于现在=历史帖、晚于=排程帖；「铺历史」用大模型按话题批量生成过去的帖子。',
+    info: 'ws.schedule.info',
     columns: [
-      { label: '时间轴', panel: 'timeline' },
-      { label: '铺历史', panel: 'history', width: 460 },
-      { label: '检视', panel: 'inspector', width: 320 },
+      { label: 'col.timeline', panel: 'timeline' },
+      { label: 'col.history', panel: 'history', width: 460 },
+      { label: 'col.inspect', panel: 'inspector', width: 320 },
     ],
   },
   {
     id: 'observe',
-    name: '观察',
+    name: 'ws.observe.name',
     icon: 'ri-radar-line',
-    info: '看世界在干什么、为什么：时间线、人口册、库存、数据统计、决策轨迹。',
+    info: 'ws.observe.info',
     columns: [
-      { label: '时间轴', panel: 'timeline' },
-      { label: '人口册', panel: 'roster', width: 300 },
-      { label: '库存', panel: 'inventory', width: 300 },
-      { label: '数据统计', panel: 'stats', width: 300 },
+      { label: 'col.timeline', panel: 'timeline' },
+      { label: 'col.roster', panel: 'roster', width: 300 },
+      { label: 'col.inventory', panel: 'inventory', width: 300 },
+      { label: 'col.stats', panel: 'stats', width: 300 },
     ],
   },
   {
     id: 'llm',
-    name: 'LLM 接入',
+    name: 'ws.llm.name',
     icon: 'ri-plug-line',
-    info: '接入模型服务、配各环节用哪个模型、看用量与预算、写 agent 提示词覆盖（跨世界共享）。',
+    info: 'ws.llm.info',
     section: 'tools',
     columns: [
-      { label: 'LLM 配置', panel: 'llm' },
-      { label: '用量', panel: 'usage', width: 400 },
-      { label: 'Agent 提示词', panel: 'agent-prompts', width: 420 },
+      { label: 'col.llmConfig', panel: 'llm' },
+      { label: 'col.usage', panel: 'usage', width: 400 },
+      { label: 'col.agentPrompts', panel: 'agent-prompts', width: 420 },
     ],
   },
 ];

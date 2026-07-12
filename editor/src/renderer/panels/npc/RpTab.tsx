@@ -4,8 +4,8 @@ import Editor from 'react-simple-code-editor';
 import Prism from 'prismjs';
 import 'prismjs/components/prism-yaml';
 import type { BandExampleGenre, NpcFewshotRow } from '@socialsim/shared';
+import { Button, Segmented, useI18n } from '@socialsim/ui';
 import { api } from './ui.js';
-import { btn, btnPrimary, input } from '../../ui.js';
 
 /**
  * 人设RP 页：编辑该 NPC 的人设与例帖库（喂 LLM 演她的主料）。
@@ -14,13 +14,18 @@ import { btn, btnPrimary, input } from '../../ui.js';
  * - 「例帖库」：列表编辑器（体裁组页签 → 场景行 → 例子列表），作者不再手写 YAML；
  *   存盘序列化写 fewshot.json（旧 fewshot.yaml 读入即迁移），全量进 RP 提示词（设计 m5-agent-prompt-defaults §3）。
  * 文件只含角色内容、零元注释（作者说明都在本界面的提示里，不进文件）。存盘即热生效。
+ * 已按重构重建表现层：设计系统组件 + 令牌 + 全 i18n；YAML/宏/例帖/存盘逻辑复用。
  */
 
 type DocKey = 'character' | 'fewshot';
 
 const GENRES: BandExampleGenre[] = ['帖子', '回复', '引用', '私信'];
 
+// 体裁 → i18n 键片段（GENRES 值是数据标识，界面展示走 i18n）。
+const GENRE_KEY: Record<BandExampleGenre, string> = { 帖子: 'post', 回复: 'reply', 引用: 'quote', 私信: 'dm' };
+
 // 扮演指导（非百科）：写她是什么脾气、怎么说话、遇到什么会怎么做。字段是建议、可自由增删改。
+// 注：此为写进 character.yaml 的文件内容模板，非界面文案——保持纯常量，不做 i18n。
 const CHAR_TEMPLATE = `人格特质:
   - 用几个形容词/短句概括她是个什么样的人
 真实内核: |
@@ -57,6 +62,7 @@ function highlightYaml(code: string): string {
 }
 
 export function RpTab({ handle }: { handle: string }) {
+  const { t } = useI18n();
   const [displayName, setDisplayName] = useState('');
   const [entries, setEntries] = useState<{ k: string; v: string }[]>([]);
   const [savedEntries, setSavedEntries] = useState('[]');
@@ -97,13 +103,13 @@ export function RpTab({ handle }: { handle: string }) {
         setRows(rs);
         setSavedRows(JSON.stringify(rs));
       } catch {
-        if (alive) setMsg('读取失败');
+        if (alive) setMsg(t('npc.rp.loadFail'));
       }
     })();
     return () => {
       alive = false;
     };
-  }, [handle]);
+  }, [handle, t]);
 
   const allMacros = useMemo(() => {
     const m: Record<string, string> = { charname: displayName, handle };
@@ -135,24 +141,24 @@ export function RpTab({ handle }: { handle: string }) {
     try {
       if (doc === 'character') {
         if (parsed.error) {
-          setMsg(`YAML 有错，先修：${parsed.error}`);
+          setMsg(t('npc.rp.yamlFixFirst', { err: parsed.error }));
           return;
         }
         const res = await api(`/api/npc-doc/${encodeURIComponent(handle)}/character`, 'PUT', { content: cur });
         if (!res.ok) {
-          setMsg(`保存失败：${res.status}`);
+          setMsg(t('npc.rp.saveFail', { status: res.status }));
           return;
         }
         setLoaded(cur);
       } else {
         const res = await api(`/api/npc-fewshot/${encodeURIComponent(handle)}`, 'PUT', { rows });
         if (!res.ok) {
-          setMsg(`保存失败：${res.status}`);
+          setMsg(t('npc.rp.saveFail', { status: res.status }));
           return;
         }
         setSavedRows(JSON.stringify(rows));
       }
-      setMsg('已保存');
+      setMsg(t('npc.rp.saved'));
     } finally {
       setBusy(false);
     }
@@ -166,99 +172,114 @@ export function RpTab({ handle }: { handle: string }) {
       for (const e of entries) if (e.k.trim()) macros[e.k.trim()] = e.v;
       const res = await api(`/api/npc-macros/${encodeURIComponent(handle)}`, 'PUT', { macros });
       if (!res.ok) {
-        setMsg(`保存变量失败：${res.status}`);
+        setMsg(t('npc.rp.saveMacroFail', { status: res.status }));
         return;
       }
       setSavedEntries(JSON.stringify(entries));
-      setMsg('已保存变量');
+      setMsg(t('npc.rp.macroSaved'));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="flex flex-col h-full min-h-0">
+    <div className="flex flex-col h-full min-h-0 text-(--text)">
       {/* 变量(宏)表 */}
       <details className="border-b border-(--border) shrink-0">
-        <summary className="px-3 py-1.5 text-xs text-(--dim) cursor-pointer select-none">
-          变量 / 宏（正文里写 {'{{key}}'}，喂 LLM 时替换）{macrosDirty && <span className="text-(--amber)"> ●</span>}
+        <summary className="px-3 py-1.5 text-xs text-(--text-dim) cursor-pointer select-none">
+          {t('npc.rp.macros.summaryPre')}{'{{key}}'}{t('npc.rp.macros.summarySuf')}
+          {macrosDirty && <span className="text-(--warn)"> ●</span>}
         </summary>
         <div className="px-3 pb-2 space-y-1">
-          <p className="text-(--dim) text-[11px]">
-            自动可用：<code>{'{{charname}}'}</code>={displayName || '昵称'}、<code>{'{{handle}}'}</code>={handle}。下面加自定义：
+          <p className="text-(--text-dim) text-[11px]">
+            {t('npc.rp.macros.auto')}
+            <code>{'{{charname}}'}</code>={displayName || t('npc.rp.macros.nickname')}、
+            <code>{'{{handle}}'}</code>={handle}
+            {t('npc.rp.macros.addCustom')}
           </p>
           {entries.map((e, i) => (
             <div key={i} className="flex items-center gap-1">
-              <span className="text-(--dim) text-xs">{'{{'}</span>
+              <span className="text-(--text-dim) text-xs">{'{{'}</span>
               <input
-                className={`${input} w-32`}
-                placeholder="名字"
+                className="ui-input w-32"
+                placeholder={t('npc.rp.macros.namePh')}
                 value={e.k}
                 onChange={(ev) => setEntries(entries.map((x, j) => (j === i ? { ...x, k: ev.target.value } : x)))}
               />
-              <span className="text-(--dim) text-xs">{'}}'} =</span>
+              <span className="text-(--text-dim) text-xs">{'}}'} =</span>
               <input
-                className={`${input} flex-1`}
-                placeholder="值"
+                className="ui-input flex-1"
+                placeholder={t('npc.rp.macros.valuePh')}
                 value={e.v}
                 onChange={(ev) => setEntries(entries.map((x, j) => (j === i ? { ...x, v: ev.target.value } : x)))}
               />
-              <button className={btn} onClick={() => setEntries(entries.filter((_, j) => j !== i))}>
-                <i className="ri-close-line" />
-              </button>
+              <Button
+                variant="danger"
+                size="sm"
+                icon="ri-close-line"
+                title={t('npc.rp.macros.removeVar')}
+                onClick={() => setEntries(entries.filter((_, j) => j !== i))}
+              />
             </div>
           ))}
           <div className="flex items-center gap-2">
-            <button className={btn} onClick={() => setEntries([...entries, { k: '', v: '' }])}>
-              <i className="ri-add-line" /> 加变量
-            </button>
-            <button className={btnPrimary} disabled={busy || !macrosDirty} onClick={() => void saveMacros()}>
-              <i className="ri-save-line" /> 保存变量
-            </button>
+            <Button size="sm" icon="ri-add-line" onClick={() => setEntries([...entries, { k: '', v: '' }])}>
+              {t('npc.rp.macros.add')}
+            </Button>
+            <Button variant="primary" size="sm" icon="ri-save-line" disabled={busy || !macrosDirty} onClick={() => void saveMacros()}>
+              {t('npc.rp.macros.save')}
+            </Button>
           </div>
         </div>
       </details>
 
       {/* 文档切换 + 工具条 */}
       <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border) shrink-0">
-        <div className="flex rounded-lg overflow-hidden border border-(--border)">
-          {(['character', 'fewshot'] as const).map((d) => (
-            <button
-              key={d}
-              className={`px-3 py-1 text-xs cursor-pointer ${doc === d ? 'bg-(--blue) text-white' : 'bg-(--chip) text-(--text)'}`}
-              onClick={() => setDoc(d)}
-            >
-              {d === 'character' ? '人设' : '例帖库'}
-              {(d === 'character' ? charDirty : rowsDirty) && <span className="text-(--amber)"> ●</span>}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          value={doc}
+          onChange={(d) => setDoc(d)}
+          options={(['character', 'fewshot'] as const).map((d) => ({
+            value: d,
+            label: (
+              <>
+                {t(`npc.rp.doc.${d}`)}
+                {(d === 'character' ? charDirty : rowsDirty) && <span className="text-(--warn)"> ●</span>}
+              </>
+            ),
+          }))}
+        />
         <div className="ml-auto flex items-center gap-1">
           {doc === 'character' && (
-            <button className={btn} onClick={() => setShowPreview((v) => !v)}>
-              <i className="ri-layout-right-line" /> {showPreview ? '隐藏预览' : '显示预览'}
-            </button>
+            <Button size="sm" icon="ri-layout-right-line" onClick={() => setShowPreview((v) => !v)}>
+              {showPreview ? t('npc.rp.hidePreview') : t('npc.rp.showPreview')}
+            </Button>
           )}
           {doc === 'character' && !cur.trim() && (
-            <button className={btn} onClick={() => setDraft(CHAR_TEMPLATE)}>
-              <i className="ri-file-add-line" /> 插入模板
-            </button>
+            <Button size="sm" icon="ri-file-add-line" onClick={() => setDraft(CHAR_TEMPLATE)}>
+              {t('npc.rp.insertTemplate')}
+            </Button>
           )}
-          <button className={btnPrimary} onClick={() => void saveDoc()} disabled={!dirty || busy || (doc === 'character' && !!parsed.error)}>
-            <i className="ri-save-line" /> 保存
-          </button>
+          <Button
+            variant="primary"
+            size="sm"
+            icon="ri-save-line"
+            onClick={() => void saveDoc()}
+            disabled={!dirty || busy || (doc === 'character' && !!parsed.error)}
+          >
+            {t('npc.rp.save')}
+          </Button>
         </div>
       </div>
       {(msg || (doc === 'character' && parsed.error)) && (
-        <div className={`px-3 py-1 text-[11px] ${doc === 'character' && parsed.error ? 'text-(--pink)' : 'text-(--dim)'}`}>
-          {doc === 'character' && parsed.error ? `YAML 格式错误：${parsed.error}` : msg}
+        <div className={`px-3 py-1 text-[11px] ${doc === 'character' && parsed.error ? 'text-(--crit)' : 'text-(--text-dim)'}`}>
+          {doc === 'character' && parsed.error ? t('npc.rp.yamlError', { err: parsed.error }) : msg}
         </div>
       )}
 
       {doc === 'character' ? (
         <div className="flex-1 flex min-h-0">
           {/* 左：YAML 语法高亮编辑 */}
-          <div className={`${showPreview ? 'w-1/2 border-r border-(--border)' : 'w-full'} h-full overflow-auto min-h-0 bg-(--chip)`}>
+          <div className={`${showPreview ? 'w-1/2 border-r border-(--border)' : 'w-full'} h-full overflow-auto min-h-0 bg-(--card)`}>
             <Editor
               value={cur}
               onValueChange={(code) => setDraft(code)}
@@ -273,7 +294,7 @@ export function RpTab({ handle }: { handle: string }) {
           {showPreview && (
             <div className="w-1/2 h-full overflow-y-auto p-3 min-h-0 text-sm text-(--text)">
               {parsed.error ? (
-                <p className="text-(--pink) text-xs">YAML 解析失败，预览不可用。</p>
+                <p className="text-(--crit) text-xs">{t('npc.rp.yamlPreviewUnavailable')}</p>
               ) : (
                 <CharacterCard data={parsed.value} expand={expand} />
               )}
@@ -291,15 +312,15 @@ function Prose({ text }: { text: string }) {
   return <p className="whitespace-pre-wrap leading-relaxed text-(--text)">{text}</p>;
 }
 
-function renderLeaf(v: unknown, expand: (s: string) => string): ReactNode {
-  if (v == null) return <span className="text-(--dim)">—</span>;
+function renderLeaf(v: unknown, expand: (s: string) => string, emptyLabel: string): ReactNode {
+  if (v == null) return <span className="text-(--text-dim)">—</span>;
   if (typeof v === 'string') return <Prose text={expand(v)} />;
   if (Array.isArray(v)) {
-    if (!v.length) return <span className="text-(--dim)">（空）</span>;
+    if (!v.length) return <span className="text-(--text-dim)">{emptyLabel}</span>;
     return (
       <ul className="list-disc pl-5 space-y-0.5">
         {v.map((it, i) => (
-          <li key={i}>{renderLeaf(it, expand)}</li>
+          <li key={i}>{renderLeaf(it, expand, emptyLabel)}</li>
         ))}
       </ul>
     );
@@ -309,7 +330,7 @@ function renderLeaf(v: unknown, expand: (s: string) => string): ReactNode {
       <div className="pl-2 space-y-0.5">
         {Object.entries(v as Record<string, unknown>).map(([k, val]) => (
           <div key={k}>
-            <span className="text-(--dim) text-xs">{k}：</span> {renderLeaf(val, expand)}
+            <span className="text-(--text-dim) text-xs">{k}：</span> {renderLeaf(val, expand, emptyLabel)}
           </div>
         ))}
       </div>
@@ -319,17 +340,18 @@ function renderLeaf(v: unknown, expand: (s: string) => string): ReactNode {
 }
 
 function CharacterCard({ data, expand }: { data: unknown; expand: (s: string) => string }) {
+  const { t } = useI18n();
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    return <p className="text-(--dim) text-xs">（顶层应是字段对象，结构可参考「插入模板」）</p>;
+    return <p className="text-(--text-dim) text-xs">{t('npc.rp.card.notObject')}</p>;
   }
   const entries = Object.entries(data as Record<string, unknown>);
-  if (!entries.length) return <p className="text-(--dim) text-xs">（空，点「插入模板」起步）</p>;
+  if (!entries.length) return <p className="text-(--text-dim) text-xs">{t('npc.rp.card.empty')}</p>;
   return (
     <div className="space-y-3">
       {entries.map(([k, v]) => (
         <div key={k}>
-          <div className="text-(--blue) text-xs font-semibold mb-0.5">{k}</div>
-          {renderLeaf(v, expand)}
+          <div className="text-(--accent) text-xs font-semibold mb-0.5">{k}</div>
+          {renderLeaf(v, expand, t('npc.rp.card.emptyArr'))}
         </div>
       ))}
     </div>
@@ -349,7 +371,9 @@ function FewshotEditor({
   onChange: (rows: NpcFewshotRow[]) => void;
   expand: (s: string) => string;
 }) {
+  const { t } = useI18n();
   const [genre, setGenre] = useState<BandExampleGenre>('帖子');
+  const genreLabel = (g: BandExampleGenre): string => t(`npc.rp.genre.${GENRE_KEY[g]}`);
   const countOf = (g: BandExampleGenre): number => rows.filter((r) => r.genre === g).reduce((n, r) => n + r.examples.length, 0);
   const visible = rows.map((r, i) => ({ r, i })).filter((x) => x.r.genre === genre);
 
@@ -374,74 +398,71 @@ function FewshotEditor({
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      <div className="flex items-center gap-1 px-3 py-1.5 border-b border-(--border) shrink-0">
-        {GENRES.map((g) => (
-          <button
-            key={g}
-            onClick={() => setGenre(g)}
-            className={`px-2 py-0.5 rounded text-xs cursor-pointer ${genre === g ? 'bg-(--panel2) text-(--text)' : 'text-(--dim) hover:bg-(--panel2)'}`}
-          >
-            {g}
-            <span className="text-[10px] text-(--dim)"> {countOf(g)}</span>
-          </button>
-        ))}
-        <span className="ml-auto text-[11px] text-(--dim)">例帖全量喂给模型；写不同场景下她实际会发的原声。</span>
+      <div className="flex items-center gap-2 px-3 py-1.5 border-b border-(--border) shrink-0">
+        <Segmented
+          value={genre}
+          onChange={(g) => setGenre(g)}
+          options={GENRES.map((g) => ({
+            value: g,
+            label: (
+              <>
+                {genreLabel(g)}
+                <span className="text-[10px] text-(--text-dim)"> {countOf(g)}</span>
+              </>
+            ),
+          }))}
+        />
+        <span className="ml-auto text-[11px] text-(--text-dim)">{t('npc.rp.fewshot.hint')}</span>
       </div>
       <div className="flex-1 overflow-y-auto px-3 py-2 space-y-2 min-h-0">
-        {!visible.length && <p className="text-(--dim) text-xs">这个体裁还没有例帖——加一行，填场景和例子。</p>}
+        {!visible.length && <p className="text-(--text-dim) text-xs">{t('npc.rp.fewshot.empty')}</p>}
         {visible.map(({ r, i }, pos) => (
           <div key={i} className="rounded border border-(--border) p-2">
             <div className="flex items-center gap-1.5">
-              <span className="text-(--dim) text-[11px] shrink-0">场景</span>
+              <span className="text-(--text-dim) text-[11px] shrink-0">{t('npc.rp.fewshot.scene')}</span>
               <input
-                className={`${input} flex-1`}
-                placeholder="如：出片预告 / 回复粉丝"
+                className="ui-input flex-1"
+                placeholder={t('npc.rp.fewshot.scenePh')}
                 value={r.scene ?? ''}
                 onChange={(ev) => patchRow(i, { scene: ev.target.value })}
               />
-              <span className="text-(--dim) text-[11px] shrink-0">语言</span>
+              <span className="text-(--text-dim) text-[11px] shrink-0">{t('npc.rp.fewshot.language')}</span>
               <input
-                className={`${input} w-16`}
-                placeholder="默认"
+                className="ui-input w-16"
+                placeholder={t('npc.rp.fewshot.languagePh')}
                 value={r.language ?? ''}
                 onChange={(ev) => setLanguage(i, ev.target.value)}
               />
-              <button className={btn} disabled={pos === 0} onClick={() => moveRow(i, -1)} title="上移">
-                <i className="ri-arrow-up-s-line" />
-              </button>
-              <button className={btn} disabled={pos === visible.length - 1} onClick={() => moveRow(i, 1)} title="下移">
-                <i className="ri-arrow-down-s-line" />
-              </button>
-              <button className={btn} onClick={() => onChange(rows.filter((_, j) => j !== i))} title="删除整行">
-                <i className="ri-delete-bin-line" />
-              </button>
+              <Button size="sm" icon="ri-arrow-up-s-line" disabled={pos === 0} onClick={() => moveRow(i, -1)} title={t('npc.rp.moveUp')} />
+              <Button size="sm" icon="ri-arrow-down-s-line" disabled={pos === visible.length - 1} onClick={() => moveRow(i, 1)} title={t('npc.rp.moveDown')} />
+              <Button variant="danger" size="sm" icon="ri-delete-bin-line" onClick={() => onChange(rows.filter((_, j) => j !== i))} title={t('npc.rp.deleteRow')} />
             </div>
             <div className="mt-1.5 space-y-1">
               {r.examples.map((ex, j) => (
                 <div key={j} className="flex items-start gap-1">
                   <textarea
-                    className={`${input} flex-1 resize-y`}
+                    className="ui-input flex-1 resize-y"
                     rows={Math.min(6, ex.split('\n').length + 1)}
                     value={ex}
                     onChange={(ev) => patchRow(i, { examples: r.examples.map((x, k) => (k === j ? ev.target.value : x)) })}
                   />
-                  <button className={btn} onClick={() => patchRow(i, { examples: r.examples.filter((_, k) => k !== j) })} title="删除这条">
-                    <i className="ri-close-line" />
-                  </button>
+                  <Button variant="danger" size="sm" icon="ri-close-line" onClick={() => patchRow(i, { examples: r.examples.filter((_, k) => k !== j) })} title={t('npc.rp.deleteExample')} />
                 </div>
               ))}
               {r.examples.some((ex) => ex.includes('{{')) && (
-                <p className="text-[11px] text-(--dim) whitespace-pre-wrap">宏展开后：{r.examples.filter((ex) => ex.includes('{{')).map((ex) => expand(ex)).join(' ｜ ')}</p>
+                <p className="text-[11px] text-(--text-dim) whitespace-pre-wrap">
+                  {t('npc.rp.macroExpanded')}{r.examples.filter((ex) => ex.includes('{{')).map((ex) => expand(ex)).join(' ｜ ')}
+                </p>
               )}
-              <button className={btn} onClick={() => patchRow(i, { examples: [...r.examples, ''] })}>
-                <i className="ri-add-line" /> 加例子
-              </button>
+              <Button size="sm" icon="ri-add-line" onClick={() => patchRow(i, { examples: [...r.examples, ''] })}>
+                {t('npc.rp.fewshot.addExample')}
+              </Button>
             </div>
           </div>
         ))}
-        <button className={btn} onClick={() => onChange([...rows, { genre, scene: '', examples: [''] }])}>
-          <i className="ri-add-line" /> 加一行（{genre}）
-        </button>
+        <Button size="sm" icon="ri-add-line" onClick={() => onChange([...rows, { genre, scene: '', examples: [''] }])}>
+          {t('npc.rp.fewshot.addRow', { genre: genreLabel(genre) })}
+        </Button>
       </div>
     </div>
   );

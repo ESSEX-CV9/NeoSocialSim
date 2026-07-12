@@ -1,22 +1,11 @@
 @import 'tailwindcss';
 
+/* 设计令牌系统（@socialsim/ui/theme.css）：四主题全五色画布 + palette×mode + 旧令牌别名桥。
+   编辑器与 studio 共用一份。主题由 ThemeProvider(useTheme) 在 <html> 打 data-palette/data-mode 切换。 */
+@import '../../../ui/src/theme.css';
+
 /* 共享面板（@socialsim/ui，如 LLM 配置/用量）在 node_modules 里，Tailwind v4 默认不扫——显式加源。 */
 @source '../../../ui/src';
-
-/* X / Twitter 同款深色配色（对齐 docs/editor-mockup.html）。 */
-:root {
-  --bg: #000;
-  --panel: #16181c;
-  --panel2: #0a0a0b;
-  --border: #2f3336;
-  --text: #e7e9ea;
-  --dim: #71767b;
-  --blue: #1d9bf0;
-  --green: #00ba7c;
-  --amber: #f5a623;
-  --pink: #f91880;
-  --chip: #202327;
-}
 
 html,
 body,
@@ -28,8 +17,12 @@ body,
 body {
   background: var(--bg);
   color: var(--text);
-  font: 13px/1.45 system-ui, 'Segoe UI', sans-serif;
+  font: 13px/1.45 var(--font-ui);
   overflow: hidden;
+}
+/* 外壳整片着色：<#root> 铺主题画布，面板磨砂玻璃透出底色（外壳换肤在 Phase 2 逐面板落实）。 */
+#root {
+  background: var(--canvas);
 }
 
 /* 主题化滚动条（Chromium / Electron）：细、圆角、悬停高亮，替代系统默认条。 */
@@ -74,29 +67,52 @@ body {
   background: #58616c;
 }
 
-/* dockview 暗色微调，贴近 X 系配色。 */
-.dockview-theme-abyss {
-  --dv-background-color: var(--bg);
-  --dv-group-view-background-color: var(--panel);
-  --dv-tabs-and-actions-container-background-color: var(--panel2);
-  --dv-activegroup-visiblepanel-tab-background-color: var(--panel);
-  --dv-inactivegroup-visiblepanel-tab-background-color: var(--panel2);
-  /* 分隔线设透明：否则它会在每个圆角窗格外再画一圈细方分隔线（双框）。窗格间距由 theme.gap 的黑色间隙承担。 */
+/* dockview 外框主题（.dockview-theme-socialsim，DockLayout 传 theme 对象引用此类）：
+   把 --dv-* 变量映射到设计令牌，面板区整体透明以透出 #root 画布，分组做磨砂玻璃圆角浮层。 */
+.dockview-theme-socialsim {
+  --dv-background-color: transparent;
+  --dv-group-view-background-color: var(--surface);
+  --dv-tabs-and-actions-container-background-color: var(--glass-2);
+  --dv-tabs-and-actions-container-height: 30px;
+  --dv-tab-font-size: 12px;
+  --dv-tab-border-radius: 8px;
+  --dv-border-radius: 13px;
+  --dv-activegroup-visiblepanel-tab-background-color: var(--surface);
+  --dv-activegroup-visiblepanel-tab-color: var(--text);
+  --dv-inactivegroup-visiblepanel-tab-background-color: transparent;
+  --dv-inactivegroup-visiblepanel-tab-color: var(--text-faint);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-activegroup-hiddenpanel-tab-color: var(--text-dim);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--text-faint);
   --dv-separator-border: transparent;
-  --dv-paneview-active-outline-color: var(--blue);
+  --dv-tab-divider-color: transparent;
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--accent);
+  --dv-drag-over-background-color: color-mix(in oklab, var(--accent) 18%, transparent);
+  --dv-drag-over-border-color: var(--accent);
+  --dv-icon-hover-background-color: var(--surface);
+  --dv-paneview-active-outline-color: var(--accent);
+  --dv-tab-group-color: var(--accent);
+  --dv-scrollbar-background-color: var(--border);
+  --dv-tabs-container-scrollbar-color: var(--border-2);
+  --dv-floating-titlebar-background-color: var(--glass-2);
+  --dv-floating-box-shadow: var(--shadow-lg);
+  --dv-floating-group-border: 1px solid var(--border-2);
+  --dv-floating-border: 1px solid var(--border-2);
+  --dv-context-menu-background-color: var(--elev);
+  --dv-context-menu-color: var(--text);
 }
-
-/* 每个窗格（dockview group）= 小圆角 + 较粗边框的"可移动窗口"，让用户一眼看出
-   这是独立、可拖动、边界可交互的面板。配合 theme.gap（App.tsx 传入）拉开窗格间距，
-   黑色间隙把各圆角窗口分隔开。不做选中高亮——所有窗格一致。 */
-.dockview-theme-abyss .dv-groupview {
-  border: 2px solid var(--border);
-  border-radius: 10px;
+/* 分组 = 磨砂玻璃圆角浮层，透出 #root 画布；分组间距（theme.gap=8）露出画布色。 */
+.dockview-theme-socialsim .dv-groupview {
+  border: 1px solid var(--border);
+  border-radius: 12px;
   overflow: hidden;
+  background: var(--surface);
+  backdrop-filter: blur(16px) saturate(1.3);
 }
-/* 圆角窗格外层的尺寸容器同样抹圆角，避免其方角在圆角缺口处露出。 */
-.dockview-theme-abyss .dv-resize-container {
-  border-radius: 10px;
+.dockview-theme-socialsim .dv-resize-container {
+  border-radius: 12px;
 }
 
 /* YAML 编辑器（react-simple-code-editor + prismjs）暗色 token 配色 */

@@ -1,15 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { PanelProps } from './types.js';
 import ReactMarkdown from 'react-markdown';
+import { Button, IconButton, Segmented, useI18n } from '@socialsim/ui';
+import type { PanelProps } from './types.js';
 import { useActiveWorld } from '../hooks/useActiveWorld.js';
-import { btn, btnPrimary, input } from '../ui.js';
 
 /**
- * 设定文档面板（Obsidian 范式雏形）：浏览/编辑活动世界 lore/*.md（经编辑器后端代理社交站 admin）。
- * 左栏分组文件树（分组=子文件夹）+ 搜索；右栏源码/预览分屏 + [[双链]]可点 + 反向链接区。
- *
- * 单一消费者（lore preset = [lore, inspector]），故用本地组件态、不建 lore-bus；
- * 若 Part B 后续要独立反向链接面板再升格为 state/lore-bus.ts（同 pools-bus 范式）。
+ * 设定文档面板（Obsidian 范式）：浏览/编辑活动世界 lore/*.md（经编辑器后端代理社交站 admin）。
+ * 左栏分组文件树 + 搜索；右栏源码/预览分屏 + [[双链]]可点 + 反向链接区。
+ * 已按重构重建表现层：设计系统组件（Button/Segmented/.ui-input）+ 令牌 + 全 i18n；数据逻辑复用。
  */
 
 /** react-markdown 输出无样式，给基本排版（Tailwind 任意子选择器变体）。 */
@@ -17,8 +15,8 @@ const mdClass =
   'text-sm text-(--text) leading-relaxed break-words ' +
   '[&_h1]:text-lg [&_h1]:font-bold [&_h1]:my-2 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:my-2 [&_h3]:font-semibold [&_h3]:my-1.5 ' +
   '[&_p]:my-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-1.5 ' +
-  '[&_code]:bg-(--chip) [&_code]:px-1 [&_code]:rounded [&_code]:text-[12px] [&_pre]:bg-(--chip) [&_pre]:p-2 [&_pre]:rounded [&_pre]:overflow-x-auto ' +
-  '[&_a]:text-(--blue) [&_blockquote]:border-l-2 [&_blockquote]:border-(--border) [&_blockquote]:pl-2 [&_blockquote]:text-(--dim) [&_hr]:border-(--border) [&_hr]:my-2';
+  '[&_code]:bg-(--card) [&_code]:px-1 [&_code]:rounded [&_code]:text-[12px] [&_pre]:bg-(--card) [&_pre]:p-2 [&_pre]:rounded [&_pre]:overflow-x-auto ' +
+  '[&_a]:text-(--accent) [&_blockquote]:border-l-2 [&_blockquote]:border-(--border) [&_blockquote]:pl-2 [&_blockquote]:text-(--text-dim) [&_hr]:border-(--border) [&_hr]:my-2';
 
 interface LoreFile {
   filename: string;
@@ -58,6 +56,7 @@ function leafOf(filename: string): string {
 }
 
 export function LorePanel(_props: PanelProps) {
+  const { t } = useI18n();
   const world = useActiveWorld();
   const [files, setFiles] = useState<LoreFile[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -118,7 +117,7 @@ export function LorePanel(_props: PanelProps) {
         setLoaded(data.content);
         setDraft(data.content);
       } catch (e) {
-        if (alive) setMsg(`读取失败：${String(e)}`);
+        if (alive) setMsg(t('lore.readFail', { e: String(e) }));
       }
     })();
     return () => {
@@ -144,14 +143,14 @@ export function LorePanel(_props: PanelProps) {
         body: JSON.stringify({ content: draft }),
       });
       if (!res.ok) {
-        setMsg(`保存失败：${res.status}`);
+        setMsg(t('lore.saveFail', { e: String(res.status) }));
         return;
       }
       setLoaded(draft);
-      setMsg('已保存');
+      setMsg(t('lore.saved'));
       await reload();
     } catch (e) {
-      setMsg(`保存失败：${String(e)}`);
+      setMsg(t('lore.saveFail', { e: String(e) }));
     }
   }
 
@@ -160,14 +159,14 @@ export function LorePanel(_props: PanelProps) {
     try {
       const res = await fetch(`${base()}/api/lore/${encPath(sel)}`, { method: 'DELETE' });
       if (!res.ok && res.status !== 204) {
-        setMsg(`删除失败：${res.status}`);
+        setMsg(t('lore.deleteFail', { e: String(res.status) }));
         return;
       }
       setSel(null);
       setConfirmDel(false);
       await reload();
     } catch (e) {
-      setMsg(`删除失败：${String(e)}`);
+      setMsg(t('lore.deleteFail', { e: String(e) }));
     }
   }
 
@@ -185,7 +184,7 @@ export function LorePanel(_props: PanelProps) {
         body: JSON.stringify({ content: template }),
       });
       if (!res.ok) {
-        setMsg(`新建失败：${res.status}`);
+        setMsg(t('lore.createFail', { e: String(res.status) }));
         return;
       }
       setCreating(false);
@@ -194,7 +193,7 @@ export function LorePanel(_props: PanelProps) {
       await reload();
       setSel(filename);
     } catch (e) {
-      setMsg(`新建失败：${String(e)}`);
+      setMsg(t('lore.createFail', { e: String(e) }));
     }
   }
 
@@ -210,7 +209,7 @@ export function LorePanel(_props: PanelProps) {
       const data = (await res.json()) as { hits: LoreSearchHit[] };
       setHits(data.hits);
     } catch (e) {
-      setMsg(`搜索失败：${String(e)}`);
+      setMsg(t('lore.searchFail', { e: String(e) }));
     }
   }
 
@@ -226,8 +225,8 @@ export function LorePanel(_props: PanelProps) {
       const target = resolveLink(decodeURIComponent(href.slice(5)), files ?? []);
       return (
         <span
-          className={`cursor-pointer underline ${target ? 'text-(--blue)' : 'text-(--pink)'}`}
-          title={target ?? '未找到对应文档'}
+          className={`cursor-pointer underline ${target ? 'text-(--accent)' : 'text-(--crit)'}`}
+          title={target ?? t('lore.linkMissing')}
           onClick={() => target && setSel(target)}
         >
           {children}
@@ -245,43 +244,39 @@ export function LorePanel(_props: PanelProps) {
     <div className="flex h-full min-h-0 text-(--text)">
       {/* 左栏：搜索 + 文件树 */}
       <div className="w-60 shrink-0 border-r border-(--border) flex flex-col min-h-0">
-        <div className="p-2 border-b border-(--border) space-y-1">
+        <div className="p-2 border-b border-(--border) space-y-1.5">
           <div className="flex gap-1">
             <input
-              className={`${input} flex-1`}
-              placeholder="全文搜索…"
+              className="ui-input flex-1"
+              placeholder={t('lore.search.ph')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && void runSearch()}
             />
-            <button className={btn} onClick={() => void runSearch()} title="搜索">
-              <i className="ri-search-line" />
-            </button>
+            <IconButton icon="ri-search-line" onClick={() => void runSearch()} title={t('lore.search')} />
             {hits !== null && (
-              <button className={btn} onClick={() => { setHits(null); setQuery(''); }} title="清除">
-                <i className="ri-close-line" />
-              </button>
+              <IconButton icon="ri-close-line" onClick={() => { setHits(null); setQuery(''); }} title={t('lore.clear')} />
             )}
           </div>
-          <button className={`${btn} w-full`} onClick={() => setCreating((c) => !c)}>
-            <i className="ri-add-line" /> 新建
-          </button>
+          <Button size="sm" icon="ri-add-line" className="w-full" onClick={() => setCreating((c) => !c)}>
+            {t('lore.new')}
+          </Button>
           {creating && (
-            <div className="space-y-1 pt-1">
-              <input className={`${input} w-full`} placeholder="文件名（自动补 .md）" value={newName} onChange={(e) => setNewName(e.target.value)} />
-              <input className={`${input} w-full`} placeholder="子文件夹（可选）" list="lore-groups" value={newGroup} onChange={(e) => setNewGroup(e.target.value)} />
+            <div className="space-y-1.5 pt-1">
+              <input className="ui-input w-full" placeholder={t('lore.name.ph')} value={newName} onChange={(e) => setNewName(e.target.value)} />
+              <input className="ui-input w-full" placeholder={t('lore.group.ph')} list="lore-groups" value={newGroup} onChange={(e) => setNewGroup(e.target.value)} />
               <datalist id="lore-groups">{groups.filter(Boolean).map((g) => <option key={g} value={g} />)}</datalist>
               <div className="flex gap-1">
-                <button className={`${btnPrimary} flex-1`} onClick={() => void create()}>创建</button>
-                <button className={btn} onClick={() => setCreating(false)}>取消</button>
+                <Button variant="primary" size="sm" className="flex-1" onClick={() => void create()}>{t('lore.create')}</Button>
+                <Button size="sm" onClick={() => setCreating(false)}>{t('lore.cancel')}</Button>
               </div>
             </div>
           )}
         </div>
 
         <div className="flex-1 overflow-y-auto p-2 min-h-0">
-          {error && <p className="text-(--pink) text-xs px-1 py-2">后端不可达：{error}</p>}
-          {!error && files === null && <p className="text-(--dim) text-xs px-1 py-2">加载中…</p>}
+          {error && <p className="text-(--crit) text-xs px-1 py-2">{t('lore.backendDown', { error })}</p>}
+          {!error && files === null && <p className="text-(--text-dim) text-xs px-1 py-2">{t('lore.loading')}</p>}
           {hits !== null ? (
             <SearchResults hits={hits} onOpen={(f) => setSel(f)} />
           ) : (
@@ -293,41 +288,39 @@ export function LorePanel(_props: PanelProps) {
       {/* 右栏：编辑 + 预览 + 反向链接 */}
       <div className="flex-1 flex flex-col min-h-0">
         {!sel ? (
-          <div className="flex-1 grid place-items-center text-(--dim) text-sm">选一个文档，或点「新建」。</div>
+          <div className="flex-1 grid place-items-center text-(--text-dim) text-sm">{t('lore.pickOrNew')}</div>
         ) : (
           <>
             <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border)">
               <span className="text-xs truncate" title={sel}>{sel}</span>
-              {dirty && <span className="text-(--amber) text-xs" title="未保存">●</span>}
-              <div className="ml-auto flex items-center gap-1">
-                <div className="flex rounded-lg overflow-hidden border border-(--border)">
-                  {(['source', 'split', 'preview'] as const).map((v) => (
-                    <button
-                      key={v}
-                      className={`px-2 py-1 text-xs cursor-pointer ${view === v ? 'bg-(--blue) text-white' : 'bg-(--chip) text-(--text)'}`}
-                      onClick={() => setView(v)}
-                    >
-                      {v === 'source' ? '源码' : v === 'split' ? '分屏' : '预览'}
-                    </button>
-                  ))}
-                </div>
-                <button className={btnPrimary} onClick={() => void save()} disabled={!dirty}><i className="ri-save-line" /> 保存</button>
+              {dirty && <span className="text-(--warn) text-xs" title={t('lore.unsaved')}>●</span>}
+              <div className="ml-auto flex items-center gap-1.5">
+                <Segmented
+                  value={view}
+                  onChange={setView}
+                  options={[
+                    { value: 'source', label: t('lore.view.source') },
+                    { value: 'split', label: t('lore.view.split') },
+                    { value: 'preview', label: t('lore.view.preview') },
+                  ]}
+                />
+                <Button variant="primary" size="sm" icon="ri-save-line" onClick={() => void save()} disabled={!dirty}>{t('lore.save')}</Button>
                 {confirmDel ? (
                   <>
-                    <button className={`${btn} text-(--pink)`} onClick={() => void remove()}>确认删除</button>
-                    <button className={btn} onClick={() => setConfirmDel(false)}>取消</button>
+                    <Button variant="danger" size="sm" onClick={() => void remove()}>{t('lore.confirmDelete')}</Button>
+                    <Button size="sm" onClick={() => setConfirmDel(false)}>{t('lore.cancel')}</Button>
                   </>
                 ) : (
-                  <button className={`${btn} text-(--pink)`} onClick={() => setConfirmDel(true)} title="删除"><i className="ri-delete-bin-line" /></button>
+                  <Button variant="danger" size="sm" icon="ri-delete-bin-line" title={t('lore.delete')} onClick={() => setConfirmDel(true)} />
                 )}
               </div>
             </div>
-            {msg && <div className="px-3 py-1 text-[11px] text-(--dim)">{msg}</div>}
+            {msg && <div className="px-3 py-1 text-[11px] text-(--text-dim)">{msg}</div>}
 
             <div className="flex-1 flex min-h-0">
               {view !== 'preview' && (
                 <textarea
-                  className={`min-h-0 ${view === 'split' ? 'w-1/2 border-r border-(--border)' : 'w-full'} h-full resize-none bg-(--chip) text-(--text) font-mono text-xs leading-relaxed p-3 outline-none`}
+                  className={`min-h-0 ${view === 'split' ? 'w-1/2 border-r border-(--border)' : 'w-full'} h-full resize-none bg-(--card) text-(--text) font-mono text-xs leading-relaxed p-3 outline-none`}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   spellCheck={false}
@@ -340,10 +333,10 @@ export function LorePanel(_props: PanelProps) {
                   </div>
                   {backlinks.length > 0 && (
                     <div className="mt-4 pt-2 border-t border-(--border)">
-                      <div className="text-[11px] text-(--dim) mb-1">反向链接（{backlinks.length}）</div>
+                      <div className="text-[11px] text-(--text-dim) mb-1">{t('lore.backlinks', { n: backlinks.length })}</div>
                       <div className="space-y-1">
                         {backlinks.map((f) => (
-                          <button key={f.filename} className="block w-full text-left text-xs text-(--blue) hover:underline cursor-pointer truncate" onClick={() => setSel(f.filename)}>
+                          <button key={f.filename} className="block w-full text-left text-xs text-(--accent) hover:underline cursor-pointer truncate" onClick={() => setSel(f.filename)}>
                             <i className="ri-links-line mr-1" />{f.filename}
                           </button>
                         ))}
@@ -366,29 +359,30 @@ function FileTree({ files, groups, sel, onSelect }: {
   sel: string | null;
   onSelect: (f: string) => void;
 }) {
+  const { t } = useI18n();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  if (!files.length) return <p className="text-(--dim) text-xs px-1 py-2">还没有设定文档——写世界背景、规则、重要事件，大模型生成内容时会按需来查。点「新建」开第一篇。</p>;
+  if (!files.length) return <p className="text-(--text-dim) text-xs px-1 py-2">{t('lore.empty')}</p>;
   return (
     <div className="space-y-1">
       {groups.map((g) => {
         const items = files.filter((f) => groupOf(f.filename) === g);
         return (
           <div key={g}>
-            <div className="flex items-center gap-1 text-[11px] text-(--dim) px-1 py-0.5">
+            <div className="flex items-center gap-1 text-[11px] text-(--text-dim) px-1 py-0.5">
               <button onClick={() => setCollapsed((c) => ({ ...c, [g]: !c[g] }))} className="cursor-pointer">
                 <i className={collapsed[g] ? 'ri-arrow-right-s-line' : 'ri-arrow-down-s-line'} />
               </button>
-              <span className="truncate">{g === '' ? '未分组' : g}</span>
+              <span className="truncate">{g === '' ? t('lore.ungrouped') : g}</span>
               <span className="ml-auto opacity-60">{items.length}</span>
             </div>
             {!collapsed[g] && items.map((f) => (
               <button
                 key={f.filename}
-                className={`w-full text-left pl-5 pr-2 py-1 rounded-lg border text-xs cursor-pointer ${sel === f.filename ? 'bg-(--chip) border-(--blue)' : 'bg-transparent border-(--border) hover:bg-(--chip)'}`}
+                className={`w-full text-left pl-5 pr-2 py-1 rounded-lg border text-xs cursor-pointer transition-colors ${sel === f.filename ? 'bg-(--surface) border-(--accent)' : 'bg-transparent border-(--border) hover:bg-(--surface)'}`}
                 onClick={() => onSelect(f.filename)}
               >
                 <div className="truncate">{leafOf(f.filename)}</div>
-                {f.summary && <div className="text-(--dim) text-[11px] truncate">{f.summary}</div>}
+                {f.summary && <div className="text-(--text-faint) text-[11px] truncate">{f.summary}</div>}
               </button>
             ))}
           </div>
@@ -399,21 +393,22 @@ function FileTree({ files, groups, sel, onSelect }: {
 }
 
 function SearchResults({ hits, onOpen }: { hits: LoreSearchHit[]; onOpen: (f: string) => void }) {
-  if (!hits.length) return <p className="text-(--dim) text-xs px-1 py-2">无匹配。</p>;
+  const { t } = useI18n();
+  if (!hits.length) return <p className="text-(--text-dim) text-xs px-1 py-2">{t('lore.noMatch')}</p>;
   return (
     <div className="space-y-1">
-      <div className="text-[11px] text-(--dim) px-1">{hits.length} 个文档命中</div>
+      <div className="text-[11px] text-(--text-dim) px-1">{t('lore.hitCount', { n: hits.length })}</div>
       {hits.map((h) => (
         <button
           key={h.filename}
-          className="w-full text-left px-2 py-1 rounded-lg border border-(--border) bg-transparent hover:bg-(--chip) text-xs cursor-pointer"
+          className="w-full text-left px-2 py-1 rounded-lg border border-(--border) bg-transparent hover:bg-(--surface) text-xs cursor-pointer transition-colors"
           onClick={() => onOpen(h.filename)}
         >
           <div className="flex items-center gap-1 truncate">
             <span className="truncate">{h.filename}</span>
-            <span className="ml-auto text-[10px] text-(--amber)">×{h.count}</span>
+            <span className="ml-auto text-[10px] text-(--warn)">×{h.count}</span>
           </div>
-          <div className="text-(--dim) text-[11px] truncate">第 {h.line} 行：{h.snippet}</div>
+          <div className="text-(--text-dim) text-[11px] truncate">{t('lore.hitLine', { line: h.line, snippet: h.snippet })}</div>
         </button>
       ))}
     </div>

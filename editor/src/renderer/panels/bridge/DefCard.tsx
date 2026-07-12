@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
+import { Button, Checkbox, useI18n } from '@socialsim/ui';
 import { api } from '../npc/ui.js';
-import { btn, btnPrimary, Checkbox, input } from '../../ui.js';
 import { checkExpr, unwrapRate, wrapRate, type RateUnit, type RefEntry } from './expr-utils.js';
 
 /**
  * 运作设置卡（平铺可折叠）：编辑一个心情/自定义参数的运作方式（§2.2 参数定义那张表）。
  * 只对注册表参数（mood 组）出现；改动存为**世界级条目**（自定义参数本体 / 对内置的覆盖），
  * 经 PUT /api/params/:key 落盘（服务端复检三道闸）。
+ * 已按重构重建表现层：设计系统组件 + 令牌 + 全 i18n；参数读写逻辑复用。
  */
 
 type RawEntry = Record<string, unknown>;
@@ -28,6 +29,13 @@ interface DefState {
   ladder: [string, number][];
   anchors: [string, number][];
 }
+
+/** 变化公式单位是数据（RateUnit），只本地化显示标签。 */
+const UNIT_KEY: Record<RateUnit, string> = {
+  每模拟分钟: 'bridge.unit.min',
+  每模拟小时: 'bridge.unit.hour',
+  每模拟天: 'bridge.unit.day',
+};
 
 function toState(key: string, merged: RawEntry): DefState {
   const range = Array.isArray(merged.range) ? (merged.range as number[]) : [0, 100];
@@ -83,35 +91,43 @@ function toEntry(s: DefState, existing: RawEntry): RawEntry {
 }
 
 function ExprStatus({ text, known }: { text: string; known: RefEntry[] }) {
+  const { t } = useI18n();
   if (!text.trim()) {
-    return <div className="text-[11px] text-(--dim)">引用参数写 {'{名字}'} 或 {'{ID}'}（如 {'{精力}'}），用「插入参数」选最省事。</div>;
+    return <div className="text-[11px] text-(--text-dim)">{t('bridge.expr.help')}</div>;
   }
   const r = checkExpr(text, known);
   return (
     <div className="text-[11px] space-x-2">
-      {r.used.length > 0 && <span style={{ color: 'var(--green)' }}>✓ 引用了：{r.used.map((x) => `${x.zh}（${x.key}）`).join('、')}</span>}
+      {r.used.length > 0 && (
+        <span style={{ color: 'var(--good)' }}>
+          {t('bridge.expr.used', { list: r.used.map((x) => t('bridge.paramOption', { zh: x.zh, key: x.key })).join('、') })}
+        </span>
+      )}
       {r.unknown.map((x) => (
-        <span key={x.u} style={{ color: 'var(--pink)' }}>
-          ✗ 不认识「{'{'}{x.u}{'}'}」{x.sug ? `——是不是想写「{${x.sug}}」？` : ''}（有未知引用不能保存）
+        <span key={x.u} style={{ color: 'var(--crit)' }}>
+          {t('bridge.expr.unknownPre', { u: `{${x.u}}` })}
+          {x.sug ? t('bridge.expr.unknownSug', { sug: `{${x.sug}}` }) : ''}
+          {t('bridge.expr.unknownPost')}
         </span>
       ))}
       {r.bare.map((b) => (
-        <span key={b} style={{ color: 'var(--amber)' }}>⚠ 「{b}」要用花括号引用：{'{'}{b}{'}'}</span>
+        <span key={b} style={{ color: 'var(--warn)' }}>{t('bridge.expr.bare', { b, braced: `{${b}}` })}</span>
       ))}
-      {r.used.length === 0 && r.unknown.length === 0 && r.bare.length === 0 && <span className="text-(--dim)">纯数字，没引用其他参数。</span>}
+      {r.used.length === 0 && r.unknown.length === 0 && r.bare.length === 0 && <span className="text-(--text-dim)">{t('bridge.expr.plainNumber')}</span>}
     </div>
   );
 }
 
 function InsertSelect({ known, onInsert }: { known: RefEntry[]; onInsert: (t: string) => void }) {
+  const { t } = useI18n();
   return (
     <select
-      className={input}
+      className="ui-input"
       value=""
       onChange={(e) => { if (e.target.value) onInsert(`{${e.target.value}}`); }}
     >
-      <option value="">插入参数…</option>
-      {known.map((r) => <option key={r.key} value={r.zh}>{r.zh}（{r.key}）</option>)}
+      <option value="">{t('bridge.insertParam')}</option>
+      {known.map((r) => <option key={r.key} value={r.zh}>{t('bridge.paramOption', { zh: r.zh, key: r.key })}</option>)}
     </select>
   );
 }
@@ -133,6 +149,7 @@ export function DefCard({
   knownRefs: RefEntry[];
   onSaved: () => void;
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [s, setS] = useState<DefState>(() => toState(paramKey, merged));
   const [msg, setMsg] = useState<string | null>(null);
@@ -147,13 +164,13 @@ export function DefCard({
     setMsg(null);
     try {
       const res = await api(`/api/params/${encodeURIComponent(paramKey)}`, 'PUT', toEntry(s, merged));
-      if (res.ok) { setMsg('已保存（世界级）'); onSaved(); }
+      if (res.ok) { setMsg(t('bridge.def.savedWorld')); onSaved(); }
       else {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
-        setMsg(`保存失败：${data.error ?? res.status}`);
+        setMsg(t('bridge.def.saveFail', { e: data.error ?? res.status }));
       }
     } catch (e) {
-      setMsg(`保存失败：${String(e)}`);
+      setMsg(t('bridge.def.saveFail', { e: String(e) }));
     } finally {
       setBusy(false);
     }
@@ -168,60 +185,67 @@ export function DefCard({
     }
   }
 
+  const decayDigest = s.decayMode === 'builtin'
+    ? t('bridge.digest.builtin', { dyn: s.builtinDynamic })
+    : s.decayMode === 'none' ? t('bridge.digest.noSelfChange') : t('bridge.digest.fallBaseline');
   const digest = derived
-    ? '派生型 · 公式现算'
-    : `累积型 · ${s.decayMode === 'builtin' ? `内置动态(${s.builtinDynamic})` : s.decayMode === 'none' ? '不自己变' : '回落基线'}${s.formula ? ' + 公式' : ''} · ${s.llm ? `大模型可调（${s.anchors.length} 状态档）` : '大模型不可调'}`;
+    ? t('bridge.digest.derived')
+    : t('bridge.digest.cumulative', {
+        decay: decayDigest,
+        formula: s.formula ? t('bridge.digest.plusFormula') : '',
+        llm: s.llm ? t('bridge.digest.llmOn', { n: s.anchors.length }) : t('bridge.digest.llmOff'),
+      });
 
   const row = 'flex items-center gap-2 flex-wrap';
-  const lab = 'w-24 shrink-0 text-[11px] text-(--dim)';
+  const lab = 'w-24 shrink-0 text-[11px] text-(--text-dim)';
 
   return (
-    <div className="border border-(--border) rounded-xl bg-(--panel) px-3 py-2.5 space-y-2">
-      <div className="text-[11px] text-(--dim) flex items-center gap-2 cursor-pointer select-none" onClick={() => setOpen((v) => !v)}>
+    <div className="border border-(--border) rounded-[10px] bg-(--surface) px-3 py-2.5 space-y-2">
+      <div className="text-[11px] text-(--text-dim) flex items-center gap-2 cursor-pointer select-none" onClick={() => setOpen((v) => !v)}>
         <span>{open ? '▾' : '▸'}</span>
-        <span className="tracking-wide">运作设置（这个参数怎么算）</span>
+        <span className="tracking-wide">{t('bridge.def.header')}</span>
         {!open && <span className="opacity-80">{digest}</span>}
-        <span className="ml-auto font-mono" title="稳定键：会写进文件和公式，创建后不可改">ID: {paramKey} 🔒</span>
-        {!isCustom && <span>内置参数：改动存为这个世界的覆盖</span>}
+        <span className="ml-auto font-mono" title={t('bridge.def.idLock.title')}>{t('bridge.def.idLabel', { key: paramKey })}</span>
+        {!isCustom && <span>{t('bridge.def.builtinNote')}</span>}
       </div>
       {open && (
         <div className="space-y-2">
           <div className={row}>
-            <span className={lab}>名字 / 范围</span>
-            <input className={`${input} w-32`} value={s.displayName} onChange={(e) => set({ displayName: e.target.value })} />
-            <input className={`${input} w-18`} type="number" value={s.min} onChange={(e) => set({ min: Number(e.target.value) })} /> ~
-            <input className={`${input} w-18`} type="number" value={s.max} onChange={(e) => set({ max: Number(e.target.value) })} />
+            <span className={lab}>{t('bridge.def.nameRange')}</span>
+            <input className="ui-input w-32" value={s.displayName} onChange={(e) => set({ displayName: e.target.value })} />
+            <input className="ui-input w-18" type="number" value={s.min} onChange={(e) => set({ min: Number(e.target.value) })} /> ~
+            <input className="ui-input w-18" type="number" value={s.max} onChange={(e) => set({ max: Number(e.target.value) })} />
           </div>
           <div className={row}>
-            <span className={lab}>类型</span>
+            <span className={lab}>{t('bridge.def.kind')}</span>
             <label className="text-xs flex items-center gap-1">
-              <input type="radio" className="accent-(--blue)" checked={!derived} onChange={() => set({ kind: 'cumulative' })} /> 累积型（有自己存着的值）
+              <input type="radio" className="accent-(--accent)" checked={!derived} onChange={() => set({ kind: 'cumulative' })} /> {t('bridge.def.kind.cumulative')}
             </label>
             <label className="text-xs flex items-center gap-1">
-              <input type="radio" className="accent-(--blue)" checked={derived} onChange={() => set({ kind: 'derived' })} /> 派生型（每拍现算，不存值）
+              <input type="radio" className="accent-(--accent)" checked={derived} onChange={() => set({ kind: 'derived' })} /> {t('bridge.def.kind.derived')}
             </label>
           </div>
 
           {derived ? (
             <>
               <div className={row}>
-                <span className={lab}>计算公式</span>
-                <input className={`${input} flex-1 font-mono`} placeholder="如：100 - {易燃度} * 0.6" value={s.formula}
+                <span className={lab}>{t('bridge.def.computeFormula')}</span>
+                <input className="ui-input flex-1 font-mono" placeholder={t('bridge.def.formula.ph')} value={s.formula}
                   onChange={(e) => set({ formula: e.target.value })} />
                 <InsertSelect known={knownRefs} onInsert={(t) => set({ formula: s.formula + t })} />
               </div>
               <div className="ml-26"><ExprStatus text={s.formula} known={knownRefs} /></div>
-              <div className="text-[11px] text-(--dim) ml-26">受限算式：四则、min/max/clamp、条件（a ? b : c）。派生型不可被大模型调、不持久存。</div>
+              <div className="text-[11px] text-(--text-dim) ml-26">{t('bridge.def.derivedNote')}</div>
             </>
           ) : (
             <>
               <div className={row}>
-                <span className={lab}>起始值 / 基线</span>
+                <span className={lab}>{t('bridge.def.baseline')}</span>
                 {s.baselineRule ? (
-                  <span className="text-xs text-(--dim)">（这是"基准 + 系数×性格"式的线性规则，暂不支持面板编辑，需直接改 params.json）</span>
+                  <span className="text-xs text-(--text-dim)">{t('bridge.def.baselineRule')}</span>
                 ) : (
                   <>
-                    <input className={`${input} flex-1 font-mono`} placeholder="固定数（如 20）或算式（如 {自我评价} * 0.8）"
+                    <input className="ui-input flex-1 font-mono" placeholder={t('bridge.def.baseline.ph')}
                       value={s.baseline} onChange={(e) => set({ baseline: e.target.value })} />
                     <InsertSelect known={knownRefs} onInsert={(t) => set({ baseline: s.baseline + t })} />
                   </>
@@ -229,73 +253,73 @@ export function DefCard({
               </div>
               {!s.baselineRule && <div className="ml-26"><ExprStatus text={s.baseline} known={knownRefs} /></div>}
               <div className={row}>
-                <span className={lab}>自衰减</span>
+                <span className={lab}>{t('bridge.def.decay')}</span>
                 {s.decayMode === 'builtin' ? (
-                  <span className="text-xs text-(--dim)">内置专属动态（{s.builtinDynamic}），引擎代码维护</span>
+                  <span className="text-xs text-(--text-dim)">{t('bridge.def.decay.builtin', { dyn: s.builtinDynamic })}</span>
                 ) : (
                   <>
-                    <select className={input} value={s.decayMode} onChange={(e) => set({ decayMode: e.target.value as DefState['decayMode'] })}>
-                      <option value="linear">匀速回落到基线</option>
-                      <option value="ease">先快后慢回落到基线</option>
-                      <option value="none">不自己变（只靠事件/公式推）</option>
+                    <select className="ui-input" value={s.decayMode} onChange={(e) => set({ decayMode: e.target.value as DefState['decayMode'] })}>
+                      <option value="linear">{t('bridge.def.decay.linear')}</option>
+                      <option value="ease">{t('bridge.def.decay.ease')}</option>
+                      <option value="none">{t('bridge.def.decay.none')}</option>
                     </select>
                     {s.decayMode !== 'none' && (
                       <>
-                        <span className="text-[11px] text-(--dim)">速率</span>
-                        <input className={`${input} w-20`} type="number" step="0.01" value={s.decayRate}
+                        <span className="text-[11px] text-(--text-dim)">{t('bridge.def.rate')}</span>
+                        <input className="ui-input w-20" type="number" step="0.01" value={s.decayRate}
                           onChange={(e) => set({ decayRate: Number(e.target.value) })} />
-                        <span className="text-[11px] text-(--dim)">/ 每模拟分钟</span>
+                        <span className="text-[11px] text-(--text-dim)">{t('bridge.def.perSimMin')}</span>
                       </>
                     )}
                   </>
                 )}
               </div>
               <div className={row}>
-                <span className={lab}>变化公式</span>
-                <select className={input} value={s.formulaUnit} onChange={(e) => set({ formulaUnit: e.target.value as RateUnit })}>
-                  {(['每模拟分钟', '每模拟小时', '每模拟天'] as RateUnit[]).map((u) => <option key={u}>{u}</option>)}
+                <span className={lab}>{t('bridge.def.changeFormula')}</span>
+                <select className="ui-input" value={s.formulaUnit} onChange={(e) => set({ formulaUnit: e.target.value as RateUnit })}>
+                  {(['每模拟分钟', '每模拟小时', '每模拟天'] as RateUnit[]).map((u) => <option key={u} value={u}>{t(UNIT_KEY[u])}</option>)}
                 </select>
-                <input className={`${input} flex-1 font-mono`} placeholder="可空；如：8 + (100 - {精力}) * 0.05"
+                <input className="ui-input flex-1 font-mono" placeholder={t('bridge.def.changeFormula.ph')}
                   value={s.formula} onChange={(e) => set({ formula: e.target.value })} />
                 <InsertSelect known={knownRefs} onInsert={(t) => set({ formula: s.formula + t })} />
               </div>
               <div className="ml-26"><ExprStatus text={s.formula} known={knownRefs} /></div>
-              <div className="text-[11px] text-(--dim) ml-26">写的是速率：此参数按这个速度累积（与自衰减叠加）。存盘统一换算成每模拟分钟。</div>
+              <div className="text-[11px] text-(--text-dim) ml-26">{t('bridge.def.rateNote')}</div>
               <div className={row}>
-                <span className={lab}>大模型可调</span>
+                <span className={lab}>{t('bridge.def.llmAdjustable')}</span>
                 <Checkbox checked={s.llm} onChange={(llm) => set({ llm })}>
-                  <span className="text-xs">回写 agent 可按下面的刻度调它</span>
+                  <span className="text-xs">{t('bridge.def.llmAdjustable.desc')}</span>
                 </Checkbox>
               </div>
               {s.llm && (
                 <>
                   <div className={row}>
-                    <span className={lab}>幅度梯子</span>
+                    <span className={lab}>{t('bridge.def.ladder')}</span>
                     {s.ladder.map(([k, v], i) => (
                       <span key={i} className="flex items-center gap-1">
-                        <input className={`${input} w-14`} value={k}
+                        <input className="ui-input w-14" value={k}
                           onChange={(e) => set({ ladder: s.ladder.map((x, j) => (j === i ? [e.target.value, x[1]] : x)) })} />
-                        <input className={`${input} w-16`} type="number" value={v}
+                        <input className="ui-input w-16" type="number" value={v}
                           onChange={(e) => set({ ladder: s.ladder.map((x, j) => (j === i ? [x[0], Number(e.target.value)] : x)) })} />
                       </span>
                     ))}
-                    <button className={btn} onClick={() => set({ ladder: [...s.ladder, ['', 0]] })}>+</button>
+                    <Button size="sm" onClick={() => set({ ladder: [...s.ladder, ['', 0]] })}>+</Button>
                   </div>
                   <div className={`${row} items-start`}>
-                    <span className={`${lab} pt-1`}>状态档</span>
+                    <span className={`${lab} pt-1`}>{t('bridge.def.anchors')}</span>
                     <div className="space-y-1">
                       {s.anchors.map(([k, v], i) => (
                         <div key={i} className="flex items-center gap-1.5">
-                          <input className={`${input} w-28`} placeholder="档名（如 爆表）" value={k}
+                          <input className="ui-input w-28" placeholder={t('bridge.def.anchor.ph')} value={k}
                             onChange={(e) => set({ anchors: s.anchors.map((x, j) => (j === i ? [e.target.value, x[1]] : x)) })} />
-                          <input className={`${input} w-20`} type="number" value={v}
+                          <input className="ui-input w-20" type="number" value={v}
                             onChange={(e) => set({ anchors: s.anchors.map((x, j) => (j === i ? [x[0], Number(e.target.value)] : x)) })} />
-                          <button className="text-(--dim) hover:text-(--pink) cursor-pointer text-xs"
+                          <button className="text-(--text-dim) hover:text-(--crit) cursor-pointer text-xs"
                             onClick={() => set({ anchors: s.anchors.filter((_, j) => j !== i) })}>✕</button>
                         </div>
                       ))}
-                      <button className={btn} onClick={() => set({ anchors: [...s.anchors, ['', 0]] })}>+ 加一个状态档</button>
-                      <div className="text-[11px] text-(--dim)">回写 agent 说「拽到某档」用的就是这里的档名和数值；它只能从这些档里选，说不出列表之外的值。</div>
+                      <Button size="sm" onClick={() => set({ anchors: [...s.anchors, ['', 0]] })}>{t('bridge.def.addAnchor')}</Button>
+                      <div className="text-[11px] text-(--text-dim)">{t('bridge.def.anchors.note')}</div>
                     </div>
                   </div>
                 </>
@@ -304,14 +328,14 @@ export function DefCard({
           )}
 
           <div className="flex items-center gap-2 pt-1">
-            <button className={btnPrimary} disabled={busy} onClick={() => void save()}>保存运作设置</button>
+            <Button variant="primary" size="sm" disabled={busy} onClick={() => void save()}>{t('bridge.def.save')}</Button>
             {isWorldEntry && !isCustom && (
-              <button className={btn} disabled={busy} onClick={() => void removeWorld()} title="删掉世界级覆盖，回落全局默认">清除世界覆盖</button>
+              <Button size="sm" disabled={busy} onClick={() => void removeWorld()} title={t('bridge.def.clearOverride.title')}>{t('bridge.def.clearOverride')}</Button>
             )}
             {isCustom && isWorldEntry && (
-              <button className={btn} disabled={busy} onClick={() => void removeWorld()} title="删除这个自定义参数">删除参数</button>
+              <Button size="sm" disabled={busy} onClick={() => void removeWorld()} title={t('bridge.def.deleteParam.title')}>{t('bridge.def.deleteParam')}</Button>
             )}
-            {msg && <span className="text-[11px] text-(--dim)">{msg}</span>}
+            {msg && <span className="text-[11px] text-(--text-dim)">{msg}</span>}
           </div>
         </div>
       )}

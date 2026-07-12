@@ -4,7 +4,7 @@ import type { PostView, InteractionEvent, UserSummary, NarrativeEvent, Scheduled
 import { useSelectedBlock, setSelectedBlock, setSelectedStory } from '../state/selection.js';
 import { ACTION_COLOR, formatSimTime } from './trace-meta.js';
 import { Avatar } from './Avatar.js';
-import { CheckGlyph } from '../ui.js';
+import { CheckGlyph, useI18n } from '@socialsim/ui';
 import { type TimelineBlock, interactionKey, interactionToBlock, postToBlock, blockLabel, scheduledToBlock } from './timeline-model.js';
 import {
   AutoDirectorSection,
@@ -142,6 +142,7 @@ function computeLayout(blocks: TimelineBlock[], lanes: string[], stackOrigin: nu
 }
 
 export function TimelinePanel(_props: PanelProps) {
+  const { t } = useI18n();
   const [posts, setPosts] = useState<PostView[]>([]); // 顶层帖（global）+ 回复（per-account）
   const [acts, setActs] = useState<Array<{ actor: string; ev: InteractionEvent }>>([]); // 赞/转/关注（per-account）
   const [roster, setRoster] = useState<Array<{ id: number; handle: string; displayName: string }>>([]); // 全部账号（轨道列全）
@@ -273,7 +274,7 @@ export function TimelinePanel(_props: PanelProps) {
       });
       if (!r.ok) {
         const j = (await r.json().catch(() => ({}))) as { error?: string };
-        setError(j.error ?? `写排程帖失败 ${r.status}`);
+        setError(j.error ?? t('timeline.err.saveScheduled', { status: r.status }));
         return false;
       }
       const d = (await r.json()) as { posts?: ScheduledPost[] };
@@ -296,7 +297,7 @@ export function TimelinePanel(_props: PanelProps) {
       });
       if (!r.ok) {
         const j = (await r.json().catch(() => ({}))) as { error?: string };
-        setError(j.error ?? `发帖失败 ${r.status}`);
+        setError(j.error ?? t('timeline.err.post', { status: r.status }));
         return false;
       }
       setError(null);
@@ -519,7 +520,7 @@ export function TimelinePanel(_props: PanelProps) {
   const idToHandle = useMemo(() => new Map(roster.map((r) => [String(r.id), r.handle])), [roster]);
   const storyItems = useMemo(() => buildStoryItems(story, idToHandle), [story, idToHandle]);
   const sLanes = useMemo(() => storyLanes(storyItems), [storyItems]);
-  const storyLaneName = (l: string): string => (l === NARRATIVE_LANE ? '旁白' : nameOf(l));
+  const storyLaneName = (l: string): string => (l === NARRATIVE_LANE ? t('timeline.narrative') : nameOf(l));
 
   /** 保存旁白（新增/编辑=整表替换写回；删除=从表中剔除）。 */
   async function saveNarrative(next: NarrativeEvent, replaceId?: string): Promise<void> {
@@ -535,7 +536,7 @@ export function TimelinePanel(_props: PanelProps) {
       });
       if (!r.ok) {
         const j = (await r.json()) as { error?: string };
-        setError(j.error ?? `写旁白失败 ${r.status}`);
+        setError(j.error ?? t('timeline.err.saveNarrative', { status: r.status }));
         return;
       }
       setEditingNarrative(null);
@@ -752,7 +753,7 @@ export function TimelinePanel(_props: PanelProps) {
   // 中轴时间框显示值：编辑中用草稿，否则显示当前中轴（跟随时即 now，实时走）。
   const centerLabel = formatSimTime(center);
 
-  const numInput = 'w-12 bg-(--chip) border border-(--border) rounded px-1 py-0.5 text-center tabular-nums outline-none focus:border-(--blue)';
+  const numInput = 'w-12 bg-(--card) border border-(--border) rounded px-1 py-0.5 text-center tabular-nums outline-none focus:border-(--accent)';
 
   // ── 加帖/排程交互（仅账号维度）──
   /** 画布内点击 x（clientX）反解成世界模拟时间。 */
@@ -779,7 +780,7 @@ export function TimelinePanel(_props: PanelProps) {
     }
     if (atSim <= simNow()) {
       const acct = roster.find((r) => r.handle === handle);
-      if (!acct) { setError(`账号 @${handle} 不在名册`); return; }
+      if (!acct) { setError(t('timeline.err.notInRoster', { handle })); return; }
       if (await postAsIdentity(acct.id, trimmed, atSim, replyToId, quoteOfId)) {
         setAddForm(null);
         void loadInitial();
@@ -822,48 +823,48 @@ export function TimelinePanel(_props: PanelProps) {
     <div className="flex flex-col h-full text-(--text)">
       {/* 工具条 */}
       <div className="flex items-center gap-1.5 px-3 py-2 border-b border-(--border) text-xs">
-        <i className="ri-time-line text-(--blue)" />
-        <span className="font-semibold">时间轴</span>
+        <i className="ri-time-line text-(--accent)" />
+        <span className="font-semibold">{t('timeline.title')}</span>
         {/* 纵轴维度：账号（帖子与互动）｜剧情（旁白+生活线+意向） */}
         <select
           value={dim}
           onChange={(e) => setDim(e.target.value as 'account' | 'story')}
-          title="纵轴维度：按账号看帖子与互动，或按剧情看旁白与各角色生活线"
-          className="bg-(--chip) border border-(--border) rounded px-1 py-0.5 text-(--text) outline-none cursor-pointer"
+          title={t('timeline.dim.title')}
+          className="bg-(--card) border border-(--border) rounded px-1 py-0.5 text-(--text) outline-none cursor-pointer"
         >
-          <option value="account">按账号</option>
-          <option value="story">剧情</option>
+          <option value="account">{t('timeline.dim.account')}</option>
+          <option value="story">{t('timeline.dim.story')}</option>
         </select>
         {dim === 'account' && (
           <label
-            className="flex items-center gap-1 cursor-pointer text-(--dim) hover:text-(--text)"
-            title="人口册里的长尾氛围号（自动生成的路人皮）默认不占轨道；勾选临时看全量"
+            className="flex items-center gap-1 cursor-pointer text-(--text-dim) hover:text-(--text)"
+            title={t('timeline.longTail.title')}
           >
             <input type="checkbox" checked={showLongTail} onChange={(e) => setShowLongTail(e.target.checked)} />
-            长尾氛围号{longTail.size ? `（${longTail.size}）` : ''}
+            {t('timeline.longTail')}{longTail.size ? `（${longTail.size}）` : ''}
           </label>
         )}
         {dim === 'story' && (
           <button
             onClick={() => setEditingNarrative({ ev: null })}
-            className="px-1.5 py-0.5 rounded border border-(--amber) text-(--amber) cursor-pointer hover:bg-[#2a2418]"
-            title="在当前中轴时间新增一条旁白事件"
+            className="px-1.5 py-0.5 rounded border border-(--warn) text-(--warn) cursor-pointer hover:bg-[#2a2418]"
+            title={t('timeline.narrative.add.title')}
           >
-            <i className="ri-add-line" /> 旁白事件
+            <i className="ri-add-line" /> {t('timeline.narrative.event')}
           </button>
         )}
 
         {/* 左偏移 ｜ 中轴时间 ｜ 右偏移 ｜ 单位 */}
-        <span className="text-(--dim) ml-1">时间窗</span>
+        <span className="text-(--text-dim) ml-1">{t('timeline.window')}</span>
         <input
           type="number"
           min={0}
           value={spanLeft}
           onChange={(e) => changeSpan('left', e.target.value)}
-          title="左边界：中轴往前看多久"
+          title={t('timeline.spanLeft.title')}
           className={numInput}
         />
-        <i className="ri-arrow-left-line text-(--dim)" />
+        <i className="ri-arrow-left-line text-(--text-dim)" />
         <input
           type="text"
           spellCheck={false}
@@ -877,42 +878,42 @@ export function TimelinePanel(_props: PanelProps) {
               e.currentTarget.blur();
             }
           }}
-          title="中轴时间（格式 2026-06-17 14:30:00，世界模拟时间非系统时间）；改它即跳转窗口"
-          className="w-36 bg-(--chip) border border-(--border) rounded px-1.5 py-0.5 text-(--amber) font-mono tabular-nums cursor-text focus:border-(--amber) outline-none"
+          title={t('timeline.center.title')}
+          className="w-36 bg-(--card) border border-(--border) rounded px-1.5 py-0.5 text-(--warn) font-mono tabular-nums cursor-text focus:border-(--warn) outline-none"
         />
-        <i className="ri-arrow-right-line text-(--dim)" />
+        <i className="ri-arrow-right-line text-(--text-dim)" />
         <input
           type="number"
           min={0}
           value={spanRight}
           onChange={(e) => changeSpan('right', e.target.value)}
-          title="右边界：中轴往后看多久"
+          title={t('timeline.spanRight.title')}
           className={numInput}
         />
         <select
           value={unit}
           onChange={(e) => setUnit(e.target.value as Unit)}
-          title="边界单位"
-          className="bg-(--chip) border border-(--border) rounded px-1 py-0.5 text-(--text) outline-none cursor-pointer"
+          title={t('timeline.unit.title')}
+          className="bg-(--card) border border-(--border) rounded px-1 py-0.5 text-(--text) outline-none cursor-pointer"
         >
-          <option value="m">分</option>
-          <option value="h">时</option>
-          <option value="d">天</option>
+          <option value="m">{t('timeline.unit.m')}</option>
+          <option value="h">{t('timeline.unit.h')}</option>
+          <option value="d">{t('timeline.unit.d')}</option>
         </select>
 
-        <span className="text-(--dim) ml-1">
-          {worldId ?? '—'} · {dim === 'story' ? `${storyItems.length} 条剧情` : `${blocks.length} 块${laneFilter ? ` · 轨道 ${lanes.length}/${allLanes.length}` : ''}`}
+        <span className="text-(--text-dim) ml-1">
+          {worldId ?? '—'} · {dim === 'story' ? t('timeline.storyCount', { n: storyItems.length }) : `${t('timeline.blockCount', { n: blocks.length })}${laneFilter ? t('timeline.laneRatio', { a: lanes.length, b: allLanes.length }) : ''}`}
         </span>
         {!following && (
           <button
             onClick={backToNow}
-            className="px-1.5 py-0.5 rounded border border-(--amber) text-(--amber) cursor-pointer hover:bg-[#2a2418]"
-            title="回到当前模拟时间并恢复跟随"
+            className="px-1.5 py-0.5 rounded border border-(--warn) text-(--warn) cursor-pointer hover:bg-[#2a2418]"
+            title={t('timeline.backToNow.title')}
           >
-            <i className="ri-focus-3-line" /> 回到现在
+            <i className="ri-focus-3-line" /> {t('timeline.backToNow')}
           </button>
         )}
-        <span className="ml-auto flex items-center gap-1.5 text-(--dim)" title="缩放（时间轴内 Ctrl+滚轮缩放、Alt+滚轮横向滚动）">
+        <span className="ml-auto flex items-center gap-1.5 text-(--text-dim)" title={t('timeline.zoom.title')}>
           <i className="ri-zoom-out-line" />
           <input
             type="range"
@@ -921,69 +922,69 @@ export function TimelinePanel(_props: PanelProps) {
             step={0.5}
             value={pxPerMin}
             onChange={(e) => applyZoom(Number(e.target.value))}
-            style={{ accentColor: 'var(--blue)' }}
+            style={{ accentColor: 'var(--accent)' }}
             className="w-24 cursor-pointer"
           />
           <i className="ri-zoom-in-line" />
         </span>
         <button
           onClick={() => void loadInitial()}
-          className="px-1.5 py-0.5 rounded border border-(--border) bg-(--chip) cursor-pointer hover:bg-[#2a2e33]"
+          className="px-1.5 py-0.5 rounded border border-(--border) bg-(--card) cursor-pointer hover:bg-[#2a2e33]"
         >
-          <i className="ri-refresh-line" /> 刷新
+          <i className="ri-refresh-line" /> {t('timeline.refresh')}
         </button>
       </div>
 
-      {error && <p className="px-3 py-2 text-(--pink) text-xs">编辑器后端不可达：{error}</p>}
+      {error && <p className="px-3 py-2 text-(--crit) text-xs">{t('timeline.backendUnreachable', { error })}</p>}
       {!error && !ready && (
-        <p className="px-3 py-4 text-(--dim) text-sm">该世界还没有账号。建号后，其帖子与互动会在此按时间排布。</p>
+        <p className="px-3 py-4 text-(--text-dim) text-sm">{t('timeline.noAccounts')}</p>
       )}
       {ready && (
         <div className="flex flex-1 min-h-0">
           {/* 左：账号维度=轨道管理面板；剧情维度=图例说明 */}
           {dim === 'story' ? (
-            <div className="shrink-0 flex flex-col border-r border-(--border) bg-(--panel2) px-3 py-2 gap-2 text-[11px] text-(--dim)" style={{ width: ROSTER_W }}>
-              <div className="text-xs font-semibold text-(--text)">剧情</div>
+            <div className="shrink-0 flex flex-col border-r border-(--border) bg-(--card) px-3 py-2 gap-2 text-[11px] text-(--text-dim)" style={{ width: ROSTER_W }}>
+              <div className="text-xs font-semibold text-(--text)">{t('timeline.story')}</div>
               <button
                 onClick={() => setStoryRunOpen(true)}
-                title="让剧情推演读世界近况，编排接下来发生的事：写旁白事件、值得上热搜的建成话题（需模拟器在跑）"
-                className="px-2 py-1 rounded border border-(--amber) text-(--amber) hover:bg-[#3a2f14] cursor-pointer text-left"
+                title={t('timeline.runStory.title')}
+                className="px-2 py-1 rounded border border-(--warn) text-(--warn) hover:bg-[#3a2f14] cursor-pointer text-left"
               >
-                <i className="ri-clapperboard-line mr-1" />排一段剧情
+                <i className="ri-clapperboard-line mr-1" />{t('timeline.runStory')}
               </button>
               <AutoDirectorSection />
-              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#3a2f14', border: '1px solid var(--amber)' }} />旁白事件（角色不会直接读到原文；带 <i className="ri-sparkling-line" /> 的是剧情推演产出）</div>
-              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#173a5c', border: '1px solid var(--blue)' }} />进行中的生活线</div>
-              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2c2340', border: '1px solid #7e6bd6' }} />未公开的私事</div>
-              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2b2f35' }} />已完结（归档）</div>
-              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ border: '1px dashed var(--blue)' }} />发帖意向（角色自排的计划）</div>
-              <p className="mt-1 leading-relaxed">点旁白块可编辑；生活线运行态手改在「NPC 设计器 → 生活线」。</p>
+              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#3a2f14', border: '1px solid var(--warn)' }} />{t('timeline.legend.narrative.pre')} <i className="ri-sparkling-line" /> {t('timeline.legend.narrative.post')}</div>
+              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#173a5c', border: '1px solid var(--accent)' }} />{t('timeline.legend.lifelineActive')}</div>
+              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2c2340', border: '1px solid #7e6bd6' }} />{t('timeline.legend.lifelinePrivate')}</div>
+              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2b2f35' }} />{t('timeline.legend.archived')}</div>
+              <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ border: '1px dashed var(--accent)' }} />{t('timeline.legend.intent')}</div>
+              <p className="mt-1 leading-relaxed">{t('timeline.legend.hint')}</p>
             </div>
           ) : (
-          <div className="shrink-0 flex flex-col border-r border-(--border) bg-(--panel2)" style={{ width: ROSTER_W }}>
-            <div className="flex items-center gap-1.5 px-3 py-2 border-b border-(--border) text-xs font-semibold text-(--dim)">
-              <span>轨道</span>
-              <span><span className="text-(--blue)">{lanes.length}</span>/{allLanes.length}</span>
-              <button onClick={() => setLaneFilter(null)} className="ml-auto text-(--blue) hover:underline cursor-pointer" title="显示全部账号">
-                全选
+          <div className="shrink-0 flex flex-col border-r border-(--border) bg-(--card)" style={{ width: ROSTER_W }}>
+            <div className="flex items-center gap-1.5 px-3 py-2 border-b border-(--border) text-xs font-semibold text-(--text-dim)">
+              <span>{t('timeline.tracks')}</span>
+              <span><span className="text-(--accent)">{lanes.length}</span>/{allLanes.length}</span>
+              <button onClick={() => setLaneFilter(null)} className="ml-auto text-(--accent) hover:underline cursor-pointer" title={t('timeline.selectAll.title')}>
+                {t('timeline.selectAll')}
               </button>
-              <button onClick={() => setLaneFilter(new Set())} className="text-(--dim) hover:underline cursor-pointer" title="清空选择">
-                清空
+              <button onClick={() => setLaneFilter(new Set())} className="text-(--text-dim) hover:underline cursor-pointer" title={t('timeline.clearSel.title')}>
+                {t('timeline.clear')}
               </button>
             </div>
             <div className="px-2 py-1.5 border-b border-(--border)">
-              <div className="flex items-center gap-1.5 bg-(--panel) border border-(--border) rounded-md px-2 py-1">
-                <i className="ri-search-line text-(--dim)" />
+              <div className="flex items-center gap-1.5 bg-(--surface) border border-(--border) rounded-md px-2 py-1">
+                <i className="ri-search-line text-(--text-dim)" />
                 <input
                   type="text"
                   value={laneSearch}
                   onChange={(e) => setLaneSearch(e.target.value)}
-                  placeholder="筛选账号…"
+                  placeholder={t('timeline.filterAccounts.ph')}
                   spellCheck={false}
                   className="flex-1 min-w-0 bg-transparent outline-none text-xs"
                 />
                 {laneSearch && (
-                  <button onClick={() => setLaneSearch('')} className="text-(--dim) hover:text-(--text) cursor-pointer" title="清除搜索">
+                  <button onClick={() => setLaneSearch('')} className="text-(--text-dim) hover:text-(--text) cursor-pointer" title={t('timeline.clearSearch.title')}>
                     <i className="ri-close-line" />
                   </button>
                 )}
@@ -997,10 +998,10 @@ export function TimelinePanel(_props: PanelProps) {
                 <>
                   <button
                     onClick={() => setShowInactive((v) => !v)}
-                    className="flex items-center gap-1.5 w-full px-3 py-1.5 text-left text-[11px] text-(--dim) bg-(--panel) border-y border-[#15171b] hover:text-(--text) cursor-pointer"
+                    className="flex items-center gap-1.5 w-full px-3 py-1.5 text-left text-[11px] text-(--text-dim) bg-(--surface) border-y border-[#15171b] hover:text-(--text) cursor-pointer"
                   >
                     <i className={showInactive ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} />
-                    未活跃账号 {manager.inactive.length}
+                    {t('timeline.inactive', { n: manager.inactive.length })}
                   </button>
                   {showInactive &&
                     manager.inactive.map((l) => (
@@ -1009,7 +1010,7 @@ export function TimelinePanel(_props: PanelProps) {
                 </>
               )}
               {manager.active.length === 0 && manager.inactive.length === 0 && (
-                <p className="px-3 py-3 text-(--dim) text-[11px]">无匹配账号。</p>
+                <p className="px-3 py-3 text-(--text-dim) text-[11px]">{t('timeline.noMatch')}</p>
               )}
             </div>
           </div>
@@ -1017,8 +1018,8 @@ export function TimelinePanel(_props: PanelProps) {
 
           {/* 右：时间轴画布；无可见轨道（全部取消）时给提示 */}
           {lanesEff.length === 0 ? (
-            <div className="flex-1 flex items-center justify-center p-4 text-(--dim) text-sm text-center">
-              已隐藏全部轨道——在左侧勾选要查看的账号，或点「全选」。
+            <div className="flex-1 flex items-center justify-center p-4 text-(--text-dim) text-sm text-center">
+              {t('timeline.allHidden')}
             </div>
           ) : (
           <div className="flex-1 flex flex-col min-w-0">
@@ -1026,18 +1027,18 @@ export function TimelinePanel(_props: PanelProps) {
           <div ref={tlRef} onScroll={onScroll} className="tl-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
             <div className="flex" style={{ width: LABEL_W + trackWidth, minHeight: '100%' }}>
               {/* lane 标签列 */}
-              <div className="sticky left-0 z-20 bg-(--panel2) border-r border-(--border) shrink-0" style={{ width: LABEL_W }}>
+              <div className="sticky left-0 z-20 bg-(--card) border-r border-(--border) shrink-0" style={{ width: LABEL_W }}>
                 <div style={{ height: RULER_H }} className="border-b border-(--border)" />
                 {lanesEff.map((l, i) => (
                   <div
                     key={l}
                     style={{ height: layout.laneHeights[i], borderBottom: `1px solid ${LANE_DIV}` }}
-                    className="flex items-center gap-1.5 px-2 text-xs text-(--dim) whitespace-nowrap"
+                    className="flex items-center gap-1.5 px-2 text-xs text-(--text-dim) whitespace-nowrap"
                   >
                     {l === NARRATIVE_LANE ? (
                       <>
-                        <i className="ri-film-line text-(--amber)" />
-                        <span className="truncate text-(--amber)">旁白</span>
+                        <i className="ri-film-line text-(--warn)" />
+                        <span className="truncate text-(--warn)">{t('timeline.narrative')}</span>
                       </>
                     ) : (
                       <>
@@ -1053,7 +1054,7 @@ export function TimelinePanel(_props: PanelProps) {
               <div className="relative shrink-0" style={{ width: trackWidth, height: layout.totalHeight }}>
                 {ticks.map((t) => (
                   <div key={t.x} className="absolute top-0 bottom-0 border-l border-[#1a1d22]" style={{ left: t.x }}>
-                    <span className="absolute top-0.5 left-1 text-[10px] text-(--dim) whitespace-nowrap">{t.label}</span>
+                    <span className="absolute top-0.5 left-1 text-[10px] text-(--text-dim) whitespace-nowrap">{t.label}</span>
                   </div>
                 ))}
 
@@ -1064,16 +1065,16 @@ export function TimelinePanel(_props: PanelProps) {
                     onClick={dim === 'account' && l !== NARRATIVE_LANE ? (e) => openAddAt(l, e) : undefined}
                     style={{ height: layout.laneHeights[i], borderBottom: `1px solid ${LANE_DIV}` }}
                     className={dim === 'account' ? 'cursor-copy' : undefined}
-                    title={dim === 'account' ? '点空白处：在此账号此刻加帖（过去=历史帖 / 未来=排程帖）' : undefined}
+                    title={dim === 'account' ? t('timeline.addAt.title') : undefined}
                   />
                 ))}
 
                 {showNow && (
                   <div
                     className="absolute top-0 bottom-0 pointer-events-none z-10"
-                    style={{ left: nowX, width: 2, background: 'var(--amber)', opacity: 0.75, transform: 'translateX(-1px)' }}
+                    style={{ left: nowX, width: 2, background: 'var(--warn)', opacity: 0.75, transform: 'translateX(-1px)' }}
                   >
-                    <span className="absolute top-0.5 left-1 text-[10px] font-semibold text-(--amber) whitespace-nowrap">现在</span>
+                    <span className="absolute top-0.5 left-1 text-[10px] font-semibold text-(--warn) whitespace-nowrap">{t('timeline.now')}</span>
                   </div>
                 )}
 
@@ -1094,7 +1095,7 @@ export function TimelinePanel(_props: PanelProps) {
                       <button
                         key={b.key}
                         onMouseDown={(e) => startDragScheduled(b.sp, e)}
-                        title={`排程帖（待发）· ${nameOf(b.entity)} · ${formatSimTime(b.time)}\n点击编辑 · 拖动改时间`}
+                        title={`${t('timeline.scheduled')} · ${nameOf(b.entity)} · ${formatSimTime(b.time)}\n${t('timeline.scheduledDragHint')}`}
                         style={{
                           position: 'absolute',
                           left: ax(b.time) + (dragging ? dragDx : 0),
@@ -1182,7 +1183,7 @@ export function TimelinePanel(_props: PanelProps) {
             <div
               onMouseDown={onHTrackDown}
               style={{ width: viewW }}
-              className="relative h-3 shrink-0 bg-(--panel2) border-t border-(--border) cursor-pointer select-none"
+              className="relative h-3 shrink-0 bg-(--card) border-t border-(--border) cursor-pointer select-none"
             >
               <div
                 onMouseDown={onHThumbDown}
@@ -1239,19 +1240,20 @@ function LaneRow({
   onToggle: () => void;
   muted?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <button
       onClick={onToggle}
       className={`flex items-center gap-2 w-full px-3 py-1.5 text-left border-b border-[#15171b] hover:bg-[#1a1d22] cursor-pointer ${
         on ? '' : 'opacity-45'
       }`}
-      title={on ? '点击隐藏此账号轨道' : '点击显示此账号轨道'}
+      title={on ? t('timeline.lane.hide.title') : t('timeline.lane.show.title')}
     >
       <CheckGlyph checked={on} />
       <Avatar handle={handle} name={name} size={22} />
       <div className="min-w-0 leading-tight">
-        <div className={`truncate text-xs ${muted ? 'text-(--dim)' : 'font-semibold'}`}>{name}</div>
-        <div className="text-(--dim) text-[11px] truncate">@{handle}</div>
+        <div className={`truncate text-xs ${muted ? 'text-(--text-dim)' : 'font-semibold'}`}>{name}</div>
+        <div className="text-(--text-dim) text-[11px] truncate">@{handle}</div>
       </div>
     </button>
   );
@@ -1277,6 +1279,7 @@ function AddPostDialog({
   onDelete?: (() => void) | undefined;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const [content, setContent] = useState(form.editing?.content ?? '');
   const [timeStr, setTimeStr] = useState(formatSimTime(form.atSim));
   const [replyTo, setReplyTo] = useState(form.editing?.replyToId != null ? String(form.editing.replyToId) : '');
@@ -1289,87 +1292,87 @@ function AddPostDialog({
   const quoteOfId = quoteOf.trim() ? Number(quoteOf.trim()) : undefined;
   const canSave = content.trim().length > 0 && timeValid && (replyTo.trim() === '' || Number.isInteger(replyToId)) && (quoteOf.trim() === '' || Number.isInteger(quoteOfId));
 
-  const field = 'w-full bg-(--chip) border border-(--border) rounded px-2 py-1 text-(--text) outline-none focus:border-(--blue)';
+  const field = 'w-full bg-(--card) border border-(--border) rounded px-2 py-1 text-(--text) outline-none focus:border-(--accent)';
 
   return (
     <div onClick={onClose} className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 pt-16">
-      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg rounded-xl border border-(--border) bg-(--panel) shadow-xl text-xs">
+      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg rounded-xl border border-(--border) bg-(--surface) shadow-xl text-xs">
         <div className="flex items-center gap-2 px-4 py-2.5 border-b border-(--border)">
-          <i className="ri-quill-pen-line text-(--blue)" />
+          <i className="ri-quill-pen-line text-(--accent)" />
           <span className="font-semibold text-sm">
-            {form.editing ? '编辑排程帖' : isFuture ? '排一条未来帖' : '加一条历史帖'}
+            {form.editing ? t('timeline.dialog.editScheduled') : isFuture ? t('timeline.dialog.futurePost') : t('timeline.dialog.historyPost')}
           </span>
-          <button onClick={onClose} className="ml-auto text-(--dim) hover:text-(--text) cursor-pointer" title="关闭">
+          <button onClick={onClose} className="ml-auto text-(--text-dim) hover:text-(--text) cursor-pointer" title={t('timeline.close')}>
             <i className="ri-close-line text-base" />
           </button>
         </div>
 
         <div className="px-4 py-3 flex flex-col gap-2.5">
-          <div className="flex items-center gap-2 text-(--dim)">
-            <span>作者</span>
+          <div className="flex items-center gap-2 text-(--text-dim)">
+            <span>{t('timeline.author')}</span>
             <Avatar handle={form.handle} name={authorName} size={20} />
             <span className="text-(--text) font-semibold">{authorName}</span>
             <span>@{form.handle}</span>
           </div>
 
           <label className="flex flex-col gap-1">
-            <span className="text-(--dim)">正文</span>
+            <span className="text-(--text-dim)">{t('timeline.content')}</span>
             <textarea
               value={content}
               onChange={(e) => setContent(e.target.value)}
               rows={4}
               autoFocus
               spellCheck={false}
-              placeholder="这个账号此刻会发什么…"
+              placeholder={t('timeline.content.ph')}
               className={`${field} resize-y font-normal`}
             />
           </label>
 
           <label className="flex flex-col gap-1">
-            <span className="text-(--dim)">时间（世界模拟时间，格式 2026-06-17 14:30:00）</span>
+            <span className="text-(--text-dim)">{t('timeline.time.label')}</span>
             <input
               type="text"
               value={timeStr}
               onChange={(e) => setTimeStr(e.target.value)}
               spellCheck={false}
-              className={`${field} font-mono tabular-nums ${timeValid ? '' : 'border-(--pink)'}`}
+              className={`${field} font-mono tabular-nums ${timeValid ? '' : 'border-(--crit)'}`}
             />
-            <span className="text-(--dim) text-[11px]">
+            <span className="text-(--text-dim) text-[11px]">
               {!timeValid
-                ? '时间格式无效'
+                ? t('timeline.time.invalid')
                 : isFuture
-                  ? '在“现在”之后 → 排程帖：到点由模拟器发出（模拟器没跑就先存着，起来即发）。'
-                  : '在“现在”之前/此刻 → 历史帖：立即以该时间戳落库，混进世界历史。'}
+                  ? t('timeline.time.futureHint')
+                  : t('timeline.time.pastHint')}
             </span>
           </label>
 
           <div className="flex gap-2">
             <label className="flex flex-col gap-1 flex-1">
-              <span className="text-(--dim)">回复帖 id（可选）</span>
-              <input type="text" value={replyTo} onChange={(e) => setReplyTo(e.target.value)} placeholder="留空=顶层帖" spellCheck={false} className={`${field} tabular-nums`} />
+              <span className="text-(--text-dim)">{t('timeline.replyTo.label')}</span>
+              <input type="text" value={replyTo} onChange={(e) => setReplyTo(e.target.value)} placeholder={t('timeline.replyTo.ph')} spellCheck={false} className={`${field} tabular-nums`} />
             </label>
             <label className="flex flex-col gap-1 flex-1">
-              <span className="text-(--dim)">引用帖 id（可选）</span>
-              <input type="text" value={quoteOf} onChange={(e) => setQuoteOf(e.target.value)} placeholder="留空=不引用" spellCheck={false} className={`${field} tabular-nums`} />
+              <span className="text-(--text-dim)">{t('timeline.quoteOf.label')}</span>
+              <input type="text" value={quoteOf} onChange={(e) => setQuoteOf(e.target.value)} placeholder={t('timeline.quoteOf.ph')} spellCheck={false} className={`${field} tabular-nums`} />
             </label>
           </div>
         </div>
 
         <div className="flex items-center gap-2 px-4 py-2.5 border-t border-(--border)">
           {onDelete && (
-            <button onClick={onDelete} className="px-2.5 py-1 rounded border border-(--pink) text-(--pink) cursor-pointer hover:bg-[#2a1820]" title="删除这条排程帖">
-              <i className="ri-delete-bin-line" /> 删除
+            <button onClick={onDelete} className="px-2.5 py-1 rounded border border-(--crit) text-(--crit) cursor-pointer hover:bg-[#2a1820]" title={t('timeline.deleteScheduled.title')}>
+              <i className="ri-delete-bin-line" /> {t('timeline.delete')}
             </button>
           )}
-          <button onClick={onClose} className="ml-auto px-2.5 py-1 rounded border border-(--border) text-(--dim) cursor-pointer hover:text-(--text)">
-            取消
+          <button onClick={onClose} className="ml-auto px-2.5 py-1 rounded border border-(--border) text-(--text-dim) cursor-pointer hover:text-(--text)">
+            {t('timeline.cancel')}
           </button>
           <button
             onClick={() => canSave && atSim != null && onSubmit(content, atSim, replyToId, quoteOfId)}
             disabled={!canSave}
-            className={`px-3 py-1 rounded font-semibold ${canSave ? 'bg-(--blue) text-white cursor-pointer hover:brightness-110' : 'bg-(--chip) text-(--dim) cursor-not-allowed'}`}
+            className={`px-3 py-1 rounded font-semibold ${canSave ? 'bg-(--accent) text-white cursor-pointer hover:brightness-110' : 'bg-(--card) text-(--text-dim) cursor-not-allowed'}`}
           >
-            {form.editing ? '保存' : isFuture ? '排程' : '发历史帖'}
+            {form.editing ? t('timeline.save') : isFuture ? t('timeline.schedule') : t('timeline.sendHistory')}
           </button>
         </div>
       </div>

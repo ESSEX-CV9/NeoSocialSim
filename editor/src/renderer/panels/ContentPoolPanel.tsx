@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PanelProps } from './types.js';
 import { DRIVING_MODES, POOL_DIM_SHAPE, POOL_DIM_LENGTH, type GrammarSlot, type Fragment, type PoolGrammarRef } from '@socialsim/shared';
+import { Button, IconButton, Segmented, Checkbox, Field, useI18n } from '@socialsim/ui';
 import { runPreview, setPreviewSource, type PreviewReq } from '../state/preview-bus.js';
 import { usePoolsView, reloadPools, type PoolsView, type Scope } from '../state/pools-bus.js';
-import { btn, btnPrimary, Checkbox, Field, input } from '../ui.js';
 import { FragmentListEditor } from './FragmentEditor.js';
 
 /**
@@ -13,6 +13,7 @@ import { FragmentListEditor } from './FragmentEditor.js';
  *
  * 预览结果经 preview-bus 推到独立的预览器面板，不在本面板内部出。
  * 默认 tab 可由工作区栏参数 `params.tab` 指定。
+ * 已按重构重建表现层：设计系统组件（Button/Segmented/Checkbox/Field/.ui-input）+ 令牌 + 全 i18n；数据逻辑复用。
  */
 
 type Tab = 'pool' | 'grammar' | 'component';
@@ -42,7 +43,8 @@ function api(path: string, body?: unknown): Promise<Response> {
   return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
 
-const GROUP_COLORS = ['#e0a458', '#6cb6ff', '#7ee787', '#ff7b72', '#d2a8ff', '#79c0ff'];
+/** 互斥组配色：走令牌调色板（每组一色，只为在视觉上区分互斥组）。 */
+const GROUP_COLORS = ['var(--accent)', 'var(--accent-2)', 'var(--c3)', 'var(--good)', 'var(--warn)', 'var(--crit)'];
 function colorOf(s: string): string {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
@@ -50,13 +52,14 @@ function colorOf(s: string): string {
 }
 
 export function ContentPoolPanel(props: PanelProps) {
+  const { t } = useI18n();
   const { view, error } = usePoolsView(); // 跨面板共享：任何面板保存后所有面板同步刷新
   const defaultTab = ((props.params as { tab?: Tab } | undefined)?.tab) ?? 'grammar';
 
   useEffect(() => { void reloadPools(); }, []);
 
-  if (error && !view) return <div className="p-3.5"><p className="text-(--pink) text-sm">编辑器后端不可达：{error}</p></div>;
-  if (!view) return <div className="p-3.5"><p className="text-(--dim) text-sm">加载中…</p></div>;
+  if (error && !view) return <div className="p-3.5"><p className="text-(--crit) text-sm">{t('pools.backendDown', { error })}</p></div>;
+  if (!view) return <div className="p-3.5"><p className="text-(--text-dim) text-sm">{t('pools.loading')}</p></div>;
 
   return <PoolBrowser view={view} defaultTab={defaultTab} onSaved={reloadPools} onPreview={runPreview} />;
 }
@@ -74,13 +77,14 @@ type PreviewFn = (pool: unknown, grammars?: Record<string, unknown>) => void;
 interface EditorProps { view: PoolsView; sel: string; onSaved: () => Promise<void> | void; onSelect: (k: string) => void }
 
 function PoolBrowser({ view, defaultTab, onSaved, onPreview }: BrowserProps) {
+  const { t } = useI18n();
   const [tab, setTab] = useState<Tab>(defaultTab);
   const [sel, setSel] = useState<string | null>(null);
 
   const items: { key: string; scope: Scope; group: string; sub: string }[] =
     tab === 'pool' ? view.pools.map((p) => ({ key: p.id, scope: p.scope, group: p.group, sub: dimLabel(p.dimensions) }))
-    : tab === 'grammar' ? view.grammars.map((g) => ({ key: g.name, scope: g.scope, group: g.group, sub: `${g.slots.length} 槽` }))
-    : view.components.map((c) => ({ key: c.name, scope: c.scope, group: c.group, sub: `${c.fragments.length} 片段` }));
+    : tab === 'grammar' ? view.grammars.map((g) => ({ key: g.name, scope: g.scope, group: g.group, sub: t('pools.sub.slots', { n: g.slots.length }) }))
+    : view.components.map((c) => ({ key: c.name, scope: c.scope, group: c.group, sub: t('pools.sub.fragments', { n: c.fragments.length }) }));
 
   const layer = tab === 'pool' ? 'pool' : tab === 'grammar' ? 'grammar' : 'component';
 
@@ -94,21 +98,26 @@ function PoolBrowser({ view, defaultTab, onSaved, onPreview }: BrowserProps) {
   }
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full text-(--text)">
       {/* 左栏：tab + 分组列表 */}
       <div className="w-60 shrink-0 border-r border-(--border) flex flex-col min-h-0">
-        <div className="flex border-b border-(--border) shrink-0">
-          {(['pool', 'grammar', 'component'] as Tab[]).map((t) => (
-            <button key={t} className={`flex-1 py-2 text-xs cursor-pointer ${tab === t ? 'text-(--text) border-b-2 border-(--blue)' : 'text-(--dim)'}`} onClick={() => { setTab(t); setSel(null); }}>
-              {t === 'pool' ? '池' : t === 'grammar' ? '语法' : '组件'}
-            </button>
-          ))}
+        <div className="p-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md shrink-0">
+          <Segmented
+            className="w-full"
+            value={tab}
+            onChange={(t2) => { setTab(t2); setSel(null); }}
+            options={[
+              { value: 'pool', label: t('pools.tab.pool') },
+              { value: 'grammar', label: t('pools.tab.grammar') },
+              { value: 'component', label: t('pools.tab.component') },
+            ]}
+          />
         </div>
         <GroupedList items={items} layer={layer} sel={sel} onSelect={setSel} onMove={moveTo} />
       </div>
       {/* 右栏：编辑器 */}
       <div className="flex-1 overflow-y-auto min-w-0">
-        {sel === null && <p className="text-(--dim) text-xs p-3">选一项编辑，或点左侧「新建」。</p>}
+        {sel === null && <p className="text-(--text-dim) text-xs p-3">{t('pools.pickHint')}</p>}
         {sel !== null && tab === 'pool' && <PoolEditor view={view} sel={sel} onSaved={onSaved} onSelect={setSel} onPreview={onPreview} />}
         {sel !== null && tab === 'grammar' && <GrammarEditor view={view} sel={sel} onSaved={onSaved} onSelect={setSel} onPreview={onPreview} />}
         {sel !== null && tab === 'component' && <ComponentEditor view={view} sel={sel} onSaved={onSaved} onSelect={setSel} />}
@@ -124,6 +133,7 @@ function GroupedList({ items, layer, sel, onSelect, onMove }: {
   onSelect: (k: string) => void;
   onMove: (key: string, scope: Scope, fromGroup: string, toGroup: string) => void;
 }) {
+  const { t } = useI18n();
   const groups = [...new Set(items.map((it) => it.group))].sort((a, b) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)));
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [dropG, setDropG] = useState<string | null>(null);
@@ -137,11 +147,11 @@ function GroupedList({ items, layer, sel, onSelect, onMove }: {
 
   return (
     <div className="flex-1 overflow-y-auto px-2 py-2 space-y-1 min-h-0">
-      <button className={`${btn} w-full mb-1`} onClick={() => onSelect(NEW)}><i className="ri-add-line" /> 新建</button>
+      <Button size="sm" icon="ri-add-line" className="w-full mb-1" onClick={() => onSelect(NEW)}>{t('pools.new')}</Button>
       {groups.map((g) => (
         <div key={g}>
           <div
-            className={`flex items-center gap-1 text-[11px] text-(--dim) px-1 py-0.5 rounded ${dropG === g ? 'bg-(--blue) text-white' : ''}`}
+            className={`flex items-center gap-1 text-[11px] px-1 py-0.5 rounded transition-colors ${dropG === g ? 'bg-(--accent) text-white' : 'text-(--text-dim)'}`}
             onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-pool-move')) { e.preventDefault(); setDropG(g); } }}
             onDragLeave={() => setDropG((p) => (p === g ? null : p))}
             onDrop={(e) => onDropTo(g, e)}
@@ -149,7 +159,7 @@ function GroupedList({ items, layer, sel, onSelect, onMove }: {
             <button onClick={() => setCollapsed((c) => ({ ...c, [g]: !c[g] }))} className="cursor-pointer">
               <i className={collapsed[g] ? 'ri-arrow-right-s-line' : 'ri-arrow-down-s-line'} />
             </button>
-            <span className="truncate">{g === '' ? '未分组' : g}</span>
+            <span className="truncate">{g === '' ? t('pools.ungrouped') : g}</span>
             <span className="ml-auto opacity-60">{items.filter((it) => it.group === g).length}</span>
           </div>
           {!collapsed[g] && items.filter((it) => it.group === g).map((it) => (
@@ -160,19 +170,19 @@ function GroupedList({ items, layer, sel, onSelect, onMove }: {
                 e.dataTransfer.setData('application/x-pool-move', JSON.stringify({ layer, key: it.key, scope: it.scope, group: it.group }));
                 if (layer === 'component') e.dataTransfer.setData(DND_COMPONENT, it.key);
               }}
-              className={`w-full text-left pl-5 pr-2 py-1 rounded-lg border text-xs cursor-pointer ${sel === it.key ? 'bg-(--chip) border-(--blue)' : 'bg-transparent border-(--border) hover:bg-(--chip)'}`}
+              className={`w-full text-left pl-5 pr-2 py-1 rounded-lg border text-xs cursor-pointer transition-colors ${sel === it.key ? 'bg-(--surface) border-(--accent)' : 'bg-transparent border-(--border) hover:bg-(--surface)'}`}
               onClick={() => onSelect(it.key)}
             >
               <div className="flex items-center gap-1.5">
                 <span className="truncate">{it.key}</span>
-                {it.scope === 'global' && <span className="ml-auto text-[10px] text-(--amber)" title="全局层">全局</span>}
+                {it.scope === 'global' && <span className="ml-auto text-[10px] text-(--warn)" title={t('pools.scope.globalTip')}>{t('pools.scope.global')}</span>}
               </div>
-              <div className="text-(--dim) text-[11px] truncate">{it.sub}</div>
+              <div className="text-(--text-faint) text-[11px] truncate">{it.sub}</div>
             </button>
           ))}
         </div>
       ))}
-      {!items.length && <p className="text-(--dim) text-xs px-1 py-2">这一层还没有条目——点「新建」建第一个。组件=可替换的词库，语法=句子骨架，池=按维度组合的成品袋。</p>}
+      {!items.length && <p className="text-(--text-dim) text-xs px-1 py-2">{t('pools.emptyLayer')}</p>}
     </div>
   );
 }
@@ -237,20 +247,22 @@ async function updateGrammarRefs(view: PoolsView, oldName: string, newName: stri
 
 /** scope 选择器（新建可选层；编辑现有时改 = 移层）。 */
 function ScopeField({ value, onChange }: { value: Scope; onChange: (s: Scope) => void }) {
+  const { t } = useI18n();
   return (
-    <Field label="所在层（全局=所有世界共享；世界=仅本世界）">
-      <select className={`${input} w-28`} value={value} onChange={(e) => onChange(e.target.value as Scope)}>
-        <option value="world">世界</option>
-        <option value="global">全局</option>
+    <Field label={t('pools.scope.label')}>
+      <select className="ui-input w-28" value={value} onChange={(e) => onChange(e.target.value as Scope)}>
+        <option value="world">{t('pools.scope.world')}</option>
+        <option value="global">{t('pools.scope.global')}</option>
       </select>
     </Field>
   );
 }
 
 function GroupField({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: string[] }) {
+  const { t } = useI18n();
   return (
-    <Field label="分组（留空=未分组；输入新名=新建分组）">
-      <input className={`${input} w-60`} value={value} list="grp-opts" placeholder="分组名" onChange={(e) => onChange(e.target.value)} />
+    <Field label={t('pools.group.label')}>
+      <input className="ui-input w-60" value={value} list="grp-opts" placeholder={t('pools.group.ph')} onChange={(e) => onChange(e.target.value)} />
       <datalist id="grp-opts">{options.map((g) => <option key={g} value={g} />)}</datalist>
     </Field>
   );
@@ -259,6 +271,7 @@ function GroupField({ value, onChange, options }: { value: string; onChange: (v:
 // ============ 池编辑器 ============
 
 function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & { onPreview: PreviewFn }) {
+  const { t } = useI18n();
   const existing = sel === NEW ? null : view.pools.find((p) => p.id === sel) ?? null;
   const [id, setId] = useState('');
   const [dims, setDims] = useState<[string, string][]>([]);
@@ -298,53 +311,53 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
   buildReqRef.current = buildReq; // 每次渲染更新，使预览器「再来一个」实时取最新草稿
   function doPreview() {
     const req = buildReq();
-    if (!req) { setMsg('先加至少一个语法再预览。'); return; }
+    if (!req) { setMsg(t('pools.pool.needGrammar')); return; }
     setPreviewSource(() => buildReqRef.current());
     onPreview(req.pool);
   }
   async function save() {
     const pid = id.trim();
-    if (!pid) { setMsg('请填池子名。'); return; }
+    if (!pid) { setMsg(t('pools.pool.needId')); return; }
     const res = await api('/api/content-pools/save', { layer: 'pool', key: pid, entry: buildBody(), scope, group });
-    if (!res.ok) { setMsg(`保存失败：${res.status}`); return; }
+    if (!res.ok) { setMsg(t('pools.saveFail', { status: res.status })); return; }
     if (existing && (existing.id !== pid || existing.scope !== scope || existing.group !== group))
       await api('/api/content-pools/delete', { layer: 'pool', key: existing.id, scope: existing.scope, group: existing.group });
-    setMsg('已保存，模拟器端立即生效。'); await onSaved(); onSelect(pid);
+    setMsg(t('pools.pool.saved')); await onSaved(); onSelect(pid);
   }
   async function remove() {
     if (!existing) return;
     const res = await api('/api/content-pools/delete', { layer: 'pool', key: existing.id, scope: existing.scope, group: existing.group });
-    if (res.ok) { await onSaved(); onSelect(NEW); } else setMsg(`删除失败：${res.status}`);
+    if (res.ok) { await onSaved(); onSelect(NEW); } else setMsg(t('pools.deleteFail', { status: res.status }));
   }
 
   return (
     <div className="space-y-3 p-3">
-      {!existing && <p className="text-(--dim) text-xs">新池：① 设维度（形态必填，决定顶层/回复/引用）② 勾选可用本池的驱动模式 ③ 加至少一个语法。对象池另在「片段覆盖」写 主体/卖点/黑点。</p>}
+      {!existing && <p className="text-(--text-dim) text-xs">{t('pools.pool.newHint')}</p>}
       <div className="flex gap-3 flex-wrap">
-        <Field label="池子名（可改名）"><input className={`${input} w-60`} value={id} onChange={(e) => setId(e.target.value)} placeholder="池子名（建议 类型-语气-篇幅）" /></Field>
+        <Field label={t('pools.pool.idLabel')}><input className="ui-input w-60" value={id} onChange={(e) => setId(e.target.value)} placeholder={t('pools.pool.idPh')} /></Field>
         <ScopeField value={scope} onChange={setScope} />
         <GroupField value={group} onChange={setGroup} options={groupsOf(view, 'pool', scope)} />
       </div>
-      <Field label="维度（如 领域 / 模式 / 形态）">
+      <Field label={t('pools.pool.dimsLabel')}>
         {dims.map(([k, v], i) => {
           const opts = dimOptions(k, v);
           return (
             <div key={i} className="flex gap-1.5 mb-1">
-              <input className={`${input} w-32`} value={k} placeholder="键" onChange={(e) => setDims(dims.map((d, j) => (j === i ? [e.target.value, d[1]] : d)))} />
+              <input className="ui-input w-32" value={k} placeholder={t('pools.dim.keyPh')} onChange={(e) => setDims(dims.map((d, j) => (j === i ? [e.target.value, d[1]] : d)))} />
               {opts ? (
-                <select className={`${input} flex-1`} value={v} onChange={(e) => setDims(dims.map((d, j) => (j === i ? [d[0], e.target.value] : d)))}>
+                <select className="ui-input flex-1" value={v} onChange={(e) => setDims(dims.map((d, j) => (j === i ? [d[0], e.target.value] : d)))}>
                   {opts.map((o) => <option key={o} value={o}>{o}</option>)}
                 </select>
               ) : (
-                <input className={`${input} flex-1`} value={v} placeholder="值" onChange={(e) => setDims(dims.map((d, j) => (j === i ? [d[0], e.target.value] : d)))} />
+                <input className="ui-input flex-1" value={v} placeholder={t('pools.dim.valPh')} onChange={(e) => setDims(dims.map((d, j) => (j === i ? [d[0], e.target.value] : d)))} />
               )}
-              <button className={btn} onClick={() => setDims(dims.filter((_, j) => j !== i))}><i className="ri-delete-bin-line" /></button>
+              <IconButton icon="ri-delete-bin-line" onClick={() => setDims(dims.filter((_, j) => j !== i))} />
             </div>
           );
         })}
-        <button className={btn} onClick={() => setDims([...dims, ['', '']])}><i className="ri-add-line" /> 加维度</button>
+        <Button size="sm" icon="ri-add-line" onClick={() => setDims([...dims, ['', '']])}>{t('pools.pool.addDim')}</Button>
       </Field>
-      <Field label="准用驱动模式（一个不勾则本池停用）">
+      <Field label={t('pools.pool.modesLabel')}>
         <div className="flex gap-3">
           {POOL_MODE_OPTIONS.map((m) => (
             <Checkbox
@@ -357,27 +370,27 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
           ))}
         </div>
       </Field>
-      <Field label="语法（引用 + 权重）">
+      <Field label={t('pools.pool.grammarsLabel')}>
         {grammars.map((g, i) => (
           <div key={i} className="flex gap-1.5 mb-1">
-            <select className={`${input} flex-1`} value={g.ref} onChange={(e) => setGrammars(grammars.map((x, j) => (j === i ? { ...x, ref: e.target.value } : x)))}>
-              <option value="">（选语法）</option>
+            <select className="ui-input flex-1" value={g.ref} onChange={(e) => setGrammars(grammars.map((x, j) => (j === i ? { ...x, ref: e.target.value } : x)))}>
+              <option value="">{t('pools.pool.pickGrammar')}</option>
               {view.grammars.map((gr) => <option key={gr.name} value={gr.name}>{gr.name}</option>)}
             </select>
-            <input className={`${input} w-16`} type="number" step="0.1" value={g.weight} onChange={(e) => setGrammars(grammars.map((x, j) => (j === i ? { ...x, weight: Number(e.target.value) } : x)))} />
-            <button className={btn} onClick={() => setGrammars(grammars.filter((_, j) => j !== i))}><i className="ri-delete-bin-line" /></button>
+            <input className="ui-input w-16" type="number" step="0.1" value={g.weight} onChange={(e) => setGrammars(grammars.map((x, j) => (j === i ? { ...x, weight: Number(e.target.value) } : x)))} />
+            <IconButton icon="ri-delete-bin-line" onClick={() => setGrammars(grammars.filter((_, j) => j !== i))} />
           </div>
         ))}
-        <button className={btn} onClick={() => setGrammars([...grammars, { ref: '', weight: 1 }])}><i className="ri-add-line" /> 加语法</button>
+        <Button size="sm" icon="ri-add-line" onClick={() => setGrammars([...grammars, { ref: '', weight: 1 }])}>{t('pools.pool.addGrammar')}</Button>
       </Field>
-      <Field label="片段覆盖（对象池的 主体 / 卖点 / 黑点 等：只在本池生效，占位符 {组件名} 解析到这里）">
+      <Field label={t('pools.pool.overridesLabel')}>
         <div className="space-y-2">
           {overrides.map((ov) => (
-            <div key={ov.uid} className="rounded-lg border border-(--border) p-2 space-y-1.5">
+            <div key={ov.uid} className="rounded-[10px] border border-(--border) bg-(--surface) p-2 space-y-1.5">
               <div className="flex items-center gap-1.5">
-                <input className={`${input} w-40`} value={ov.comp} placeholder="组件名（如 主体 / 卖点 / 黑点）"
+                <input className="ui-input w-40" value={ov.comp} placeholder={t('pools.pool.overrideCompPh')}
                   onChange={(e) => setOverrides((arr) => arr.map((x) => (x.uid === ov.uid ? { ...x, comp: e.target.value } : x)))} />
-                <button className={`${btn} text-(--pink)`} onClick={() => setOverrides((arr) => arr.filter((x) => x.uid !== ov.uid))}><i className="ri-delete-bin-line" /> 删覆盖</button>
+                <Button size="sm" variant="danger" icon="ri-delete-bin-line" onClick={() => setOverrides((arr) => arr.filter((x) => x.uid !== ov.uid))}>{t('pools.pool.delOverride')}</Button>
               </div>
               <FragmentListEditor initial={ov.frags} resetKey={`pool:${sel}:${ov.uid}`}
                 onChange={(frags) => setOverrides((arr) => arr.map((x) => (x.uid === ov.uid ? { ...x, frags } : x)))}
@@ -385,15 +398,15 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
 
             </div>
           ))}
-          <button className={btn} onClick={() => setOverrides([...overrides, { uid: uidRef.current++, comp: '', frags: [] }])}><i className="ri-add-line" /> 加片段覆盖</button>
+          <Button size="sm" icon="ri-add-line" onClick={() => setOverrides([...overrides, { uid: uidRef.current++, comp: '', frags: [] }])}>{t('pools.pool.addOverride')}</Button>
         </div>
       </Field>
       <div className="flex items-center gap-2 pt-1">
-        <button className={btnPrimary} onClick={doPreview}><i className="ri-eye-line" /> 预览</button>
-        <button className={btn} onClick={() => void save()}><i className="ri-save-line" /> 保存</button>
-        {existing && <button className={`${btn} text-(--pink)`} onClick={() => void remove()}><i className="ri-delete-bin-line" /> 删除</button>}
+        <Button variant="primary" icon="ri-eye-line" onClick={doPreview}>{t('pools.preview')}</Button>
+        <Button icon="ri-save-line" onClick={() => void save()}>{t('pools.save')}</Button>
+        {existing && <Button variant="danger" icon="ri-delete-bin-line" onClick={() => void remove()}>{t('pools.delete')}</Button>}
       </div>
-      {msg && <p className="text-(--dim) text-xs">{msg}</p>}
+      {msg && <p className="text-(--text-dim) text-xs">{msg}</p>}
     </div>
   );
 }
@@ -403,6 +416,7 @@ function PoolEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & {
 interface EditSlot { components: string[]; weights: Record<string, number>; pct: number; group: string; expr: string }
 
 function GrammarEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps & { onPreview: PreviewFn }) {
+  const { t } = useI18n();
   const existing = sel === NEW ? null : view.grammars.find((g) => g.name === sel) ?? null;
   const [name, setName] = useState('');
   const [group, setGroup] = useState('');
@@ -460,22 +474,22 @@ function GrammarEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps 
   }
   async function save() {
     const nm = name.trim();
-    if (!nm) { setMsg('请填语法名。'); return; }
+    if (!nm) { setMsg(t('pools.grammar.needName')); return; }
     const res = await api('/api/content-pools/save', { layer: 'grammar', key: nm, entry: { slots: buildSlots() }, scope, group });
-    if (!res.ok) { setMsg(`保存失败：${res.status}`); return; }
+    if (!res.ok) { setMsg(t('pools.saveFail', { status: res.status })); return; }
     let extra = '';
     if (existing) {
       const renamed = existing.name !== nm;
-      if (renamed) { const n = await updateGrammarRefs(view, existing.name, nm); extra = `，已更新 ${n} 个池的引用`; }
+      if (renamed) { const n = await updateGrammarRefs(view, existing.name, nm); extra = t('pools.grammar.refsUpdated', { n }); }
       if (renamed || existing.scope !== scope || existing.group !== group)
         await api('/api/content-pools/delete', { layer: 'grammar', key: existing.name, scope: existing.scope, group: existing.group });
     }
-    setMsg(`已保存${extra}。`); await onSaved(); onSelect(nm);
+    setMsg(t('pools.grammar.saved', { extra })); await onSaved(); onSelect(nm);
   }
   async function remove() {
     if (!existing) return;
     const res = await api('/api/content-pools/delete', { layer: 'grammar', key: existing.name, scope: existing.scope, group: existing.group });
-    if (res.ok) { await onSaved(); onSelect(NEW); } else setMsg(`删除失败：${res.status}`);
+    if (res.ok) { await onSaved(); onSelect(NEW); } else setMsg(t('pools.deleteFail', { status: res.status }));
   }
   function buildReq(): PreviewReq | null {
     const built = buildSlots(); if (!built.length) return null;
@@ -486,67 +500,67 @@ function GrammarEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps 
   buildReqRef.current = buildReq; // 每次渲染更新，使预览器「再来一个」实时取最新草稿
   function doPreview() {
     const req = buildReq();
-    if (!req) { setMsg('先加至少一个有组件的槽位。'); return; }
+    if (!req) { setMsg(t('pools.grammar.needSlot')); return; }
     setPreviewSource(() => buildReqRef.current());
     onPreview(req.pool, req.grammars);
   }
 
   return (
     <div className="space-y-3 p-3">
-      {!existing && <p className="text-(--dim) text-xs">新语法：从右上「组件」区把组件拖进槽位，或点「加槽位」再选组件。槽位左→右=成文顺序。</p>}
+      {!existing && <p className="text-(--text-dim) text-xs">{t('pools.grammar.newHint')}</p>}
       <div className="flex gap-3 flex-wrap">
-        <Field label="语法名（可改名，自动更新池引用）"><input className={`${input} w-52`} value={name} onChange={(e) => setName(e.target.value)} placeholder="语法名" /></Field>
+        <Field label={t('pools.grammar.nameLabel')}><input className="ui-input w-52" value={name} onChange={(e) => setName(e.target.value)} placeholder={t('pools.grammar.namePh')} /></Field>
         <ScopeField value={scope} onChange={setScope} />
         <GroupField value={group} onChange={setGroup} options={groupsOf(view, 'grammar', scope)} />
       </div>
 
-      <Field label="槽位（左→右=成文顺序；从右上组件区可拖入；点卡片编辑）">
+      <Field label={t('pools.grammar.slotsLabel')}>
         <div className="flex flex-wrap items-stretch gap-1.5">
           {slots.map((s, i) => {
-            const badge = [s.group ? '互斥' : '', s.expr.trim() ? '高级' : s.pct < 100 ? `${s.pct}%` : ''].filter(Boolean).join(' · ') || '总是';
-            const col = s.group ? colorOf(s.group) : 'var(--dim)';
+            const badge = [s.group ? t('pools.grammar.exclusive') : '', s.expr.trim() ? t('pools.grammar.advanced') : s.pct < 100 ? `${s.pct}%` : ''].filter(Boolean).join(' · ') || t('pools.grammar.always');
+            const col = s.group ? colorOf(s.group) : 'var(--text-dim)';
             return (
               <div key={i} className="flex items-center gap-1">
                 <div
-                  className={`min-w-24 max-w-44 rounded-lg border px-2 py-1.5 cursor-pointer ${editing === i ? 'border-(--blue) bg-(--chip)' : 'border-(--border) bg-(--panel)'}`}
+                  className={`min-w-24 max-w-44 rounded-[10px] border px-2 py-1.5 cursor-pointer transition-colors ${editing === i ? 'border-(--accent) bg-(--card)' : 'border-(--border) bg-(--surface)'}`}
                   onClick={() => setEditing(editing === i ? null : i)}
                   onDragOver={(e) => { if (e.dataTransfer.types.includes(DND_COMPONENT)) e.preventDefault(); }}
                   onDrop={(e) => dropOnSlot(i, e)}
                 >
-                  <div className="text-xs truncate">{s.components.length ? s.components.join(' · ') : <span className="text-(--pink)">拖组件进来</span>}</div>
-                  <div className="text-[10px] mt-0.5" style={{ color: col }}>{badge}{s.components.length > 1 ? ' · 多选一' : ''}</div>
-                  <div className="flex gap-1 mt-1 text-(--dim)">
-                    <button title="左移" onClick={(e) => { e.stopPropagation(); move(i, -1); }}><i className="ri-arrow-left-s-line" /></button>
-                    <button title="右移" onClick={(e) => { e.stopPropagation(); move(i, 1); }}><i className="ri-arrow-right-s-line" /></button>
-                    <button title="删除" className="ml-auto text-(--pink)" onClick={(e) => { e.stopPropagation(); setSlots(slots.filter((_, j) => j !== i)); setEditing(null); }}><i className="ri-close-line" /></button>
+                  <div className="text-xs truncate">{s.components.length ? s.components.join(' · ') : <span className="text-(--crit)">{t('pools.grammar.dropHere')}</span>}</div>
+                  <div className="text-[10px] mt-0.5" style={{ color: col }}>{badge}{s.components.length > 1 ? ` · ${t('pools.grammar.pickOne')}` : ''}</div>
+                  <div className="flex gap-1 mt-1 text-(--text-dim)">
+                    <button title={t('pools.grammar.moveLeft')} onClick={(e) => { e.stopPropagation(); move(i, -1); }}><i className="ri-arrow-left-s-line" /></button>
+                    <button title={t('pools.grammar.moveRight')} onClick={(e) => { e.stopPropagation(); move(i, 1); }}><i className="ri-arrow-right-s-line" /></button>
+                    <button title={t('pools.grammar.removeSlot')} className="ml-auto text-(--crit)" onClick={(e) => { e.stopPropagation(); setSlots(slots.filter((_, j) => j !== i)); setEditing(null); }}><i className="ri-close-line" /></button>
                   </div>
                 </div>
-                {i < slots.length - 1 && <i className="ri-arrow-right-line text-(--dim)" />}
+                {i < slots.length - 1 && <i className="ri-arrow-right-line text-(--text-dim)" />}
               </div>
             );
           })}
           <div
-            className="min-w-20 self-stretch rounded-lg border border-dashed border-(--border) flex items-center justify-center text-(--dim) text-xs cursor-pointer hover:border-(--blue)"
+            className="min-w-20 self-stretch rounded-[10px] border border-dashed border-(--border) flex items-center justify-center text-(--text-dim) text-xs cursor-pointer hover:border-(--accent) transition-colors"
             onClick={() => { addSlot(); setEditing(slots.length); }}
             onDragOver={(e) => { if (e.dataTransfer.types.includes(DND_COMPONENT)) e.preventDefault(); }}
             onDrop={(e) => { const c = e.dataTransfer.getData(DND_COMPONENT); if (c) { e.preventDefault(); addSlot(c); } }}
           >
-            <i className="ri-add-line" /> 加槽位
+            <i className="ri-add-line" /> {t('pools.grammar.addSlot')}
           </div>
         </div>
       </Field>
 
       {editing !== null && slots[editing] && (
-        <div className="bg-(--panel) border border-(--border) rounded-xl p-3 space-y-2.5">
-          <div className="text-xs font-semibold">槽位 {editing + 1} 设置</div>
+        <div className="bg-(--surface) border border-(--border) rounded-xl p-3 space-y-2.5">
+          <div className="text-xs font-semibold">{t('pools.grammar.slotSettings', { n: editing + 1 })}</div>
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-(--dim) text-[11px]">组件：</span>
+            <span className="text-(--text-dim) text-[11px]">{t('pools.grammar.componentsLabel')}</span>
             {slots[editing]!.components.map((c) => (
-              <span key={c} className="px-2 py-0.5 rounded-full text-xs bg-(--blue) text-white flex items-center gap-1">
+              <span key={c} className="px-2 py-0.5 rounded-full text-xs bg-(--accent) text-white flex items-center gap-1">
                 {c}
                 {slots[editing]!.components.length > 1 && (
                   <input
-                    type="number" min={0} step="0.1" title="权重（越大越常被选中）"
+                    type="number" min={0} step="0.1" title={t('pools.grammar.weightTip')}
                     value={slots[editing]!.weights[c] ?? 1}
                     onChange={(e) => setSlot(editing, { weights: { ...slots[editing]!.weights, [c]: Number(e.target.value) } })}
                     className="w-10 bg-white/20 rounded px-1 text-white text-[11px] outline-none"
@@ -555,25 +569,25 @@ function GrammarEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps 
                 <button onClick={() => setSlot(editing, { components: slots[editing]!.components.filter((x) => x !== c) })}><i className="ri-close-line" /></button>
               </span>
             ))}
-            <button className={btn} onClick={() => setPicker(true)}><i className="ri-add-line" /> 选组件</button>
-            {slots[editing]!.components.length > 1 && <span className="text-(--dim) text-[11px]">（多个 = 多选一；数字 = 被选中权重）</span>}
+            <Button size="sm" icon="ri-add-line" onClick={() => setPicker(true)}>{t('pools.grammar.pickComponent')}</Button>
+            {slots[editing]!.components.length > 1 && <span className="text-(--text-dim) text-[11px]">{t('pools.grammar.pickOneHint')}</span>}
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-(--dim) text-[11px] w-24">槽位出现概率</span>
+            <span className="text-(--text-dim) text-[11px] w-24">{t('pools.grammar.probLabel')}</span>
             <input type="range" min={0} max={100} value={slots[editing]!.pct} onChange={(e) => setSlot(editing, { pct: Number(e.target.value) })} disabled={!!slots[editing]!.expr.trim()} />
             <span className="text-xs w-10 text-right">{slots[editing]!.pct}%</span>
-            {slots[editing]!.group && <span className="text-(--dim) text-[11px]">（互斥组里也按各自概率掷，至多出一个）</span>}
+            {slots[editing]!.group && <span className="text-(--text-dim) text-[11px]">{t('pools.grammar.exclusiveHint')}</span>}
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-(--dim) text-[11px] w-24">或用表达式</span>
-            <input className={`${input} flex-1`} value={slots[editing]!.expr} placeholder="如 slangDensity 或 slangDensity * 0.6（填了则覆盖上面的固定概率）"
+            <span className="text-(--text-dim) text-[11px] w-24">{t('pools.grammar.exprLabel')}</span>
+            <input className="ui-input flex-1" value={slots[editing]!.expr} placeholder={t('pools.grammar.exprPh')}
               onChange={(e) => setSlot(editing, { expr: e.target.value })} />
           </div>
           {slots[editing]!.expr.trim() && (
-            <div className="text-[11px] text-(--amber)">表达式优先于固定概率；变量（如 slangDensity）运行时由性格（黑话浓度）提供，预览时由预览器顶部「预览变量」设。</div>
+            <div className="text-[11px] text-(--warn)">{t('pools.grammar.exprNote')}</div>
           )}
           <div>
-            <div className="text-(--dim) text-[11px] mb-1">与哪些槽位互斥（同组按槽位顺序，靠前的先掷、中了靠后的就不出）</div>
+            <div className="text-(--text-dim) text-[11px] mb-1">{t('pools.grammar.exclusiveWith')}</div>
             <div className="flex flex-wrap gap-1.5">
               {slots.map((s, j) => {
                 if (j === editing) return null;
@@ -582,24 +596,24 @@ function GrammarEditor({ view, sel, onSaved, onSelect, onPreview }: EditorProps 
                   <button
                     key={j}
                     onClick={() => toggleExclusive(editing, j)}
-                    className={`px-2 py-0.5 rounded-full text-xs border cursor-pointer ${on ? 'bg-(--blue) border-(--blue) text-white' : 'bg-(--chip) border-(--border) text-(--text)'}`}
+                    className={`px-2 py-0.5 rounded-full text-xs border cursor-pointer transition-colors ${on ? 'bg-(--accent) border-(--accent) text-white' : 'bg-(--card) border-(--border) text-(--text)'}`}
                   >
-                    槽{j + 1} {s.components[0] ?? '空'}
+                    {t('pools.grammar.slotChip', { n: j + 1, comp: s.components[0] ?? t('pools.grammar.emptySlot') })}
                   </button>
                 );
               })}
-              {slots.length < 2 && <span className="text-(--dim) text-[11px]">至少两个槽位才能组互斥</span>}
+              {slots.length < 2 && <span className="text-(--text-dim) text-[11px]">{t('pools.grammar.needTwoSlots')}</span>}
             </div>
           </div>
         </div>
       )}
 
       <div className="flex items-center gap-2 pt-1">
-        <button className={btnPrimary} onClick={doPreview}><i className="ri-eye-line" /> 预览</button>
-        <button className={btn} onClick={() => void save()}><i className="ri-save-line" /> 保存</button>
-        {existing && <button className={`${btn} text-(--pink)`} onClick={() => void remove()}><i className="ri-delete-bin-line" /> 删除</button>}
+        <Button variant="primary" icon="ri-eye-line" onClick={doPreview}>{t('pools.preview')}</Button>
+        <Button icon="ri-save-line" onClick={() => void save()}>{t('pools.save')}</Button>
+        {existing && <Button variant="danger" icon="ri-delete-bin-line" onClick={() => void remove()}>{t('pools.delete')}</Button>}
       </div>
-      {msg && <p className="text-(--dim) text-xs">{msg}</p>}
+      {msg && <p className="text-(--text-dim) text-xs">{msg}</p>}
 
       {picker && editing !== null && (
         <ComponentPicker
@@ -622,30 +636,31 @@ function nextGid(slots: { group: string }[]): string {
 
 // 组件小选择窗（按分组、可搜索、勾选）
 function ComponentPicker({ view, selected, onToggle, onClose }: { view: PoolsView; selected: string[]; onToggle: (c: string) => void; onClose: () => void }) {
+  const { t } = useI18n();
   const [q, setQ] = useState('');
   const comps = view.components.filter((c) => c.name.includes(q));
   const groups = [...new Set(comps.map((c) => c.group))].sort((a, b) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)));
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50" onClick={onClose}>
-      <div className="bg-(--panel) border border-(--border) rounded-xl p-3 w-96 max-h-[70vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-(--surface) border border-(--border) rounded-xl p-3 w-96 max-h-[70vh] flex flex-col text-(--text)" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 mb-2">
-          <i className="ri-search-line text-(--dim)" />
-          <input autoFocus className={`${input} flex-1`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜组件" />
-          <button className={btn} onClick={onClose}>完成</button>
+          <i className="ri-search-line text-(--text-dim)" />
+          <input autoFocus className="ui-input flex-1" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('pools.picker.searchPh')} />
+          <Button size="sm" onClick={onClose}>{t('pools.picker.done')}</Button>
         </div>
         <div className="overflow-y-auto space-y-2">
           {groups.map((g) => (
             <div key={g}>
-              <div className="text-[11px] text-(--dim) mb-1">{g === '' ? '未分组' : g}</div>
+              <div className="text-[11px] text-(--text-dim) mb-1">{g === '' ? t('pools.ungrouped') : g}</div>
               <div className="flex flex-wrap gap-1.5">
                 {comps.filter((c) => c.group === g).map((c) => {
                   const on = selected.includes(c.name);
-                  return <button key={c.name + c.scope} className={`px-2 py-0.5 rounded-full text-xs border cursor-pointer ${on ? 'bg-(--blue) border-(--blue) text-white' : 'bg-(--chip) border-(--border)'}`} onClick={() => onToggle(c.name)}>{c.name}</button>;
+                  return <button key={c.name + c.scope} className={`px-2 py-0.5 rounded-full text-xs border cursor-pointer transition-colors ${on ? 'bg-(--accent) border-(--accent) text-white' : 'bg-(--card) border-(--border)'}`} onClick={() => onToggle(c.name)}>{c.name}</button>;
                 })}
               </div>
             </div>
           ))}
-          {!comps.length && <p className="text-(--dim) text-xs">没有匹配的组件。</p>}
+          {!comps.length && <p className="text-(--text-dim) text-xs">{t('pools.picker.noMatch')}</p>}
         </div>
       </div>
     </div>
@@ -655,6 +670,7 @@ function ComponentPicker({ view, selected, onToggle, onClose }: { view: PoolsVie
 // ============ 组件编辑器 ============
 
 function ComponentEditor({ view, sel, onSaved, onSelect }: EditorProps) {
+  const { t } = useI18n();
   const existing = sel === NEW ? null : view.components.find((c) => c.name === sel) ?? null;
   const [name, setName] = useState('');
   const [group, setGroup] = useState('');
@@ -670,41 +686,41 @@ function ComponentEditor({ view, sel, onSaved, onSelect }: EditorProps) {
 
   async function save() {
     const nm = name.trim();
-    if (!nm) { setMsg('请填组件名。'); return; }
+    if (!nm) { setMsg(t('pools.component.needName')); return; }
     const res = await api('/api/content-pools/save', { layer: 'component', key: nm, entry: frags, scope, group });
-    if (!res.ok) { setMsg(`保存失败：${res.status}`); return; }
+    if (!res.ok) { setMsg(t('pools.saveFail', { status: res.status })); return; }
     let extra = '';
     if (existing) {
       const renamed = existing.name !== nm;
-      if (renamed) { const n = await updateComponentRefs(view, existing.name, nm); extra = `，已更新 ${n} 处语法/池引用（占位符文本 {${existing.name}} 需手动改，会黄字告警）`; }
+      if (renamed) { const n = await updateComponentRefs(view, existing.name, nm); extra = t('pools.component.refsUpdated', { n, old: `{${existing.name}}` }); }
       if (renamed || existing.scope !== scope || existing.group !== group)
         await api('/api/content-pools/delete', { layer: 'component', key: existing.name, scope: existing.scope, group: existing.group });
     }
-    setMsg(`已保存，模拟器端立即生效${extra}。`); await onSaved(); onSelect(nm);
+    setMsg(t('pools.component.saved', { extra })); await onSaved(); onSelect(nm);
   }
   async function remove() {
     if (!existing) return;
     const res = await api('/api/content-pools/delete', { layer: 'component', key: existing.name, scope: existing.scope, group: existing.group });
-    if (res.ok) { await onSaved(); onSelect(NEW); } else setMsg(`删除失败：${res.status}`);
+    if (res.ok) { await onSaved(); onSelect(NEW); } else setMsg(t('pools.deleteFail', { status: res.status }));
   }
 
   return (
     <div className="space-y-3 p-3">
-      {!existing && <p className="text-(--dim) text-xs">新组件：填名字 + 候选片段（每条一句/词）。被语法的槽位引用、或被占位符 {'{组件名}'} 内联引用。</p>}
+      {!existing && <p className="text-(--text-dim) text-xs">{t('pools.component.newHint')}</p>}
       <div className="flex gap-3 flex-wrap">
-        <Field label="组件名（可改名，自动更新引用）"><input className={`${input} w-52`} value={name} onChange={(e) => setName(e.target.value)} placeholder="组件名" /></Field>
+        <Field label={t('pools.component.nameLabel')}><input className="ui-input w-52" value={name} onChange={(e) => setName(e.target.value)} placeholder={t('pools.component.namePh')} /></Field>
         <ScopeField value={scope} onChange={setScope} />
         <GroupField value={group} onChange={setGroup} options={groupsOf(view, 'component', scope)} />
       </div>
-      <Field label="候选片段（每条文本可含 {组件名} 占位符；点标签按钮设腔调偏好等高级标签）">
+      <Field label={t('pools.component.fragsLabel')}>
         <FragmentListEditor initial={existing?.fragments ?? []} resetKey={`comp:${sel}`} onChange={setFrags}
           knownKeys={new Set([...view.components.map((c) => c.name), ...GENERIC_PLACEHOLDERS])} />
       </Field>
       <div className="flex items-center gap-2 pt-1">
-        <button className={btn} onClick={() => void save()}><i className="ri-save-line" /> 保存</button>
-        {existing && <button className={`${btn} text-(--pink)`} onClick={() => void remove()}><i className="ri-delete-bin-line" /> 删除</button>}
+        <Button icon="ri-save-line" onClick={() => void save()}>{t('pools.save')}</Button>
+        {existing && <Button variant="danger" icon="ri-delete-bin-line" onClick={() => void remove()}>{t('pools.delete')}</Button>}
       </div>
-      {msg && <p className="text-(--dim) text-xs">{msg}</p>}
+      {msg && <p className="text-(--text-dim) text-xs">{msg}</p>}
     </div>
   );
 }

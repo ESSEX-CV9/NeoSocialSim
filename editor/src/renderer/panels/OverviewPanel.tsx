@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Button, useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import { setWorkspace } from '../state/layout-store.js';
 import { infoOn } from '../state/info-store.js';
@@ -6,13 +7,11 @@ import { infoOn } from '../state/info-store.js';
 /**
  * 世界总览进度清单（docs/editor-redesign.md §4，VS Code Walkthrough 范式）：
  * 建构待办由引擎检测世界真实数据状态自动打钩，每项一个「去做」跳到对应工作区。
- * 新手不看文档，顺着没做的往下走即可。
+ * 已按重构重建表现层：设计系统组件 + 令牌 + 全 i18n（label/hint 由 key 派生文案键）。
  */
 
 interface Check {
   key: string;
-  label: string;
-  hint: string;
   done: boolean;
   optional?: boolean;
   go?: string; // 跳到哪个工作区
@@ -45,17 +44,18 @@ async function detect(backend: string): Promise<{ worldName: string | null; chec
   const traceN = ((trace as { events?: unknown[] } | null)?.events ?? []).length;
 
   const checks: Check[] = [
-    { key: 'world', label: '创建世界', hint: '编辑器跟随当前活动世界。没有就点顶栏的世界菜单「新建世界」建一个并激活。', done: !!meta?.id },
-    { key: 'lore', label: '写世界设定', hint: '世界观、规则、重要事件——大模型生成内容时按需查阅。', done: loreN > 0, go: 'world' },
-    { key: 'npc', label: '建至少一个角色', hint: '身份、数值、人设，以及各状态下怎么说话。', done: npcN > 0, go: 'npc' },
-    { key: 'pools', label: '备内容池底噪', hint: '最廉价的兜底内容——没有大模型内容时用模板拼句。', done: poolN > 0, go: 'world' },
-    { key: 'params', label: '定义世界参数', hint: '角色内心由哪些数字构成。不定义则沿用内置参数，可跳过。', done: paramN > 0, optional: true, go: 'world' },
-    { key: 'sim', label: '跑起模拟观察', hint: '启动模拟器，看时间线上真的有人发帖、互动。', done: traceN > 0, go: 'observe' },
+    { key: 'world', done: !!meta?.id },
+    { key: 'lore', done: loreN > 0, go: 'world' },
+    { key: 'npc', done: npcN > 0, go: 'npc' },
+    { key: 'pools', done: poolN > 0, go: 'world' },
+    { key: 'params', done: paramN > 0, optional: true, go: 'world' },
+    { key: 'sim', done: traceN > 0, go: 'observe' },
   ];
   return { worldName: meta?.name ?? meta?.id ?? null, checks };
 }
 
 export function OverviewPanel(_props: PanelProps) {
+  const { t } = useI18n();
   const backend = window.editor.backendUrl;
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [worldName, setWorldName] = useState<string | null>(null);
@@ -70,14 +70,14 @@ export function OverviewPanel(_props: PanelProps) {
       }
     }
     void run();
-    const t = setInterval(() => void run(), 5000);
+    const iv = setInterval(() => void run(), 5000);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearInterval(iv);
     };
   }, [backend]);
 
-  if (!checks) return <div className="p-4 text-(--dim) text-sm">加载世界状态…</div>;
+  if (!checks) return <div className="p-4 text-(--text-dim) text-sm">{t('overview.loading')}</div>;
 
   const required = checks.filter((c) => !c.optional);
   const doneN = required.filter((c) => c.done).length;
@@ -87,23 +87,23 @@ export function OverviewPanel(_props: PanelProps) {
   return (
     <div className="p-4 max-w-2xl">
       <div className="flex items-baseline gap-2 mb-1">
-        <h2 className="text-base font-bold">世界总览</h2>
-        {worldName && <span className="text-(--dim) text-xs">· {worldName}</span>}
+        <h2 className="text-base font-bold">{t('overview.title')}</h2>
+        {worldName && <span className="text-(--text-dim) text-xs">· {worldName}</span>}
       </div>
-      <p className="text-(--dim) text-xs mb-4">
-        建构进度 {doneN}/{required.length}——顺着下面没做的往下走即可，不用先读文档。
+      <p className="text-(--text-dim) text-xs mb-4">
+        {t('overview.progress', { done: doneN, total: required.length })}
       </p>
 
       <div className="space-y-2">
         {undone.map((c) => (
           <CheckRow key={c.key} c={c} />
         ))}
-        {!undone.length && <div className="text-(--green,#3ba55c) text-sm">全部就绪，世界可以跑起来了。</div>}
+        {!undone.length && <div className="text-(--good) text-sm">{t('overview.allReady')}</div>}
       </div>
 
       {done.length > 0 && (
         <div className="mt-5">
-          <div className="text-(--dim) text-[11px] mb-1.5">已完成</div>
+          <div className="text-(--text-dim) text-[11px] mb-1.5">{t('overview.doneSection')}</div>
           <div className="space-y-1">
             {done.map((c) => (
               <CheckRow key={c.key} c={c} />
@@ -116,26 +116,28 @@ export function OverviewPanel(_props: PanelProps) {
 }
 
 function CheckRow({ c }: { c: Check }) {
+  const { t } = useI18n();
+  const hint = t(`overview.check.${c.key}.hint`);
   return (
     <div
-      className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 ${c.done ? 'border-(--border) opacity-70' : 'border-(--blue) bg-[#15202b]'}`}
-      {...infoOn(c.hint)}
+      className={`flex items-start gap-2.5 rounded-[12px] border px-3 py-2 transition-colors ${c.done ? 'border-(--border) opacity-70' : 'border-(--accent)'}`}
+      style={c.done ? undefined : { background: 'color-mix(in oklab, var(--accent) 12%, transparent)' }}
+      {...infoOn(hint)}
     >
-      <i className={`mt-0.5 ${c.done ? 'ri-checkbox-circle-fill text-(--green,#3ba55c)' : 'ri-checkbox-blank-circle-line text-(--dim)'}`} />
+      <i className={`mt-0.5 ${c.done ? 'ri-checkbox-circle-fill text-(--good)' : 'ri-checkbox-blank-circle-line text-(--text-faint)'}`} />
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-medium">{c.label}</span>
-          {c.optional && <span className="text-[10px] px-1 rounded border border-(--border) text-(--dim)">可选</span>}
+          <span className="text-sm font-medium">{t(`overview.check.${c.key}.label`)}</span>
+          {c.optional && (
+            <span className="text-[10px] px-1 rounded border border-(--border) text-(--text-faint)">{t('overview.optional')}</span>
+          )}
         </div>
-        <div className="text-(--dim) text-xs mt-0.5">{c.hint}</div>
+        <div className="text-(--text-dim) text-xs mt-0.5">{hint}</div>
       </div>
       {!c.done && c.go && (
-        <button
-          onClick={() => setWorkspace(c.go!)}
-          className="shrink-0 text-xs px-2 py-1 rounded-lg bg-(--blue) text-white cursor-pointer hover:brightness-110"
-        >
-          去做
-        </button>
+        <Button variant="primary" size="sm" className="shrink-0" onClick={() => setWorkspace(c.go!)}>
+          {t('overview.go')}
+        </Button>
       )}
     </div>
   );

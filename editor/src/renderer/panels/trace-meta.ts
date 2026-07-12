@@ -2,12 +2,12 @@ import type { SimTraceAction } from '@socialsim/shared';
 
 /** 轨迹动作 → 颜色令牌，使时间轴/检视器一眼区分发帖/回复/赞等。 */
 export const ACTION_COLOR: Record<SimTraceAction, string> = {
-  post: 'var(--blue)',
-  reply: 'var(--green)',
-  quote: 'var(--amber)',
-  like: 'var(--pink)',
+  post: 'var(--accent)',
+  reply: 'var(--good)',
+  quote: 'var(--warn)',
+  like: 'var(--crit)',
   repost: '#a970ff',
-  follow: 'var(--dim)',
+  follow: 'var(--text-dim)',
 };
 
 export const ACTION_LABEL: Record<SimTraceAction, string> = {

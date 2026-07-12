@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Button, useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import { DRIVING_MODES, type PersonaDim, type PersonaDimBand } from '@socialsim/shared';
 import { useNpcProfiles, reloadNpcProfiles } from '../state/npc-bus.js';
@@ -11,16 +12,15 @@ import { usePromptPreview, runPromptPreview, runPromptForReal, useStatusPreview,
  * 状态由滑块完全决定（每个维度都作为覆盖发给引擎），所以预览不受模拟器里该角色实时态漂移影响。
  * 维度含三组内置（善恶/秩序·性格·当下状态）+ 全部自定义参数（清单 #32）；未配下行桥档位的参数也出滑块，
  * 拨动暂不影响提示词、提示作者去「下行桥」给它加档。
+ *
+ * 已按重构重建表现层：设计系统组件（Button/.ui-input）+ 令牌 + 全 i18n；数据逻辑复用。
  */
 
-const GROUP_LABEL: Record<PersonaDim['group'], string> = { alignment: '善恶/秩序', traits: '性格', mood: '当下状态' };
-const DEFAULT_TASK = '发一条顶层帖，符合你的人设与当前状态。';
-
-function bandLabel(b: PersonaDimBand): string {
+function bandLabel(b: PersonaDimBand, fullRange: string): string {
   if (b.min !== undefined && b.max !== undefined) return `${b.min}~${b.max}`;
   if (b.min !== undefined) return `≥${b.min}`;
   if (b.max !== undefined) return `≤${b.max}`;
-  return '全段';
+  return fullRange;
 }
 
 /** slangDensity 等 0~1 维度用细步长，其余整数步。 */
@@ -29,12 +29,20 @@ function stepOf(range: [number, number]): number {
 }
 
 export function PromptPreviewPanel(_props: PanelProps) {
+  const { t } = useI18n();
   const { profiles } = useNpcProfiles();
   const st = usePromptPreview();
   const [handle, setHandle] = useState('');
   const [task, setTask] = useState('');
   const [ov, setOv] = useState<Record<string, number>>({});
   const debTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const groupLabel: Record<PersonaDim['group'], string> = {
+    alignment: t('promptpreview.group.alignment'),
+    traits: t('promptpreview.group.traits'),
+    mood: t('promptpreview.group.mood'),
+  };
+  const defaultTask = t('promptpreview.defaultTask');
 
   useEffect(() => { void reloadNpcProfiles(); }, []);
   // 档案到位且未选时默认选第一个。
@@ -54,7 +62,7 @@ export function PromptPreviewPanel(_props: PanelProps) {
     }
   }, [st.resp]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function taskOrDefault(t: string): string { return t.trim() || DEFAULT_TASK; }
+  function taskOrDefault(tk: string): string { return tk.trim() || defaultTask; }
 
   function preview(nextOv: Record<string, number>, nextTask: string): void {
     if (!handle) return;
@@ -81,43 +89,45 @@ export function PromptPreviewPanel(_props: PanelProps) {
     <div className="p-3 h-full text-(--text) overflow-y-auto flex flex-col gap-3">
       {/* 选角色 + 任务 */}
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="text-xs font-semibold flex items-center gap-1.5 text-(--dim)"><i className="ri-magic-line" /> 提示词预览</h4>
+        <h4 className="text-xs font-semibold flex items-center gap-1.5 text-(--text-dim)"><i className="ri-magic-line" /> {t('promptpreview.title')}</h4>
         <select
           value={handle}
           onChange={(e) => setHandle(e.target.value)}
-          className="bg-(--chip) border border-(--border) rounded px-2 py-1 text-xs text-(--text) outline-none focus:border-(--blue)"
+          className="ui-input text-xs py-1"
         >
-          {!profiles && <option>加载中…</option>}
-          {profiles?.length === 0 && <option value="">（无被驱动账号）</option>}
+          {!profiles && <option>{t('promptpreview.loading')}</option>}
+          {profiles?.length === 0 && <option value="">{t('promptpreview.noDriven')}</option>}
           {profiles?.map((p) => (
             <option key={p.handle} value={p.handle}>
-              @{p.handle}（{DRIVING_MODES.find((m) => m.key === p.drivingMode)?.label ?? p.drivingMode}）
+              {t('promptpreview.accountOption', { handle: p.handle, mode: DRIVING_MODES.find((m) => m.key === p.drivingMode)?.label ?? p.drivingMode })}
             </option>
           ))}
         </select>
-        <button
-          className="px-2 py-1 text-xs rounded-lg bg-(--blue) text-white hover:opacity-90 cursor-pointer disabled:opacity-50"
+        <Button
+          variant="primary"
+          size="sm"
+          icon="ri-play-line"
           disabled={!handle || st.run.loading}
           onClick={() => void runPromptForReal({ handle, task: taskOrDefault(task), overrides: ov })}
         >
-          <i className="ri-play-line" /> {st.run.loading ? '生成中…' : '真跑一次'}
-        </button>
+          {st.run.loading ? t('promptpreview.running') : t('promptpreview.run')}
+        </Button>
       </div>
       <input
         value={task}
         onChange={(e) => onTask(e.target.value)}
-        placeholder={DEFAULT_TASK}
-        className="w-full bg-(--chip) border border-(--border) rounded px-2 py-1 text-xs text-(--text) outline-none focus:border-(--blue)"
+        placeholder={defaultTask}
+        className="ui-input w-full text-xs"
       />
 
       <div className="flex gap-3 flex-1 min-h-0">
         {/* 左：参数滑块 + 分档标尺 */}
         <div className="w-64 shrink-0 overflow-y-auto pr-1 flex flex-col gap-2">
-          <div className="text-[11px] text-(--dim)">拨参数构造假想状态（含自定义参数）：</div>
+          <div className="text-[11px] text-(--text-dim)">{t('promptpreview.slidersHint')}</div>
           {dims.map((d) => (
-            <div key={`${d.group}.${d.name}`} className="bg-(--chip) border border-(--border) rounded p-2">
+            <div key={`${d.group}.${d.name}`} className="bg-(--surface) border border-(--border) rounded-[10px] p-2">
               <div className="flex items-center justify-between text-[11px] mb-1">
-                <span className="text-(--dim)" title={`${GROUP_LABEL[d.group]} · ${d.name}`}>{d.zh ?? d.name}</span>
+                <span className="text-(--text-dim)" title={`${groupLabel[d.group]} · ${d.name}`}>{d.zh ?? d.name}</span>
                 <span className="text-(--text)">{(ov[d.name] ?? d.value).toFixed(d.range[1] - d.range[0] <= 1 ? 2 : 0)}</span>
               </div>
               <input
@@ -125,56 +135,54 @@ export function PromptPreviewPanel(_props: PanelProps) {
                 min={d.range[0]} max={d.range[1]} step={stepOf(d.range)}
                 value={ov[d.name] ?? d.value}
                 onChange={(e) => onSlide(d.name, Number(e.target.value))}
-                className="w-full accent-(--blue) cursor-pointer"
+                className="w-full accent-(--accent) cursor-pointer"
               />
               {d.bands.length > 0 ? (
                 <div className="flex flex-wrap gap-1 mt-1">
                   {d.bands.map((b, i) => (
                     <span
                       key={i}
-                      className="text-[10px] px-1 rounded border"
-                      style={b.hit
-                        ? { borderColor: 'var(--blue)', background: 'rgba(108,182,255,0.18)', color: 'var(--text)' }
-                        : { borderColor: 'var(--border)', color: 'var(--dim)' }}
+                      className={`text-[10px] px-1 rounded border ${b.hit ? 'border-(--accent) text-(--accent)' : 'border-(--border) text-(--text-dim)'}`}
+                      style={b.hit ? { background: 'color-mix(in oklab, var(--accent) 14%, transparent)' } : undefined}
                     >
-                      {bandLabel(b)}
+                      {bandLabel(b, t('promptpreview.fullRange'))}
                     </span>
                   ))}
                 </div>
               ) : (
-                <div className="text-[10px] text-(--dim) mt-1">未配下行桥档位——去「下行桥」给它加档后拨动才影响提示词</div>
+                <div className="text-[10px] text-(--text-dim) mt-1">{t('promptpreview.noBand')}</div>
               )}
             </div>
           ))}
-          {!dims.length && !st.loading && <div className="text-[11px] text-(--dim)">{st.msg ?? '选一个角色查看其参数。'}</div>}
+          {!dims.length && !st.loading && <div className="text-[11px] text-(--text-dim)">{st.msg ?? t('promptpreview.pickChar')}</div>}
         </div>
 
         {/* 右：提示词逐块 + 真跑产出 */}
         <div className="flex-1 min-w-0 overflow-y-auto flex flex-col gap-2">
-          {st.loading && <p className="text-(--dim) text-sm">拼提示词中…</p>}
-          {!st.loading && st.msg && !st.resp && <p className="text-(--dim) text-sm">{st.msg}</p>}
+          {st.loading && <p className="text-(--text-dim) text-sm">{t('promptpreview.buildingPrompt')}</p>}
+          {!st.loading && st.msg && !st.resp && <p className="text-(--text-dim) text-sm">{st.msg}</p>}
           {st.resp?.sections.map((s, i) => (
-            <div key={i} className="border border-(--border) rounded">
-              <div className="flex items-center justify-between px-2 py-1 bg-(--chip) text-[11px]">
+            <div key={i} className="border border-(--border) rounded-[10px] overflow-hidden">
+              <div className="flex items-center justify-between px-2 py-1 bg-(--card) text-[11px]">
                 <span className="text-(--text) font-medium">{s.title}</span>
-                <span className="text-(--dim)">{s.source}</span>
+                <span className="text-(--text-dim)">{s.source}</span>
               </div>
               <pre className="px-2 py-1.5 text-xs text-(--text) whitespace-pre-wrap font-sans">{s.text}</pre>
             </div>
           ))}
 
           {(st.run.loading || st.run.text || st.run.msg) && (
-            <div className="border border-(--blue) rounded mt-1">
-              <div className="px-2 py-1 bg-(--chip) text-[11px] text-(--blue) flex items-center gap-1"><i className="ri-sparkling-line" /> 真跑产出</div>
+            <div className="border border-(--accent) rounded-[10px] overflow-hidden mt-1">
+              <div className="px-2 py-1 bg-(--card) text-[11px] text-(--accent) flex items-center gap-1"><i className="ri-sparkling-line" /> {t('promptpreview.realOutput')}</div>
               <div className="px-2 py-1.5 text-sm whitespace-pre-wrap">
-                {st.run.loading ? <span className="text-(--dim)">生成中…</span> : (st.run.text ?? <span className="text-(--dim)">{st.run.msg}</span>)}
+                {st.run.loading ? <span className="text-(--text-dim)">{t('promptpreview.running')}</span> : (st.run.text ?? <span className="text-(--text-dim)">{st.run.msg}</span>)}
               </div>
             </div>
           )}
         </div>
       </div>
 
-      {/* 反向视图：贴一段“发生的事”，看 Status agent 怎么调参数 */}
+      {/* 反向视图：贴一段"发生的事"，看 Status agent 怎么调参数 */}
       <StatusReverseView handle={handle} overrides={ov} />
     </div>
   );
@@ -182,6 +190,7 @@ export function PromptPreviewPanel(_props: PanelProps) {
 
 /** 反向视图组件：输入事件 → Status agent 判断 → 参数变化。 */
 function StatusReverseView({ handle, overrides }: { handle: string; overrides: Record<string, number> }) {
+  const { t } = useI18n();
   const [event, setEvent] = useState('');
   const ss = useStatusPreview();
 
@@ -192,37 +201,39 @@ function StatusReverseView({ handle, overrides }: { handle: string; overrides: R
 
   return (
     <div className="border-t border-(--border) pt-3 mt-1">
-      <h4 className="text-xs font-semibold text-(--dim) flex items-center gap-1.5 mb-2">
-        <i className="ri-arrow-go-back-line" /> 反向预览：一件事会怎么改这个角色的参数
+      <h4 className="text-xs font-semibold text-(--text-dim) flex items-center gap-1.5 mb-2">
+        <i className="ri-arrow-go-back-line" /> {t('promptpreview.reverseTitle')}
       </h4>
       <div className="flex gap-2 items-end">
         <textarea
           value={event}
           onChange={(e) => setEvent(e.target.value)}
-          placeholder="输入“发生的事”，如：被一群人围着嘲讽“就会恰饭”，原帖还被大佬阴阳转发"
+          placeholder={t('promptpreview.eventPh')}
           rows={2}
-          className="flex-1 bg-(--chip) border border-(--border) rounded px-2 py-1 text-xs text-(--text) outline-none focus:border-(--blue) resize-y"
+          className="ui-input flex-1 text-xs resize-y"
         />
-        <button
-          className="px-3 py-1.5 text-xs rounded-lg bg-(--blue) text-white hover:opacity-90 cursor-pointer disabled:opacity-50 shrink-0"
+        <Button
+          variant="primary"
+          size="sm"
+          className="shrink-0"
           disabled={!handle || !event.trim() || ss.loading}
           onClick={analyze}
         >
-          {ss.loading ? '分析中…' : '分析'}
-        </button>
+          {ss.loading ? t('promptpreview.analyzing') : t('promptpreview.analyze')}
+        </Button>
       </div>
 
-      {ss.error && <p className="text-xs text-red-400 mt-2">{ss.error}</p>}
+      {ss.error && <p className="text-xs text-(--crit) mt-2">{ss.error}</p>}
 
       {ss.applied && ss.applied.length > 0 && (
-        <div className="mt-2 border border-(--border) rounded">
-          <div className="px-2 py-1 bg-(--chip) text-[11px] text-(--dim)">已应用的参数变化</div>
+        <div className="mt-2 border border-(--border) rounded-[10px] overflow-hidden">
+          <div className="px-2 py-1 bg-(--card) text-[11px] text-(--text-dim)">{t('promptpreview.appliedChanges')}</div>
           <div className="px-2 py-1.5 text-xs space-y-1">
             {ss.applied.map((a, i) => (
               <div key={i} className="flex items-center gap-2">
                 <span className="text-(--text) font-medium">{a.param}</span>
-                <span className="text-(--dim)">{a.before.toFixed(1)} → {a.after.toFixed(1)}</span>
-                <span className="text-(--dim) text-[10px]">({a.note})</span>
+                <span className="text-(--text-dim)">{a.before.toFixed(1)} → {a.after.toFixed(1)}</span>
+                <span className="text-(--text-dim) text-[10px]">({a.note})</span>
               </div>
             ))}
           </div>
@@ -230,18 +241,18 @@ function StatusReverseView({ handle, overrides }: { handle: string; overrides: R
       )}
 
       {ss.rejected && ss.rejected.length > 0 && (
-        <div className="mt-2 border border-red-800/40 rounded">
-          <div className="px-2 py-1 bg-(--chip) text-[11px] text-red-400">被拒绝的操作</div>
+        <div className="mt-2 border border-(--crit)/40 rounded-[10px] overflow-hidden">
+          <div className="px-2 py-1 bg-(--card) text-[11px] text-(--crit)">{t('promptpreview.rejectedOps')}</div>
           <div className="px-2 py-1.5 text-xs space-y-1">
             {ss.rejected.map((r, i) => (
-              <div key={i} className="text-red-400">{r.param}：{r.reason}</div>
+              <div key={i} className="text-(--crit)">{t('promptpreview.rejectedItem', { param: r.param, reason: r.reason })}</div>
             ))}
           </div>
         </div>
       )}
 
       {ss.applied && ss.applied.length === 0 && !ss.error && (
-        <p className="text-xs text-(--dim) mt-2">状态回写判断这件事无需调整参数。</p>
+        <p className="text-xs text-(--text-dim) mt-2">{t('promptpreview.noChange')}</p>
       )}
     </div>
   );

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AuraTier, PlayerFactVisibility, PlayerProfile } from '@socialsim/shared';
+import { Button, IconButton, Chip, Checkbox, useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import { infoOn } from '../state/info-store.js';
 import { useActiveWorld } from '../hooks/useActiveWorld.js';
@@ -11,22 +12,11 @@ import { IdentityTab } from './npc/IdentityTab.js';
  *  · 账号台——列出账号（默认只显真人 is_bot=0）、建真人号、以某号免密登录进网站去玩（「进去玩」）、改网站资料（昵称/头像/认证/粉丝数）。
  *  · 光环档位（写世界文件 aura.json，opt-in）：世界怎么对待他发的帖（现实/温和/主角三档，只有引擎读、不进提示词；未加入光环册的号引擎不理会其帖）。
  *  · 设定档（写世界文件 players/<handle>/profile.yaml）：他在这个世界里是谁——喂剧情 agent 与 NPC 备料（经 CA 按层级筛）。
+ * 已按重构重建表现层：设计系统组件 + 令牌 + 全 i18n；账号台/光环/设定档逻辑复用。
  */
 
-const btn = 'px-2 py-0.5 rounded border cursor-pointer text-xs disabled:opacity-40 disabled:cursor-default';
-const field = 'bg-(--panel) border border-(--border) rounded px-1.5 py-0.5 text-xs outline-none focus:border-(--blue)';
-
-const TIERS: { value: AuraTier; label: string; hint: string }[] = [
-  { value: 'realistic', label: '现实模式', hint: '像现实一样：没什么粉丝的帖最多 0–2 个零星反应，大多没人理。' },
-  { value: 'gentle', label: '温和关注', hint: '几个 NPC 会注意到、来回几句，比现实热闹但不捧场。' },
-  { value: 'protagonist', label: '主角光环', hint: '你是主角：NPC 主动来互动，帖子底下能聊起来。' },
-];
-
-const VIS: { value: PlayerFactVisibility; label: string; hint: string }[] = [
-  { value: 'common', label: '世界常识', hint: '谁都可以知道（公开身份、圈内名声）。' },
-  { value: 'insider', label: '熟人才知道', hint: 'NPC 只有确实与你相识时才会知道（CA 按关系判定）。' },
-  { value: 'private', label: '私密', hint: '只用来引导检索，事实本身绝不会写进 NPC 看到的材料。' },
-];
+const TIER_VALUES: AuraTier[] = ['realistic', 'gentle', 'protagonist'];
+const VIS_VALUES: PlayerFactVisibility[] = ['common', 'insider', 'private'];
 
 interface Account {
   id: number;
@@ -37,6 +27,7 @@ interface Account {
 
 /** 一行档案编辑（懒加载，展开时从后端拉 profile.yaml）。 */
 function ProfileEditor({ backend, handle }: { backend: string; handle: string }) {
+  const { t } = useI18n();
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -53,7 +44,7 @@ function ProfileEditor({ backend, handle }: { backend: string; handle: string })
     })();
   }, [backend, handle]);
 
-  if (!profile) return <div className="text-[11px] text-(--dim) py-1">加载档案…</div>;
+  if (!profile) return <div className="text-[11px] text-(--text-dim) py-1">{t('aura.profile.loading')}</div>;
 
   const set = (next: PlayerProfile): void => { setProfile(next); setDirty(true); };
   const facts = profile.facts ?? [];
@@ -65,7 +56,7 @@ function ProfileEditor({ backend, handle }: { backend: string; handle: string })
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(profile),
       });
-      if (!r.ok) { setErr(`保存失败 ${r.status}`); return; }
+      if (!r.ok) { setErr(t('aura.profile.saveFail', { status: r.status })); return; }
       setProfile((await r.json()) as PlayerProfile);
       setDirty(false);
       setErr(null);
@@ -77,33 +68,35 @@ function ProfileEditor({ backend, handle }: { backend: string; handle: string })
   return (
     <div className="mt-1.5 flex flex-col gap-1.5 border-l-2 border-(--border) pl-2.5">
       <label className="block text-[11px]">
-        <span className="text-(--dim)">世界里的称呼</span>
+        <span className="text-(--text-dim)">{t('aura.profile.nameLabel')}</span>
         <input
           value={profile.name ?? ''}
           onChange={(e) => set({ ...profile, name: e.target.value })}
-          placeholder="缺省用账号昵称"
-          className="w-full mt-0.5 bg-(--panel) border border-(--border) rounded px-1.5 py-0.5 outline-none focus:border-(--blue)"
+          placeholder={t('aura.profile.namePh')}
+          className="ui-input w-full mt-0.5"
         />
       </label>
       <label className="block text-[11px]">
-        <span className="text-(--dim)">设定正文（他在这个世界里是谁）</span>
+        <span className="text-(--text-dim)">{t('aura.profile.personaLabel')}</span>
         <textarea
           value={profile.persona ?? ''}
           onChange={(e) => set({ ...profile, persona: e.target.value })}
-          placeholder="背景、圈内位置、性格面貌……喂给剧情 agent 与 NPC 备料，不会原样贴给别的账号。"
+          placeholder={t('aura.profile.personaPh')}
           spellCheck={false}
-          className="w-full mt-0.5 bg-(--panel) border border-(--border) rounded px-1.5 py-1 outline-none focus:border-(--blue) h-20 resize-y"
+          className="ui-input w-full mt-0.5 h-20 resize-y"
         />
       </label>
       <div className="text-[11px]">
         <div className="flex items-center gap-1.5 mb-1">
-          <span className="text-(--dim)">分层事实</span>
-          <button
+          <span className="text-(--text-dim)">{t('aura.profile.facts')}</span>
+          <Button
+            size="sm"
+            icon="ri-add-line"
+            className="ml-auto"
             onClick={() => set({ ...profile, facts: [...facts, { text: '', visibility: 'common' }] })}
-            className={`${btn} border-(--border) text-(--dim) hover:text-(--text) ml-auto`}
           >
-            <i className="ri-add-line" /> 加一条
-          </button>
+            {t('aura.profile.addFact')}
+          </Button>
         </div>
         <div className="flex flex-col gap-1">
           {facts.map((f, i) => (
@@ -111,30 +104,32 @@ function ProfileEditor({ backend, handle }: { backend: string; handle: string })
               <input
                 value={f.text}
                 onChange={(e) => { const next = [...facts]; next[i] = { ...f, text: e.target.value }; set({ ...profile, facts: next }); }}
-                placeholder="一条关于他的事实"
-                className="flex-1 bg-(--panel) border border-(--border) rounded px-1.5 py-0.5 outline-none focus:border-(--blue)"
+                placeholder={t('aura.profile.factPh')}
+                className="ui-input flex-1"
               />
               <select
                 value={f.visibility}
                 onChange={(e) => { const next = [...facts]; next[i] = { ...f, visibility: e.target.value as PlayerFactVisibility }; set({ ...profile, facts: next }); }}
-                {...infoOn(VIS.find((v) => v.value === f.visibility)?.hint ?? '')}
-                className="bg-(--panel) border border-(--border) rounded px-1 py-0.5 outline-none focus:border-(--blue) cursor-pointer"
+                {...infoOn(t(`aura.vis.${f.visibility}.hint`))}
+                className="ui-input cursor-pointer"
               >
-                {VIS.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
+                {VIS_VALUES.map((v) => <option key={v} value={v}>{t(`aura.vis.${v}.label`)}</option>)}
               </select>
-              <button onClick={() => set({ ...profile, facts: facts.filter((_, j) => j !== i) })} className="text-(--dim) hover:text-(--pink) cursor-pointer" title="删除">
-                <i className="ri-close-line" />
-              </button>
+              <IconButton
+                icon="ri-close-line"
+                onClick={() => set({ ...profile, facts: facts.filter((_, j) => j !== i) })}
+                {...infoOn(t('aura.profile.removeFact'))}
+              />
             </div>
           ))}
-          {facts.length === 0 && <span className="text-(--dim) italic">（没有分层事实——只靠设定正文）</span>}
+          {facts.length === 0 && <span className="text-(--text-faint) italic">{t('aura.profile.noFacts')}</span>}
         </div>
       </div>
-      {err && <p className="text-(--pink) text-[11px]">{err}</p>}
+      {err && <p className="text-(--crit) text-[11px]">{err}</p>}
       {dirty && (
-        <button onClick={() => void save()} disabled={saving} className={`${btn} self-start border-(--blue) text-(--blue) hover:bg-[#15202b]`}>
-          <i className="ri-save-line" /> {saving ? '保存中…' : '保存档案'}
-        </button>
+        <Button variant="primary" size="sm" icon="ri-save-line" className="self-start" onClick={() => void save()} disabled={saving}>
+          {saving ? t('aura.profile.saving') : t('aura.profile.save')}
+        </Button>
       )}
     </div>
   );
@@ -142,6 +137,7 @@ function ProfileEditor({ backend, handle }: { backend: string; handle: string })
 
 /** 建真人账号表单：handle / 昵称 / 密码（可留空自动生成）。建成即回调刷新，并回显密码。 */
 function CreatePlayer({ backend, onCreated }: { backend: string; onCreated: (handle: string) => void }) {
+  const { t } = useI18n();
   const [handle, setHandle] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -163,7 +159,7 @@ function CreatePlayer({ backend, onCreated }: { backend: string; onCreated: (han
       const d = (await r.json().catch(() => ({}))) as { handle?: string; password?: string; error?: { message?: string } | string };
       if (!r.ok) {
         const msg = typeof d.error === 'string' ? d.error : d.error?.message;
-        setErr(msg ?? `建号失败 ${r.status}`);
+        setErr(msg ?? t('aura.create.fail', { status: r.status }));
         return;
       }
       setResult({ handle: d.handle ?? h, password: d.password ?? '' });
@@ -176,21 +172,23 @@ function CreatePlayer({ backend, onCreated }: { backend: string; onCreated: (han
 
   return (
     <div className="mt-3 border-t border-(--border) pt-3">
-      <div className="text-xs font-semibold mb-1.5">新建真人账号</div>
+      <div className="text-xs font-semibold mb-1.5">{t('aura.create.title')}</div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <input value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="handle（字母数字下划线）" spellCheck={false} className={`${field} w-40`} />
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="昵称" className={`${field} w-32`} />
-        <input value={password} onChange={(e) => setPassword(e.target.value)} placeholder="密码（留空自动生成）" spellCheck={false} className={`${field} w-44`} />
-        <button onClick={() => void create()} disabled={busy || !handle.trim() || !name.trim()} className={`${btn} border-(--blue) text-(--blue) hover:bg-[#15202b]`}>
-          <i className="ri-user-add-line" /> {busy ? '建号中…' : '建号'}
-        </button>
+        <input value={handle} onChange={(e) => setHandle(e.target.value)} placeholder={t('aura.create.handlePh')} spellCheck={false} className="ui-input w-40" />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('aura.create.namePh')} className="ui-input w-32" />
+        <input value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t('aura.create.passwordPh')} spellCheck={false} className="ui-input w-44" />
+        <Button variant="primary" size="sm" icon="ri-user-add-line" onClick={() => void create()} disabled={busy || !handle.trim() || !name.trim()}>
+          {busy ? t('aura.create.creating') : t('aura.create.create')}
+        </Button>
       </div>
-      {err && <p className="text-(--pink) text-[11px] mt-1">{err}</p>}
+      {err && <p className="text-(--crit) text-[11px] mt-1">{err}</p>}
       {result && (
-        <p className="text-[11px] text-(--dim) mt-1.5">
-          已建 <span className="font-mono text-(--text)">@{result.handle}</span>，密码
+        <p className="text-[11px] text-(--text-dim) mt-1.5">
+          {t('aura.create.done.prefix')}
+          <span className="font-mono text-(--text)">@{result.handle}</span>
+          {t('aura.create.done.mid')}
           <span className="font-mono text-(--text) ml-1 select-all">{result.password}</span>
-          （记下来——用「进去玩」免密登录，也可用它在网站登录框登录）。
+          {t('aura.create.done.suffix')}
         </p>
       )}
     </div>
@@ -198,6 +196,7 @@ function CreatePlayer({ backend, onCreated }: { backend: string; onCreated: (han
 }
 
 export function AuraPanel(_props: PanelProps) {
+  const { t } = useI18n();
   const backend = window.editor.backendUrl;
   const world = useActiveWorld();
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -251,7 +250,7 @@ export function AuraPanel(_props: PanelProps) {
     };
   }, [refresh]);
 
-  if (!entries) return <div className="p-3 text-xs text-(--dim)">{err ?? '加载真人玩家…'}</div>;
+  if (!entries) return <div className="p-3 text-xs text-(--text-dim)">{err ?? t('aura.loading')}</div>;
 
   const setEntry = (next: Record<string, AuraTier>): void => { setEntries(next); setDirty(true); };
 
@@ -266,7 +265,7 @@ export function AuraPanel(_props: PanelProps) {
   const playPlay = async (id: number): Promise<void> => {
     try {
       const r = await fetch(`${backend}/api/players/${id}/login-ticket`, { method: 'POST' });
-      if (!r.ok) { setErr(`取登录票失败 ${r.status}`); return; }
+      if (!r.ok) { setErr(t('aura.err.loginTicket', { status: r.status })); return; }
       const { url } = (await r.json()) as { url?: string };
       if (url) await window.editor.openExternal(url);
     } catch (e) {
@@ -284,7 +283,7 @@ export function AuraPanel(_props: PanelProps) {
       });
       if (!r.ok) {
         const j = (await r.json().catch(() => ({}))) as { error?: string };
-        setErr(j.error ?? `保存失败 ${r.status}`);
+        setErr(j.error ?? t('aura.err.saveFail', { status: r.status }));
         return;
       }
       const d = (await r.json().catch(() => ({}))) as { entries?: Record<string, AuraTier> };
@@ -300,32 +299,36 @@ export function AuraPanel(_props: PanelProps) {
 
   return (
     <div className="flex flex-col h-full text-(--text)">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border) text-xs">
-        <i className="ri-user-star-line text-(--blue)" />
-        <span className="font-semibold">真人玩家</span>
-        <span className="text-(--dim)">{realCount} 个真人号</span>
-        <label className="ml-2 flex items-center gap-1 text-(--dim) cursor-pointer">
-          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> 含 NPC
-        </label>
-        <button
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md text-xs">
+        <i className="ri-user-star-line text-(--accent)" />
+        <span className="font-semibold">{t('aura.title')}</span>
+        <span className="text-(--text-dim)">{t('aura.realCount', { n: realCount })}</span>
+        <Checkbox className="ml-2 text-(--text-dim)" checked={showAll} onChange={setShowAll}>{t('aura.includeNpc')}</Checkbox>
+        <Button
+          variant={dirty ? 'primary' : 'ghost'}
+          size="sm"
+          icon="ri-save-line"
+          className="ml-auto"
           onClick={() => void save()}
           disabled={!dirty || saving}
-          className={`${btn} ml-auto ${dirty ? 'border-(--blue) text-(--blue) hover:bg-[#15202b]' : 'border-(--border) text-(--dim)'}`}
         >
-          <i className="ri-save-line" /> {saving ? '保存中…' : dirty ? '保存光环' : '光环已保存'}
-        </button>
+          {saving ? t('aura.saving') : dirty ? t('aura.save') : t('aura.saved')}
+        </Button>
       </div>
 
-      {err && <p className="px-3 py-1.5 text-(--pink) text-xs">{err}</p>}
+      {err && <p className="px-3 py-1.5 text-(--crit) text-xs">{err}</p>}
 
       <div className="flex-1 overflow-y-auto p-3">
-        <p className="text-[11px] text-(--dim) mb-2 leading-relaxed">
-          真人账号一站管：<b>进去玩</b>用浏览器打开网站并以该号登录（免密）；<b>改资料</b>改网站上的昵称/头像/认证/粉丝数；
-          <b>光环</b>控制世界有多捧他发的帖（opt-in，未加入的号引擎不理会其帖）；<b>设定档</b>写他在世界里是谁，喂剧情 agent 与 NPC。
+        <p className="text-[11px] text-(--text-dim) mb-2 leading-relaxed">
+          {t('aura.intro.lead')}
+          <b>{t('aura.intro.play')}</b>{t('aura.intro.playDesc')}
+          <b>{t('aura.intro.edit')}</b>{t('aura.intro.editDesc')}
+          <b>{t('aura.intro.aura')}</b>{t('aura.intro.auraDesc')}
+          <b>{t('aura.intro.sheet')}</b>{t('aura.intro.sheetDesc')}
         </p>
 
         {handles.length === 0 && (
-          <p className="text-xs text-(--dim) py-4">还没有真人账号。下方「新建真人账号」建一个，或勾「含 NPC」查看全部账号。</p>
+          <p className="text-xs text-(--text-dim) py-4">{t('aura.emptyHint')}</p>
         )}
 
         <div className="flex flex-col gap-1.5">
@@ -333,60 +336,62 @@ export function AuraPanel(_props: PanelProps) {
             const acct = acctByHandle.get(h);
             const inAura = h in entries;
             return (
-              <div key={h} className="border border-(--border) rounded-md bg-(--panel2) px-2.5 py-2">
+              <div key={h} className="border border-(--border) rounded-[10px] bg-(--surface) px-2.5 py-2">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-mono">@{acct?.handle ?? h}</span>
-                  {acct && <span className="text-[11px] text-(--dim)">{acct.displayName}</span>}
-                  {acct?.isBot && <span className="text-[10px] px-1 rounded bg-(--chip) text-(--dim)">NPC</span>}
-                  {!acct && <span className="text-[10px] px-1 rounded bg-(--chip) text-(--dim)" title="光环册/设定档里有此 handle，但世界里没有对应账号">无账号</span>}
+                  {acct && <span className="text-[11px] text-(--text-dim)">{acct.displayName}</span>}
+                  {acct?.isBot && <Chip>{t('aura.npc')}</Chip>}
+                  {!acct && (
+                    <span {...infoOn(t('aura.noAccount.info'))}>
+                      <Chip tone="warn">{t('aura.noAccount')}</Chip>
+                    </span>
+                  )}
 
                   {acct && (
-                    <button onClick={() => void playPlay(acct.id)} className={`${btn} border-(--green) text-(--green) hover:bg-[#12211a]`} title="用浏览器打开网站并以该号登录">
-                      <i className="ri-login-box-line" /> 进去玩
-                    </button>
+                    <Button size="sm" icon="ri-login-box-line" onClick={() => void playPlay(acct.id)} {...infoOn(t('aura.play.info'))}>
+                      {t('aura.play')}
+                    </Button>
                   )}
                   {acct && (
-                    <button
-                      onClick={() => setExpandedIdentity(expandedIdentity === h ? null : h)}
-                      className={`${btn} border-(--border) text-(--dim) hover:text-(--text)`}
-                    >
-                      <i className="ri-id-card-line" /> 改资料
-                    </button>
+                    <Button size="sm" icon="ri-id-card-line" onClick={() => setExpandedIdentity(expandedIdentity === h ? null : h)}>
+                      {t('aura.editProfile')}
+                    </Button>
                   )}
 
                   {inAura ? (
                     <select
                       value={entries[h]}
                       onChange={(e) => setEntry({ ...entries, [h]: e.target.value as AuraTier })}
-                      {...infoOn(TIERS.find((t) => t.value === entries[h])?.hint ?? '')}
-                      className={`ml-auto ${field} cursor-pointer`}
+                      {...infoOn(t(`aura.tier.${entries[h]}.hint`))}
+                      className="ui-input ml-auto cursor-pointer"
                     >
-                      {TIERS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                      {TIER_VALUES.map((v) => <option key={v} value={v}>{t(`aura.tier.${v}.label`)}</option>)}
                     </select>
                   ) : (
-                    <button
+                    <Button
+                      size="sm"
+                      icon="ri-magic-line"
+                      className="ml-auto"
                       onClick={() => setEntry({ ...entries, [h]: 'realistic' })}
-                      className={`${btn} ml-auto border-(--border) text-(--dim) hover:text-(--text)`}
-                      title="加入光环册后，世界才会对他发的帖有反应"
+                      {...infoOn(t('aura.addAura.info'))}
                     >
-                      <i className="ri-magic-line" /> 加光环
-                    </button>
+                      {t('aura.addAura')}
+                    </Button>
                   )}
-                  <button
+                  <Button
+                    size="sm"
+                    icon="ri-file-user-line"
                     onClick={() => setExpandedProfile(expandedProfile === h ? null : h)}
-                    className={`${btn} border-(--border) text-(--dim) hover:text-(--text)`}
-                    title="编辑设定档"
+                    {...infoOn(t('aura.sheet.info'))}
                   >
-                    <i className="ri-file-user-line" /> 设定档
-                  </button>
+                    {t('aura.sheet')}
+                  </Button>
                   {inAura && (
-                    <button
+                    <IconButton
+                      icon="ri-close-line"
                       onClick={() => { const next = { ...entries }; delete next[h]; setEntry(next); }}
-                      className="text-(--dim) hover:text-(--pink) cursor-pointer"
-                      title="从光环册移除（账号与档案文件保留）"
-                    >
-                      <i className="ri-close-line" />
-                    </button>
+                      {...infoOn(t('aura.removeAura.info'))}
+                    />
                   )}
                 </div>
                 {acct && expandedIdentity === h && (
@@ -402,14 +407,12 @@ export function AuraPanel(_props: PanelProps) {
 
         <CreatePlayer backend={backend} onCreated={() => void refresh()} />
 
-        <div className="mt-4 border-t border-(--border) pt-2 text-[11px] text-(--dim) leading-relaxed">
-          <div className="font-semibold text-(--text) mb-1">光环三档</div>
-          {TIERS.map((t) => (
-            <div key={t.value} className="mb-0.5"><span className="text-(--text)">{t.label}</span>：{t.hint}</div>
+        <div className="mt-4 border-t border-(--border) pt-2 text-[11px] text-(--text-dim) leading-relaxed">
+          <div className="font-semibold text-(--text) mb-1">{t('aura.tiers.title')}</div>
+          {TIER_VALUES.map((v) => (
+            <div key={v} className="mb-0.5"><span className="text-(--text)">{t(`aura.tier.${v}.label`)}</span>{t('aura.tiers.sep')}{t(`aura.tier.${v}.hint`)}</div>
           ))}
-          <div className="mt-1.5">
-            开了「自动导演」后，你的帖若真的火了（够多真人点赞回复），世界的总导演还可能把它捧成一个热门话题——罕见事件。
-          </div>
+          <div className="mt-1.5">{t('aura.autoDirector')}</div>
         </div>
       </div>
     </div>

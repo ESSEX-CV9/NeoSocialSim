@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Button, useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import { infoOn } from '../state/info-store.js';
 import { useNpcProfiles, reloadNpcProfiles } from '../state/npc-bus.js';
@@ -6,13 +7,10 @@ import { useNpcProfiles, reloadNpcProfiles } from '../state/npc-bus.js';
 /**
  * 派系与对立面板（docs/editor-redesign.md §7）：编辑世界的派系对立表 rivals.json——
  * 每个圈子（faction）跟哪些圈子互为对家，决定"谁的帖戳到谁"（立场门里对家话题只能踩）。
- * 派系名沿用角色档案的圈子标签（factions）；本面板列出用到的圈子 + 对立表里出现的圈子，逐个编辑对家。
- * 对立通常是相互的（A 视 B 为对家、B 也视 A），「补齐对称」一键把单向对立补成双向。
+ * 已按重构重建表现层：设计系统组件 + 令牌 + 全 i18n；对立表逻辑复用。
  */
-
-const btn = 'px-2 py-0.5 rounded border cursor-pointer text-xs disabled:opacity-40 disabled:cursor-default';
-
 export function FactionsPanel(_props: PanelProps) {
+  const { t } = useI18n();
   const backend = window.editor.backendUrl;
   const { profiles } = useNpcProfiles();
   const [rivals, setRivals] = useState<Record<string, string[]> | null>(null);
@@ -54,7 +52,7 @@ export function FactionsPanel(_props: PanelProps) {
     return [...s].sort((a, b) => a.localeCompare(b));
   }, [rivals, usedFactions]);
 
-  if (!rivals) return <div className="p-3 text-xs text-(--dim)">{err ?? '加载派系对立表…'}</div>;
+  if (!rivals) return <div className="p-3 text-xs text-(--text-dim)">{err ?? t('factions.loading')}</div>;
 
   const setR = (next: Record<string, string[]>): void => { setRivals(next); setDirty(true); };
   const addRival = (faction: string, rivalRaw: string): void => {
@@ -101,7 +99,7 @@ export function FactionsPanel(_props: PanelProps) {
       });
       if (!r.ok) {
         const j = (await r.json().catch(() => ({}))) as { error?: string };
-        setErr(j.error ?? `保存失败 ${r.status}`);
+        setErr(j.error ?? t('factions.saveFail', { status: r.status }));
         return;
       }
       const d = (await r.json()) as { rivals?: Record<string, string[]> };
@@ -116,38 +114,30 @@ export function FactionsPanel(_props: PanelProps) {
   return (
     <div className="flex flex-col h-full text-(--text)">
       <div className="flex items-center gap-2 px-3 py-2 border-b border-(--border) text-xs">
-        <i className="ri-sword-line text-(--blue)" />
-        <span className="font-semibold">派系与对立</span>
-        <span className="text-(--dim)">{factions.length} 个圈子</span>
-        <button
-          onClick={symmetrize}
-          {...infoOn('把单向对立补成双向：任一 A 视 B 为对家，就补上 B 也视 A 为对家。')}
-          className={`${btn} border-(--border) text-(--dim) hover:text-(--text) ml-auto`}
-        >
-          <i className="ri-links-line" /> 补齐对称
-        </button>
-        <button
-          onClick={() => void save()}
-          disabled={!dirty || saving}
-          className={`${btn} ${dirty ? 'border-(--blue) text-(--blue) hover:bg-[#15202b]' : 'border-(--border) text-(--dim)'}`}
-        >
-          <i className="ri-save-line" /> {saving ? '保存中…' : dirty ? '保存' : '已保存'}
-        </button>
+        <i className="ri-sword-line text-(--accent)" />
+        <span className="font-semibold">{t('factions.title')}</span>
+        <span className="text-(--text-dim)">{t('factions.circleCount', { n: factions.length })}</span>
+        <Button size="sm" icon="ri-links-line" className="ml-auto" onClick={symmetrize} {...infoOn(t('factions.symmetrize.info'))}>
+          {t('factions.symmetrize')}
+        </Button>
+        <Button variant={dirty ? 'primary' : 'ghost'} size="sm" icon="ri-save-line" onClick={() => void save()} disabled={!dirty || saving}>
+          {saving ? t('factions.saving') : dirty ? t('factions.save') : t('factions.saved')}
+        </Button>
       </div>
 
-      {err && <p className="px-3 py-1.5 text-(--pink) text-xs">{err}</p>}
+      {err && <p className="px-3 py-1.5 text-(--crit) text-xs">{err}</p>}
 
       <div className="flex-1 overflow-y-auto p-3">
-        <p className="text-[11px] text-(--dim) mb-2 leading-relaxed">
-          派系名用角色档案里的圈子标签。对家决定立场门：对家圈子的话题只能踩、同圈子的只能友好聊。
-          <br />未设置对立表时模拟器用内置默认；保存后以这里为准。
+        <p className="text-[11px] text-(--text-dim) mb-2 leading-relaxed">
+          {t('factions.desc1')}
+          <br />{t('factions.desc2')}
         </p>
         <datalist id="faction-suggest">
           {factions.map((f) => <option key={f} value={f} />)}
         </datalist>
 
         {factions.length === 0 && (
-          <p className="text-xs text-(--dim) py-4">还没有圈子。先在角色的「数值」页给角色填圈子标签，或在下方添加一个派系。</p>
+          <p className="text-xs text-(--text-dim) py-4">{t('factions.empty')}</p>
         )}
 
         <div className="flex flex-col gap-1.5">
@@ -155,19 +145,19 @@ export function FactionsPanel(_props: PanelProps) {
             const list = rivals[f] ?? [];
             const inProfiles = usedFactions.has(f);
             return (
-              <div key={f} className="border border-(--border) rounded-md bg-(--panel2) px-2.5 py-2">
+              <div key={f} className="border border-(--border) rounded-[10px] bg-(--surface) px-2.5 py-2">
                 <div className="flex items-center gap-1.5 mb-1.5">
-                  <i className="ri-group-line text-(--dim) text-[13px]" />
+                  <i className="ri-group-line text-(--text-faint) text-[13px]" />
                   <span className="text-xs font-semibold">{f}</span>
-                  {!inProfiles && <span className="text-[10px] text-(--dim)" title="没有角色属于这个圈子（只在对立表里出现）">无角色</span>}
+                  {!inProfiles && <span className="text-[10px] text-(--text-faint)" title={t('factions.noChar.title')}>{t('factions.noChar')}</span>}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] text-(--dim)">对家</span>
-                  {list.length === 0 && <span className="text-[11px] text-(--dim) italic">（无——不与任何圈子对立）</span>}
+                  <span className="text-[11px] text-(--text-dim)">{t('factions.rivals')}</span>
+                  {list.length === 0 && <span className="text-[11px] text-(--text-faint) italic">{t('factions.noRivals')}</span>}
                   {list.map((r) => (
-                    <span key={r} className="flex items-center gap-1 bg-(--chip) border border-(--border) rounded px-1.5 py-0.5 text-[11px]">
+                    <span key={r} className="flex items-center gap-1 bg-(--card) border border-(--border) rounded px-1.5 py-0.5 text-[11px]">
                       {r}
-                      <button onClick={() => removeRival(f, r)} className="text-(--dim) hover:text-(--pink) cursor-pointer" title="移除">
+                      <button onClick={() => removeRival(f, r)} className="text-(--text-faint) hover:text-(--crit) cursor-pointer" title={t('factions.remove')}>
                         <i className="ri-close-line" />
                       </button>
                     </span>
@@ -177,9 +167,9 @@ export function FactionsPanel(_props: PanelProps) {
                     value={rivalDraft[f] ?? ''}
                     onChange={(e) => setRivalDraft((d) => ({ ...d, [f]: e.target.value }))}
                     onKeyDown={(e) => { if (e.key === 'Enter') addRival(f, rivalDraft[f] ?? ''); }}
-                    placeholder="+ 对家圈子"
+                    placeholder={t('factions.addRival.ph')}
                     spellCheck={false}
-                    className="w-28 bg-(--panel) border border-(--border) rounded px-1.5 py-0.5 text-[11px] outline-none focus:border-(--blue)"
+                    className="ui-input w-28 text-[11px] px-1.5 py-0.5"
                   />
                 </div>
               </div>
@@ -192,13 +182,13 @@ export function FactionsPanel(_props: PanelProps) {
             value={newFaction}
             onChange={(e) => setNewFaction(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') addFaction(); }}
-            placeholder="添加一个派系（一般不用——派系来自角色圈子标签）"
+            placeholder={t('factions.addFaction.ph')}
             spellCheck={false}
-            className="flex-1 bg-(--panel) border border-(--border) rounded px-2 py-1 text-xs outline-none focus:border-(--blue)"
+            className="ui-input flex-1"
           />
-          <button onClick={addFaction} disabled={!newFaction.trim()} className={`${btn} border-(--border) text-(--dim) hover:text-(--text)`}>
-            <i className="ri-add-line" /> 添加
-          </button>
+          <Button size="sm" icon="ri-add-line" onClick={addFaction} disabled={!newFaction.trim()}>
+            {t('factions.add')}
+          </Button>
         </div>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Button, Toggle, useI18n } from '@socialsim/ui';
 import type { GmStatusResponse, LifeIntent, LifeLineEntry, NarrativeEvent } from '@socialsim/shared';
 import { formatSimTime } from './trace-meta.js';
 
@@ -148,28 +149,28 @@ export function computeStoryLayout(items: StoryItem[], lanes: string[], stackOri
   return { place, laneHeights, laneTops, laneRowCounts, totalHeight: y };
 }
 
-/** 剧情块配色：旁白=琥珀、进行中生活线=蓝、私密=紫、归档=灰、意向=虚线蓝。 */
+/** 剧情块配色：旁白=琥珀(warn)、进行中生活线=蓝(accent)、私密=紫(c3)、归档=灰(card)、意向=虚线蓝。 */
 export function storyItemStyle(x: StoryItem, isFuture: boolean): React.CSSProperties {
   const base: React.CSSProperties = {};
   if (x.kind === 'narrative') {
-    base.background = isFuture ? 'transparent' : '#3a2f14';
-    base.border = `1px ${isFuture ? 'dashed' : 'solid'} var(--amber)`;
-    base.color = 'var(--amber)';
+    base.background = isFuture ? 'transparent' : 'color-mix(in srgb, var(--warn) 20%, transparent)';
+    base.border = `1px ${isFuture ? 'dashed' : 'solid'} var(--warn)`;
+    base.color = 'var(--warn)';
   } else if (x.kind === 'intent') {
     base.background = 'transparent';
-    base.border = '1px dashed var(--blue)';
-    base.color = 'var(--blue)';
+    base.border = '1px dashed var(--accent)';
+    base.color = 'var(--accent)';
   } else if (x.kind === 'archived') {
-    base.background = '#2b2f35';
-    base.color = '#9aa2ab';
+    base.background = 'var(--card)';
+    base.color = 'var(--text-dim)';
   } else if (x.entry?.visibility === 'private') {
-    base.background = '#2c2340';
-    base.border = '1px solid #7e6bd6';
-    base.color = '#c9bef5';
+    base.background = 'color-mix(in srgb, var(--c3) 22%, transparent)';
+    base.border = '1px solid var(--c3)';
+    base.color = 'var(--c3)';
   } else {
-    base.background = '#173a5c';
-    base.border = '1px solid var(--blue)';
-    base.color = '#bcd9f7';
+    base.background = 'color-mix(in srgb, var(--accent) 20%, transparent)';
+    base.border = '1px solid var(--accent)';
+    base.color = 'var(--accent)';
   }
   return base;
 }
@@ -177,9 +178,8 @@ export function storyItemStyle(x: StoryItem, isFuture: boolean): React.CSSProper
 // ─── 对话框（自绘浮层，禁原生弹窗）───
 
 const overlayCls = 'fixed inset-0 z-50 bg-black/50 flex items-start justify-center pt-10';
-const cardCls = 'w-130 max-w-[92vw] max-h-[80vh] overflow-y-auto bg-(--panel) border border-(--border) rounded-lg p-4 text-xs text-(--text)';
-const inputCls = 'w-full bg-(--chip) border border-(--border) rounded px-2 py-1 outline-none focus:border-(--blue)';
-const btnCls = 'px-2.5 py-1 rounded border cursor-pointer';
+const cardCls = 'w-130 max-w-[92vw] max-h-[80vh] overflow-y-auto bg-(--surface) border border-(--border) rounded-lg p-4 text-xs text-(--text)';
+const inputCls = 'ui-input w-full';
 
 /** 旁白事件编辑对话框（新建/编辑/删除，保存即整文件替换写回 narrative.yaml）。 */
 export function NarrativeDialog({
@@ -202,6 +202,7 @@ export function NarrativeDialog({
   const [endsAt, setEndsAt] = useState(ev?.endsAt !== undefined ? formatSimTime(ev.endsAt) : '');
   const [involves, setInvolves] = useState((ev?.involves ?? []).join(', '));
   const [err, setErr] = useState<string | null>(null);
+  const { t } = useI18n();
 
   function parseT(s: string): number | null {
     const t = Date.parse(s.trim());
@@ -209,10 +210,10 @@ export function NarrativeDialog({
   }
   function save(): void {
     const s = parseT(startsAt);
-    if (!id.trim() || !title.trim() || !text.trim()) { setErr('id / 标题 / 叙述都要填'); return; }
-    if (s === null) { setErr('开始时间格式不对（例 2026-07-10 20:00）'); return; }
+    if (!id.trim() || !title.trim() || !text.trim()) { setErr(t('timeline.story.narr.errRequired')); return; }
+    if (s === null) { setErr(t('timeline.story.narr.errStart')); return; }
     const e2 = endsAt.trim() ? parseT(endsAt) : null;
-    if (endsAt.trim() && e2 === null) { setErr('结束时间格式不对'); return; }
+    if (endsAt.trim() && e2 === null) { setErr(t('timeline.story.narr.errEnd')); return; }
     const inv = involves.split(/[,，\s]+/).map((x) => x.trim().replace(/^@/, '')).filter(Boolean);
     onSave({
       id: id.trim(),
@@ -229,44 +230,44 @@ export function NarrativeDialog({
     <div className={overlayCls} onMouseDown={onClose}>
       <div className={cardCls} onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 mb-3">
-          <i className="ri-film-line text-(--amber)" />
-          <span className="font-semibold text-sm">{ev ? '编辑旁白事件' : '新增旁白事件'}</span>
-          <span className="text-(--dim)">世界正在发生的事——角色不会直接读到原文，只会经生活线推演以自己的视角"听说"它</span>
+          <i className="ri-film-line text-(--warn)" />
+          <span className="font-semibold text-sm">{ev ? t('timeline.story.narr.editTitle') : t('timeline.story.narr.newTitle')}</span>
+          <span className="text-(--text-dim)">{t('timeline.story.narr.subtitle')}</span>
         </div>
         <div className="grid grid-cols-2 gap-2 mb-2">
           <label className="col-span-1">
-            <div className="text-(--dim) mb-0.5">id（建后当它的名字用）</div>
+            <div className="text-(--text-dim) mb-0.5">{t('timeline.story.narr.idLabel')}</div>
             <input className={inputCls} value={id} onChange={(e) => setId(e.target.value)} disabled={!!ev} spellCheck={false} />
           </label>
           <label className="col-span-1">
-            <div className="text-(--dim) mb-0.5">标题</div>
+            <div className="text-(--text-dim) mb-0.5">{t('timeline.story.narr.titleLabel')}</div>
             <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} spellCheck={false} />
           </label>
         </div>
         <label className="block mb-2">
-          <div className="text-(--dim) mb-0.5">叙述（写满：这件事是什么、进展如何、公众怎么议论）</div>
+          <div className="text-(--text-dim) mb-0.5">{t('timeline.story.narr.textLabel')}</div>
           <textarea className={`${inputCls} h-28 resize-y`} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
         </label>
         <div className="grid grid-cols-2 gap-2 mb-2">
           <label>
-            <div className="text-(--dim) mb-0.5">进入公开阶段（此前对一切角色不可见）</div>
+            <div className="text-(--text-dim) mb-0.5">{t('timeline.story.narr.startLabel')}</div>
             <input className={inputCls} value={startsAt} onChange={(e) => setStartsAt(e.target.value)} spellCheck={false} />
           </label>
           <label>
-            <div className="text-(--dim) mb-0.5">事过境迁于（可空=一直有效）</div>
+            <div className="text-(--text-dim) mb-0.5">{t('timeline.story.narr.endLabel')}</div>
             <input className={inputCls} value={endsAt} onChange={(e) => setEndsAt(e.target.value)} placeholder="2026-07-20 00:00" spellCheck={false} />
           </label>
         </div>
         <label className="block mb-3">
-          <div className="text-(--dim) mb-0.5">波及哪些角色（handle，逗号分隔；空=全员可闻）</div>
+          <div className="text-(--text-dim) mb-0.5">{t('timeline.story.narr.involvesLabel')}</div>
           <input className={inputCls} value={involves} onChange={(e) => setInvolves(e.target.value)} placeholder="aeri_cos, kira_photo" spellCheck={false} />
         </label>
-        {err && <p className="text-(--pink) mb-2">{err}</p>}
+        {err && <p className="text-(--crit) mb-2">{err}</p>}
         <div className="flex items-center gap-2">
-          <button onClick={save} className={`${btnCls} border-(--blue) text-(--blue) hover:bg-[#14273a]`}>保存</button>
-          <button onClick={onClose} className={`${btnCls} border-(--border) text-(--dim) hover:bg-[#22262b]`}>取消</button>
+          <Button variant="primary" size="sm" onClick={save}>{t('timeline.story.save')}</Button>
+          <Button size="sm" onClick={onClose}>{t('timeline.story.cancel')}</Button>
           {ev && onDelete && (
-            <button onClick={onDelete} className={`${btnCls} ml-auto border-(--pink) text-(--pink) hover:bg-[#33161f]`}>删除此事件</button>
+            <Button variant="danger" size="sm" className="ml-auto" onClick={onDelete}>{t('timeline.story.narr.delete')}</Button>
           )}
         </div>
       </div>
@@ -288,6 +289,7 @@ interface StoryRunResult {
  * 一次运行可能要几分钟（含研究助理翻旧帖），完整过程记进「Agent 记录」可回放。
  */
 export function StoryRunDialog({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
+  const { t } = useI18n();
   const [guidance, setGuidance] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<StoryRunResult | null>(null);
@@ -305,8 +307,8 @@ export function StoryRunDialog({ onDone, onClose }: { onDone: () => void; onClos
         body: JSON.stringify(guidance.trim() ? { guidance: guidance.trim() } : {}),
       });
       const j = (await r.json()) as StoryRunResult;
-      if (r.status === 503) setErr('模拟器没在跑——先 npm run dev:simulator');
-      else if (!r.ok || j.error) setErr(j.error ?? `剧情推演失败（${r.status}）`);
+      if (r.status === 503) setErr(t('timeline.story.run.errOffline'));
+      else if (!r.ok || j.error) setErr(j.error ?? t('timeline.story.run.errFail', { status: r.status }));
       else {
         setResult(j);
         onDone();
@@ -322,34 +324,33 @@ export function StoryRunDialog({ onDone, onClose }: { onDone: () => void; onClos
     <div className={overlayCls} onMouseDown={busy ? undefined : onClose}>
       <div className={cardCls} onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 mb-2">
-          <i className="ri-clapperboard-line text-(--amber)" />
-          <span className="font-semibold text-sm">排一段剧情</span>
+          <i className="ri-clapperboard-line text-(--warn)" />
+          <span className="font-semibold text-sm">{t('timeline.story.run.title')}</span>
         </div>
-        <p className="text-(--dim) mb-2 leading-relaxed">
-          让剧情推演读世界近况（旁白、话题、各角色在忙什么），编排接下来发生的事：写旁白事件，值得上热搜的顺手建成话题（连档案一起）。
-          产出都会出现在这条轴上，你随时可改可删。
+        <p className="text-(--text-dim) mb-2 leading-relaxed">
+          {t('timeline.story.run.desc')}
         </p>
         <label className="block mb-3">
-          <div className="text-(--dim) mb-0.5">引导语（可空 = 让它自由发挥）</div>
+          <div className="text-(--text-dim) mb-0.5">{t('timeline.story.run.guidanceLabel')}</div>
           <textarea
             className={`${inputCls} h-20 resize-y`}
             value={guidance}
             onChange={(e) => setGuidance(e.target.value)}
-            placeholder="例：接下来一周给数码圈排点事"
+            placeholder={t('timeline.story.run.guidancePh')}
             spellCheck={false}
             disabled={busy}
           />
         </label>
         {busy && (
-          <p className="text-(--blue) mb-2">
+          <p className="text-(--accent) mb-2">
             <i className="ri-loader-4-line inline-block animate-spin mr-1" />
-            推演中……可能要几分钟（它会翻旧帖做研究）。完整过程随后可在「Agent 记录」回放。
+            {t('timeline.story.run.busy')}
           </p>
         )}
-        {err && <p className="text-(--pink) mb-2">{err}</p>}
+        {err && <p className="text-(--crit) mb-2">{err}</p>}
         {result && (
-          <div className="mb-2 border border-(--border) rounded-md p-2 bg-(--chip)">
-            <div className="text-(--text) font-semibold mb-1">本次编排</div>
+          <div className="mb-2 border border-(--border) rounded-md p-2 bg-(--card)">
+            <div className="text-(--text) font-semibold mb-1">{t('timeline.story.run.appliedTitle')}</div>
             {result.applied?.length ? (
               <ul className="list-disc pl-4 text-(--text) space-y-0.5">
                 {result.applied.map((a, i) => (
@@ -357,18 +358,18 @@ export function StoryRunDialog({ onDone, onClose }: { onDone: () => void; onClos
                 ))}
               </ul>
             ) : (
-              <p className="text-(--dim)">没有落任何操作（它判断世界最近很平静也是合法结果）。</p>
+              <p className="text-(--text-dim)">{t('timeline.story.run.noApplied')}</p>
             )}
-            {result.summary && <p className="text-(--dim) mt-1.5 whitespace-pre-wrap">{result.summary}</p>}
+            {result.summary && <p className="text-(--text-dim) mt-1.5 whitespace-pre-wrap">{result.summary}</p>}
           </div>
         )}
         <div className="flex items-center gap-2">
-          <button onClick={() => void run()} disabled={busy} className={`${btnCls} border-(--amber) text-(--amber) hover:bg-[#3a2f14] disabled:opacity-50`}>
-            {result ? '再排一段' : '开始推演'}
-          </button>
-          <button onClick={onClose} disabled={busy} className={`${btnCls} border-(--border) text-(--dim) hover:bg-[#22262b] disabled:opacity-50`}>
-            关闭
-          </button>
+          <Button variant="primary" size="sm" onClick={() => void run()} disabled={busy}>
+            {result ? t('timeline.story.run.again') : t('timeline.story.run.start')}
+          </Button>
+          <Button size="sm" onClick={onClose} disabled={busy}>
+            {t('timeline.story.run.close')}
+          </Button>
         </div>
       </div>
     </div>
@@ -379,14 +380,19 @@ export function StoryRunDialog({ onDone, onClose }: { onDone: () => void; onClos
 
 // ─── 自动导演（GM 导演层，docs/llm-layer/m5-gm-director.md）───
 
-const TRIGGER_LABEL: Record<string, string> = { manual: '手动', cadence: '节律', event: '事件到点', humanPost: '真人帖起势' };
-
 /**
  * 「自动导演」区（剧情维度左栏）：开关 + 长期导演方针（写世界文件 gm.json，模拟器现读即生效）
  * + 运行状态行（今日次数/上次自动运行/下次节律预计，经模拟器控制口；没跑显示离线，配置仍可改）。
  */
 export function AutoDirectorSection() {
+  const { t } = useI18n();
   const backend = window.editor.backendUrl;
+  const TRIGGER_LABEL: Record<string, string> = {
+    manual: t('timeline.story.gm.trigger.manual'),
+    cadence: t('timeline.story.gm.trigger.cadence'),
+    event: t('timeline.story.gm.trigger.event'),
+    humanPost: t('timeline.story.gm.trigger.humanPost'),
+  };
   const [enabled, setEnabled] = useState(false);
   const [guidance, setGuidance] = useState('');
   const [savedGuidance, setSavedGuidance] = useState('');
@@ -435,7 +441,7 @@ export function AutoDirectorSection() {
         body: JSON.stringify({ enabled: next.enabled ?? enabled, standingGuidance: next.standingGuidance ?? guidance }),
       });
       const j = (await r.json()) as { enabled?: boolean; standingGuidance?: string; error?: string };
-      if (!r.ok || j.error) { setErr(j.error ?? `保存失败（${r.status}）`); return; }
+      if (!r.ok || j.error) { setErr(j.error ?? t('timeline.story.gm.errSave', { status: r.status })); return; }
       setEnabled(j.enabled === true);
       setGuidance(j.standingGuidance ?? '');
       setSavedGuidance(j.standingGuidance ?? '');
@@ -451,55 +457,48 @@ export function AutoDirectorSection() {
   return (
     <div className="border-t border-(--border) pt-2 mt-1 flex flex-col gap-1.5">
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="text-xs font-semibold text-(--text)">自动导演</span>
-        <button
-          onClick={() => void save({ enabled: !enabled })}
+        <span className="text-xs font-semibold text-(--text)">{t('timeline.story.gm.title')}</span>
+        <Toggle
+          checked={enabled}
+          onChange={(v) => void save({ enabled: v })}
           disabled={busy}
-          title="开着时，模拟器会定期替你按一次「排一段剧情」：世界里每过一段时间跑一次，预埋的旁白事件到点也跑一次。关掉只停自动，手动按钮照常。"
-          className={`ml-auto px-2 py-0.5 rounded border cursor-pointer disabled:opacity-50 ${
-            enabled ? 'border-(--amber) text-(--amber) bg-[#3a2f14]' : 'border-(--border) text-(--dim) hover:bg-[#22262b]'
-          }`}
-        >
-          {enabled ? '开' : '关'}
-        </button>
+          title={t('timeline.story.gm.toggleInfo')}
+          className="ml-auto"
+        />
       </div>
       <label className="block">
-        <div className="mb-0.5">长期导演方针</div>
+        <div className="mb-0.5">{t('timeline.story.gm.standingLabel')}</div>
         <textarea
-          className="w-full bg-(--chip) border border-(--border) rounded px-2 py-1 outline-none focus:border-(--blue) h-16 resize-y text-[11px]"
+          className="ui-input w-full h-16 resize-y text-[11px]"
           value={guidance}
           onChange={(e) => setGuidance(e.target.value)}
-          placeholder="例：日常向为主，大事一个月一件就够；多排数码圈的事"
-          title="每次剧情推演（自动与手动）都会先看这句话；本次引导语优先于它。"
+          placeholder={t('timeline.story.gm.standingPh')}
+          title={t('timeline.story.gm.standingInfo')}
           spellCheck={false}
           disabled={busy}
         />
       </label>
       {dirty && (
-        <button
-          onClick={() => void save({})}
-          disabled={busy}
-          className="self-start px-2 py-0.5 rounded border border-(--blue) text-(--blue) hover:bg-[#14273a] cursor-pointer disabled:opacity-50"
-        >
-          保存方针
-        </button>
+        <Button variant="primary" size="sm" className="self-start" onClick={() => void save({})} disabled={busy}>
+          {t('timeline.story.gm.saveStanding')}
+        </Button>
       )}
-      {err && <p className="text-(--pink)">{err}</p>}
+      {err && <p className="text-(--crit)">{err}</p>}
       {offline ? (
-        <p className="leading-relaxed">模拟器没在跑——运行状态不可用；开关与方针仍可改，存盘即生效。</p>
+        <p className="leading-relaxed">{t('timeline.story.gm.offline')}</p>
       ) : status ? (
         <div className="leading-relaxed">
-          <div>今日已自动跑 <span className="text-(--text)">{status.todayRuns}</span>/{status.dailyMaxRuns} 次</div>
+          <div>{t('timeline.story.gm.todayRunsLabel')} <span className="text-(--text)">{status.todayRuns}</span>/{status.dailyMaxRuns} {t('timeline.story.gm.timesUnit')}</div>
           {status.lastAutoRun ? (
             <div title={status.lastAutoRun.summary}>
-              上次自动：{formatSimTime(status.lastAutoRun.atSim)}（{TRIGGER_LABEL[status.lastAutoRun.trigger] ?? status.lastAutoRun.trigger}）
+              {t('timeline.story.gm.lastAutoLabel')}{formatSimTime(status.lastAutoRun.atSim)} ({TRIGGER_LABEL[status.lastAutoRun.trigger] ?? status.lastAutoRun.trigger})
               <span className="block truncate text-(--text)">{status.lastAutoRun.summary}</span>
             </div>
           ) : (
-            <div>还没有自动运行过</div>
+            <div>{t('timeline.story.gm.neverRun')}</div>
           )}
           {status.enabled && status.nextCadenceAtSim !== null && (
-            <div>下次节律预计：{formatSimTime(status.nextCadenceAtSim)}（世界时间；事件到点会提前）</div>
+            <div>{t('timeline.story.gm.nextCadenceLabel')}{formatSimTime(status.nextCadenceAtSim)}{t('timeline.story.gm.nextCadenceNote')}</div>
           )}
         </div>
       ) : null}
