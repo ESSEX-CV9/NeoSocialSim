@@ -5,7 +5,10 @@ import type { PortMap, WorldSummary, SnapshotInfo, ActiveWorld } from '../common
  * server 未启动时请求抛错，调用方按需转成"先启动后端"提示。
  */
 export class ServerAdmin {
-  constructor(private getPorts: () => PortMap) {}
+  constructor(
+    private getPorts: () => PortMap,
+    private adminKey: string,
+  ) {}
 
   private base(): string {
     return `http://127.0.0.1:${this.getPorts().server}`;
@@ -14,7 +17,9 @@ export class ServerAdmin {
   private async call<T>(path: string, init?: RequestInit): Promise<T> {
     let res: Response;
     try {
-      res = await fetch(`${this.base()}${path}`, init);
+      // 一律带 admin key：worlds 端点无鉴权（忽略之），媒体/工具/LLM 端点凭它放行（makeAuthOrAdmin）。
+      const headers = { ...(init?.headers ?? {}), authorization: `Bearer ${this.adminKey}` };
+      res = await fetch(`${this.base()}${path}`, { ...init, headers });
     } catch {
       throw new Error('SERVER_DOWN');
     }
@@ -22,7 +27,19 @@ export class ServerAdmin {
       const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
       throw new Error(body?.error?.message || `HTTP ${res.status}`);
     }
-    return (res.status === 204 ? undefined : await res.json()) as T;
+    if (res.status === 204) return undefined as T;
+    const text = await res.text();
+    return (text ? JSON.parse(text) : undefined) as T;
+  }
+
+  /** 通用代理：设置面板（媒体/工具/LLM）用它打任意 server 端点，凭 admin key 放行。 */
+  api(method: string, path: string, body?: unknown): Promise<unknown> {
+    const init: RequestInit = { method };
+    if (body !== undefined) {
+      init.headers = { 'content-type': 'application/json' };
+      init.body = JSON.stringify(body);
+    }
+    return this.call<unknown>(path, init);
   }
 
   private jsonInit(method: string, body?: unknown): RequestInit {

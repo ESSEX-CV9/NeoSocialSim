@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('studio', {
   deleteSnapshot: (id: string, name: string): Promise<void> => ipcRenderer.invoke('studio:snapshot-delete', id, name),
   setBaseline: (id: string): Promise<void> => ipcRenderer.invoke('studio:baseline-set', id),
   restoreBaseline: (id: string): Promise<void> => ipcRenderer.invoke('studio:baseline-restore', id),
+  // 设置面板通用代理
+  api: (method: string, path: string, body?: unknown): Promise<unknown> => ipcRenderer.invoke('studio:api', method, path, body),
   onStatus: (cb: (p: StatusPayload) => void): (() => void) => {
     const handler = (_e: unknown, p: StatusPayload): void => cb(p);
     ipcRenderer.on('studio:status-event', handler);

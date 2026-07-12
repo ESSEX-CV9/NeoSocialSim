@@ -14,7 +14,8 @@ const CONFIG_PATH = join(repoRoot, 'data', 'studio-config.json');
 
 let ports: PortMap = loadPorts();
 let manager: ProcessManager | null = null;
-const admin = new ServerAdmin(() => ports);
+const ADMIN_KEY = process.env.SOCIALSIM_ADMIN_KEY ?? 'dev-admin-key';
+const admin = new ServerAdmin(() => ports, ADMIN_KEY);
 
 /** 快照/复原/复制前先停模拟器（避开 npc-state.db 占用），操作完若原先在跑则重启。外部占用的模拟器无法停→报错。 */
 async function withSimulatorStopped<T>(fn: () => Promise<T>): Promise<T> {
@@ -133,6 +134,9 @@ function registerIpc(win: BrowserWindow): void {
   ipcMain.handle('studio:baseline-restore', (_e, id: string) =>
     withSimulatorStopped(() => admin.restoreSnapshot(id, BASELINE)),
   );
+
+  // 设置面板通用代理（媒体/工具/LLM 端点，凭 admin key）。
+  ipcMain.handle('studio:api', (_e, method: string, path: string, body?: unknown) => admin.api(method, path, body));
   ipcMain.handle('studio:open-external', (_e, url: unknown) => {
     if (typeof url === 'string' && /^https?:\/\//i.test(url)) return shell.openExternal(url);
   });

@@ -35,6 +35,7 @@ declare global {
       deleteSnapshot: (id: string, name: string) => Promise<void>;
       setBaseline: (id: string) => Promise<void>;
       restoreBaseline: (id: string) => Promise<void>;
+      api: (method: string, path: string, body?: unknown) => Promise<unknown>;
       onStatus: (cb: (p: StatusPayload) => void) => () => void;
       onLog: (cb: (p: LogPayload) => void) => () => void;
     };

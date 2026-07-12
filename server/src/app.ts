@@ -1,7 +1,7 @@
 import fastifyJwt from '@fastify/jwt';
 import fastifyMultipart from '@fastify/multipart';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
-import { makeOptionalAuth, makeRequireAuth } from './core/auth/auth-guard.js';
+import { makeAuthOrAdmin, makeOptionalAuth, makeRequireAuth } from './core/auth/auth-guard.js';
 import { AppError } from './core/errors/app-error.js';
 import { registerSwagger } from './core/openapi/swagger.js';
 import type { SseHub } from './core/events/sse-hub.js';
@@ -86,6 +86,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { worldManager, sseHub } = deps;
   const requireAuth = makeRequireAuth(worldManager);
   const optionalAuth = makeOptionalAuth(worldManager);
+  // 媒体图源/视频工具是实例级运维设置：网站前端用 JWT，运维工具（studio）用 admin key，两者都放行。
+  const requireAuthOrAdmin = makeAuthOrAdmin(requireAuth, ADMIN_KEY);
 
   // 组装层穿针：视频限额/镜像源都存于 media-search.json，避免 media/tools 模块依赖 media-search
   const mediaService = new MediaService(worldManager, () => videoSettings(readSearchConfig()).maxBytes);
@@ -119,8 +121,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   registerWorldsRoutes(app, { worldManager });
   registerMediaRoutes(app, { mediaService, requireAuth });
-  registerMediaSearchRoutes(app, { mediaSearchService, requireAuth });
-  registerToolsRoutes(app, { toolsService, requireAuth });
+  registerMediaSearchRoutes(app, { mediaSearchService, requireAuth: requireAuthOrAdmin });
+  registerToolsRoutes(app, { toolsService, requireAuth: requireAuthOrAdmin });
   registerVideoSearchRoutes(app, { videoSearchService, requireAuth });
   registerAuthRoutes(app, { authService, worldManager, requireAuth });
   registerUsersRoutes(app, { usersService, requireAuth, optionalAuth });

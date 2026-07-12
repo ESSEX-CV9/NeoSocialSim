@@ -548,20 +548,6 @@ function PortInput({ value, disabled, onCommit }: { value: number; disabled: boo
   );
 }
 
-// ── 世界 / 设置（后续阶段落实，先占位说明动线）──────────
-function ComingView({ titleKey, leadKey, children }: { titleKey: MessageKey; leadKey: MessageKey; children: ReactNode }) {
-  const { t } = useI18n();
-  return (
-    <div className="p-6">
-      <h2 className="text-lg font-semibold">{t(titleKey)}</h2>
-      <p className="mb-5 mt-0.5 text-xs" style={{ color: 'var(--dim)' }}>
-        {t(leadKey)}
-      </p>
-      {children}
-    </div>
-  );
-}
-
 function WorldsView() {
   const { t } = useI18n();
   const [worlds, setWorlds] = useState<WorldSummary[]>([]);
@@ -854,35 +840,312 @@ function errText(e: unknown, t: (k: MessageKey) => string): string {
   return msg.replace(/^Error:\s*/, '');
 }
 
+type SettingsTab = 'media' | 'video' | 'llm' | 'prefs';
+
 function SettingsView() {
   const { t } = useI18n();
-  const cards: { titleKey: MessageKey; descKey: MessageKey }[] = [
-    { titleKey: 'settings.media', descKey: 'settings.mediaDesc' },
-    { titleKey: 'settings.video', descKey: 'settings.videoDesc' },
-    { titleKey: 'settings.llm', descKey: 'settings.llmDesc' },
-    { titleKey: 'settings.studio', descKey: 'settings.studioDesc' },
+  const [tab, setTab] = useState<SettingsTab>('media');
+  const tabs: { id: SettingsTab; key: MessageKey; descKey: MessageKey }[] = [
+    { id: 'media', key: 'settings.media', descKey: 'settings.mediaDesc' },
+    { id: 'video', key: 'settings.video', descKey: 'settings.videoDesc' },
+    { id: 'llm', key: 'settings.llm', descKey: 'settings.llmDesc' },
+    { id: 'prefs', key: 'settings.studio', descKey: 'settings.studioDesc' },
   ];
   return (
-    <ComingView titleKey="settings.title" leadKey="settings.lead">
-      <div className="grid grid-cols-2 gap-3.5">
-        {cards.map((c) => (
-          <div key={c.titleKey} className="rounded-xl p-4" style={{ background: 'var(--panel)', border: '1px solid var(--border)' }}>
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              {t(c.titleKey)}
-              <span
-                className="rounded-md px-1.5 text-[10px]"
-                style={{ background: 'var(--chip)', border: '1px solid var(--border)', color: 'var(--amber)' }}
-              >
-                {t('settings.comingSoon')}
-              </span>
-            </div>
-            <p className="mt-1 text-xs" style={{ color: 'var(--dim)' }}>
-              {t(c.descKey)}
-            </p>
-          </div>
+    <div className="p-6">
+      <h2 className="text-lg font-semibold">{t('settings.title')}</h2>
+      <p className="mb-4 mt-0.5 text-xs" style={{ color: 'var(--dim)' }}>
+        {t('settings.lead')}
+      </p>
+      <div className="mb-4 flex flex-wrap gap-1.5">
+        {tabs.map((tb) => (
+          <button
+            key={tb.id}
+            onClick={() => setTab(tb.id)}
+            className="rounded-lg px-3 py-1.5 text-xs"
+            style={{
+              background: tab === tb.id ? 'var(--panel3)' : 'transparent',
+              border: `1px solid ${tab === tb.id ? 'var(--border2)' : 'var(--border)'}`,
+              color: tab === tb.id ? 'var(--text)' : 'var(--dim)',
+            }}
+          >
+            {t(tb.key)}
+          </button>
         ))}
       </div>
-    </ComingView>
+      {tab === 'media' ? (
+        <MediaSettings />
+      ) : (
+        <div className="rounded-xl p-4" style={{ background: 'var(--panel)', border: '1px solid var(--border)' }}>
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            {t(tabs.find((x) => x.id === tab)!.key)}
+            <span className="rounded-md px-1.5 text-[10px]" style={{ background: 'var(--chip)', border: '1px solid var(--border)', color: 'var(--amber)' }}>
+              {t('settings.comingSoon')}
+            </span>
+          </div>
+          <p className="mt-1 text-xs" style={{ color: 'var(--dim)' }}>
+            {t(tabs.find((x) => x.id === tab)!.descKey)}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface MediaConfig {
+  proxy?: string;
+  pixivLoggedIn?: boolean;
+  pixivAllowR18G?: boolean;
+  pinterestHasCookies?: boolean;
+  pexelsHasKey?: boolean;
+}
+interface SourceStatus {
+  id: string;
+  ok: boolean;
+  reason?: string;
+}
+interface PixivLogin {
+  state: 'idle' | 'launching' | 'waiting' | 'exchanging' | 'success' | 'error';
+  message?: string;
+  loginUrl?: string;
+}
+
+const settingsInput = 'w-full rounded-lg px-3 py-1.5 text-xs outline-none';
+const settingsInputStyle = { background: 'var(--panel2)', border: '1px solid var(--border)', color: 'var(--text)' } as const;
+
+function MediaSettings() {
+  const { t } = useI18n();
+  const [config, setConfig] = useState<MediaConfig | null>(null);
+  const [sources, setSources] = useState<SourceStatus[]>([]);
+  const [proxy, setProxy] = useState<string | null>(null);
+  const [pinterest, setPinterest] = useState('');
+  const [pexels, setPexels] = useState('');
+  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [login, setLogin] = useState<PixivLogin | null>(null);
+  const [manualCode, setManualCode] = useState('');
+  const poll = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const load = async () => {
+    setErr(null);
+    try {
+      const c = (await window.studio.api('GET', '/api/media-search/config')) as { config: MediaConfig };
+      setConfig(c.config);
+      const s = (await window.studio.api('GET', '/api/media-search/sources')) as { sources: SourceStatus[] };
+      setSources(s.sources);
+    } catch (e) {
+      setErr(errText(e, t));
+    }
+  };
+  useEffect(() => {
+    void load();
+    return () => {
+      if (poll.current) clearInterval(poll.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const save = async () => {
+    setSaveMsg(null);
+    setErr(null);
+    const patch: Record<string, unknown> = {};
+    if (proxy !== null) patch['proxy'] = proxy.trim();
+    if (pinterest.trim()) patch['pinterest'] = { cookies: pinterest.trim() };
+    if (pexels.trim()) patch['pexels'] = { apiKey: pexels.trim() };
+    if (Object.keys(patch).length === 0) return;
+    try {
+      await window.studio.api('PATCH', '/api/media-search/config', patch);
+      setPinterest('');
+      setPexels('');
+      setSaveMsg(t('settings.saved'));
+      await load();
+    } catch (e) {
+      setErr(errText(e, t));
+    }
+  };
+
+  const toggleR18G = async (v: boolean) => {
+    try {
+      await window.studio.api('PATCH', '/api/media-search/config', { pixiv: { allowR18G: v } });
+      await load();
+    } catch (e) {
+      setErr(errText(e, t));
+    }
+  };
+
+  const startPixiv = async () => {
+    setErr(null);
+    try {
+      setLogin((await window.studio.api('POST', '/api/media-search/pixiv/login')) as PixivLogin);
+      if (poll.current) clearInterval(poll.current);
+      poll.current = setInterval(() => {
+        void window.studio.api('GET', '/api/media-search/pixiv/login/status').then((s) => {
+          const st = s as PixivLogin;
+          setLogin(st);
+          if (st.state === 'success' || st.state === 'error') {
+            if (poll.current) clearInterval(poll.current);
+            if (st.state === 'success') void load();
+          }
+        });
+      }, 2000);
+    } catch (e) {
+      setErr(errText(e, t));
+    }
+  };
+
+  const submitCode = async () => {
+    if (!manualCode.trim()) return;
+    try {
+      const st = (await window.studio.api('POST', '/api/media-search/pixiv/code', { code: manualCode.trim() })) as PixivLogin;
+      setLogin(st);
+      setManualCode('');
+      if (st.state === 'success') await load();
+    } catch (e) {
+      setErr(errText(e, t));
+    }
+  };
+
+  const loginText = (s: PixivLogin): string => {
+    switch (s.state) {
+      case 'launching':
+      case 'waiting':
+        return t('media.pixivWaiting');
+      case 'exchanging':
+        return t('media.pixivExchanging');
+      case 'success':
+        return t('media.pixivSuccess');
+      case 'error':
+        return `${t('media.pixivFailed')}：${s.message ?? ''}`;
+      default:
+        return '';
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-5">
+      {err && (
+        <div className="rounded-lg px-3 py-2 text-xs" style={{ border: '1px solid var(--red)', color: 'var(--red)' }}>
+          {err}
+        </div>
+      )}
+
+      {/* 各源状态 */}
+      <div>
+        <SectionLabel text={t('media.sources')} />
+        <div className="flex flex-wrap gap-2">
+          {sources.map((s) => (
+            <span
+              key={s.id}
+              className="flex items-center gap-1.5 rounded-full px-3 py-1 text-xs"
+              style={{ border: '1px solid var(--border)' }}
+            >
+              <span className="h-2 w-2 rounded-full" style={{ background: s.ok ? 'var(--green)' : 'var(--dim)' }} />
+              {s.id}
+              {!s.ok && (
+                <span style={{ color: 'var(--dim)' }}>
+                  ({s.reason === 'needs-login' ? t('media.needsLogin') : t('media.needsKey')})
+                </span>
+              )}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* Pixiv */}
+      <div>
+        <SectionLabel text="Pixiv" />
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-3">
+            <MiniBtn
+              label={config?.pixivLoggedIn ? t('media.pixivRelogin') : t('media.pixivLogin')}
+              disabled={login?.state === 'waiting' || login?.state === 'exchanging'}
+              onClick={() => void startPixiv()}
+            />
+            {config?.pixivLoggedIn && (
+              <span className="text-xs" style={{ color: 'var(--green)' }}>
+                ✓ {t('media.pixivLoggedIn')}
+              </span>
+            )}
+          </div>
+          {login && login.state !== 'idle' && (
+            <div className="text-xs" style={{ color: 'var(--dim)' }}>
+              {loginText(login)}
+            </div>
+          )}
+          {(login?.state === 'waiting' || login?.state === 'error') && (
+            <div className="flex items-center gap-2">
+              <input
+                value={manualCode}
+                onChange={(e) => setManualCode(e.target.value)}
+                placeholder={t('media.manualCode')}
+                className={settingsInput}
+                style={settingsInputStyle}
+              />
+              <MiniBtn label={t('media.submitCode')} disabled={!manualCode.trim()} onClick={() => void submitCode()} />
+            </div>
+          )}
+          {login?.loginUrl && login.state === 'error' && (
+            <a onClick={() => login.loginUrl && void window.studio.openExternal(login.loginUrl)} className="cursor-pointer text-xs" style={{ color: 'var(--blue)' }}>
+              {t('media.openLoginUrl')} ↗
+            </a>
+          )}
+          <label className="flex cursor-pointer items-center gap-2 text-xs" style={{ color: 'var(--dim)' }}>
+            <input type="checkbox" checked={config?.pixivAllowR18G ?? false} onChange={(e) => void toggleR18G(e.target.checked)} />
+            {t('media.allowR18G')}
+          </label>
+        </div>
+      </div>
+
+      {/* 代理与凭证 */}
+      <div>
+        <SectionLabel text={t('media.credentials')} />
+        <div className="flex max-w-xl flex-col gap-3">
+          <Field label={t('media.proxy')}>
+            <input
+              value={proxy ?? config?.proxy ?? ''}
+              onChange={(e) => setProxy(e.target.value)}
+              placeholder={t('media.proxyPlaceholder')}
+              className={settingsInput}
+              style={settingsInputStyle}
+            />
+          </Field>
+          <Field label={t('media.pinterestCookies')} configured={!!config?.pinterestHasCookies}>
+            <textarea
+              value={pinterest}
+              onChange={(e) => setPinterest(e.target.value)}
+              placeholder="csrftoken=...; _pinterest_sess=..."
+              rows={2}
+              className={settingsInput}
+              style={settingsInputStyle}
+            />
+          </Field>
+          <Field label={t('media.pexelsKey')} configured={!!config?.pexelsHasKey}>
+            <input value={pexels} onChange={(e) => setPexels(e.target.value)} className={settingsInput} style={settingsInputStyle} />
+          </Field>
+          <div className="flex items-center justify-end gap-3">
+            {saveMsg && (
+              <span className="text-xs" style={{ color: 'var(--dim)' }}>
+                {saveMsg}
+              </span>
+            )}
+            <MiniBtn label={t('settings.save')} accent onClick={() => void save()} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, configured, children }: { label: string; configured?: boolean; children: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <label className="flex flex-col gap-1 text-xs" style={{ color: 'var(--dim)' }}>
+      <span className="flex items-center gap-2">
+        {label}
+        {configured && <span style={{ color: 'var(--green)' }}>{t('settings.configured')}</span>}
+      </span>
+      {children}
+    </label>
   );
 }
 
