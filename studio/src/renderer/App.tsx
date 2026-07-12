@@ -875,6 +875,8 @@ function SettingsView() {
       </div>
       {tab === 'media' ? (
         <MediaSettings />
+      ) : tab === 'video' ? (
+        <VideoSettings />
       ) : (
         <div className="rounded-xl p-4" style={{ background: 'var(--panel)', border: '1px solid var(--border)' }}>
           <div className="flex items-center gap-2 text-sm font-semibold">
@@ -1130,6 +1132,318 @@ function MediaSettings() {
             )}
             <MiniBtn label={t('settings.save')} accent onClick={() => void save()} />
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface ToolJob {
+  state: 'downloading' | 'extracting' | 'error' | 'done';
+  file?: string;
+  url?: string;
+  progress?: number;
+  downloadedBytes?: number;
+  totalBytes?: number;
+  speedBps?: number;
+  message?: string;
+}
+interface ToolStatus {
+  id: string;
+  installed: boolean;
+  version?: string | null;
+  defaultUrl?: string;
+  job?: ToolJob | null;
+}
+interface MediaConfigTools {
+  toolsYtdlpUrl?: string;
+  toolsFfmpegUrl?: string;
+  bilibiliHasCookies?: boolean;
+}
+
+function fmtBytes(n: number): string {
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(2)} GB`;
+  if (n >= 1024 ** 2) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+  return `${(n / 1024).toFixed(0)} KB`;
+}
+
+function VideoSettings() {
+  const { t } = useI18n();
+  const [tools, setTools] = useState<ToolStatus[]>([]);
+  const [latestYtdlp, setLatestYtdlp] = useState<string | null>(null);
+  const [cfg, setCfg] = useState<MediaConfigTools | null>(null);
+  const [ytdlpUrl, setYtdlpUrl] = useState<string | null>(null);
+  const [ffmpegUrl, setFfmpegUrl] = useState<string | null>(null);
+  const [mirrorMsg, setMirrorMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [bili, setBili] = useState<PixivLogin | null>(null);
+  const [biliManual, setBiliManual] = useState(false);
+  const [biliCookies, setBiliCookies] = useState('');
+  const [biliMsg, setBiliMsg] = useState<string | null>(null);
+  const poll = useRef<ReturnType<typeof setInterval> | null>(null);
+  const biliPoll = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const loadStatus = async () => {
+    const s = (await window.studio.api('GET', '/api/tools/status')) as { tools: ToolStatus[] };
+    setTools(s.tools);
+    return s.tools;
+  };
+  const loadAll = async () => {
+    setErr(null);
+    try {
+      await loadStatus();
+      const l = (await window.studio.api('GET', '/api/tools/latest')) as { latest: { ytdlp?: string } };
+      setLatestYtdlp(l.latest.ytdlp ?? null);
+      const c = (await window.studio.api('GET', '/api/media-search/config')) as { config: MediaConfigTools };
+      setCfg(c.config);
+    } catch (e) {
+      setErr(errText(e, t));
+    }
+  };
+  useEffect(() => {
+    void loadAll();
+    return () => {
+      if (poll.current) clearInterval(poll.current);
+      if (biliPoll.current) clearInterval(biliPoll.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const anyRunning = (ts: ToolStatus[]) => ts.some((tl) => tl.job && (tl.job.state === 'downloading' || tl.job.state === 'extracting'));
+  const startInstall = async (id: string) => {
+    setErr(null);
+    try {
+      await window.studio.api('POST', `/api/tools/${id}/install`);
+      if (poll.current) clearInterval(poll.current);
+      poll.current = setInterval(() => {
+        void loadStatus().then((ts) => {
+          if (!anyRunning(ts) && poll.current) {
+            clearInterval(poll.current);
+            poll.current = null;
+          }
+        });
+      }, 1000);
+    } catch (e) {
+      setErr(errText(e, t));
+    }
+  };
+
+  const saveMirrors = async () => {
+    setMirrorMsg(null);
+    try {
+      await window.studio.api('PATCH', '/api/media-search/config', {
+        tools: {
+          ...(ytdlpUrl !== null ? { ytdlpUrl: ytdlpUrl.trim() } : {}),
+          ...(ffmpegUrl !== null ? { ffmpegUrl: ffmpegUrl.trim() } : {}),
+        },
+      });
+      setMirrorMsg(t('settings.saved'));
+      await loadAll();
+    } catch (e) {
+      setMirrorMsg(errText(e, t));
+    }
+  };
+
+  const startBili = async () => {
+    setErr(null);
+    try {
+      setBili((await window.studio.api('POST', '/api/media-search/bilibili/login')) as PixivLogin);
+      if (biliPoll.current) clearInterval(biliPoll.current);
+      biliPoll.current = setInterval(() => {
+        void window.studio.api('GET', '/api/media-search/bilibili/login/status').then((s) => {
+          const st = s as PixivLogin;
+          setBili(st);
+          if (st.state === 'success' || st.state === 'error') {
+            if (biliPoll.current) clearInterval(biliPoll.current);
+            if (st.state === 'success') void loadAll();
+          }
+        });
+      }, 2000);
+    } catch (e) {
+      setErr(errText(e, t));
+    }
+  };
+
+  const saveBiliCookies = async () => {
+    if (!biliCookies.trim()) return;
+    setBiliMsg(null);
+    try {
+      await window.studio.api('PATCH', '/api/media-search/config', { bilibili: { cookies: biliCookies.trim() } });
+      setBiliCookies('');
+      setBiliMsg(t('settings.saved'));
+      await loadAll();
+    } catch (e) {
+      setBiliMsg(errText(e, t));
+    }
+  };
+
+  const byId = (id: string) => tools.find((tl) => tl.id === id);
+
+  return (
+    <div className="flex flex-col gap-5">
+      <p className="text-xs" style={{ color: 'var(--dim)' }}>
+        {t('video.intro')}
+      </p>
+      {err && (
+        <div className="rounded-lg px-3 py-2 text-xs" style={{ border: '1px solid var(--red)', color: 'var(--red)' }}>
+          {err}
+        </div>
+      )}
+
+      {/* 工具行 */}
+      <div className="flex flex-col gap-2">
+        {tools.map((tool) => {
+          const job = tool.job ?? null;
+          const running = !!job && (job.state === 'downloading' || job.state === 'extracting');
+          const latest = tool.id === 'yt-dlp' ? latestYtdlp : null;
+          const updatable = tool.installed && latest && tool.version && tool.version !== latest;
+          const knownTotal = (job?.totalBytes ?? 0) > 0;
+          return (
+            <div key={tool.id} className="flex flex-col gap-1.5 rounded-xl p-3" style={{ background: 'var(--panel)', border: '1px solid var(--border)' }}>
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full" style={{ background: tool.installed ? 'var(--green)' : 'var(--dim)' }} />
+                <span className="text-sm font-semibold">{tool.id}</span>
+                <span className="text-[11px]" style={{ color: 'var(--dim)' }}>
+                  {tool.installed ? `${t('video.installed')} ${tool.version ?? '?'}` : t('video.notInstalled')}
+                  {latest && `（${t('video.latest')} ${latest}）`}
+                </span>
+                {updatable && (
+                  <span className="rounded-md px-1.5 text-[10px]" style={{ background: 'var(--chip)', color: 'var(--blue)' }}>
+                    {t('video.updateAvailable')}
+                  </span>
+                )}
+                <span className="ml-auto">
+                  <MiniBtn
+                    label={tool.installed ? t('video.update') : t('video.install')}
+                    accent={!tool.installed}
+                    disabled={running}
+                    onClick={() => void startInstall(tool.id)}
+                  />
+                </span>
+              </div>
+              {running && job && (
+                <div className="flex flex-col gap-1">
+                  <div className="text-[11px]" style={{ color: 'var(--dim)' }}>
+                    {job.state === 'extracting' ? t('video.extracting') : `${t('video.downloading')} ${job.file ?? ''}`}
+                  </div>
+                  {job.state === 'downloading' && (
+                    <>
+                      <div className="h-1 w-full overflow-hidden rounded-full" style={{ background: 'var(--panel3)' }}>
+                        <div
+                          className="h-full"
+                          style={{ background: 'var(--blue)', width: knownTotal ? `${job.progress ?? 0}%` : '33%' }}
+                        />
+                      </div>
+                      <div className="flex justify-between text-[11px]" style={{ color: 'var(--dim)' }}>
+                        <span>
+                          {fmtBytes(job.downloadedBytes ?? 0)}
+                          {knownTotal && ` / ${fmtBytes(job.totalBytes!)} (${job.progress}%)`}
+                        </span>
+                        <span>{job.speedBps !== undefined ? `${fmtBytes(job.speedBps)}/s` : t('video.connecting')}</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+              {job?.state === 'error' && (
+                <div className="text-[11px]" style={{ color: 'var(--red)' }}>
+                  {t('video.installFailed')}：{job.message ?? ''}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* 镜像源 */}
+      <div>
+        <SectionLabel text={t('video.mirrorTitle')} />
+        <p className="mb-2 text-[11px]" style={{ color: 'var(--dim)' }}>
+          {t('video.mirrorHint')}
+        </p>
+        <div className="flex max-w-xl flex-col gap-3">
+          <Field label={t('video.mirrorYtdlp')}>
+            <input
+              value={ytdlpUrl ?? cfg?.toolsYtdlpUrl ?? ''}
+              onChange={(e) => setYtdlpUrl(e.target.value)}
+              placeholder={byId('yt-dlp')?.defaultUrl ?? ''}
+              className={settingsInput}
+              style={settingsInputStyle}
+            />
+          </Field>
+          <Field label={t('video.mirrorFfmpeg')}>
+            <input
+              value={ffmpegUrl ?? cfg?.toolsFfmpegUrl ?? ''}
+              onChange={(e) => setFfmpegUrl(e.target.value)}
+              placeholder={byId('ffmpeg')?.defaultUrl ?? ''}
+              className={settingsInput}
+              style={settingsInputStyle}
+            />
+          </Field>
+          <div className="flex items-center justify-end gap-3">
+            {mirrorMsg && (
+              <span className="text-xs" style={{ color: 'var(--dim)' }}>
+                {mirrorMsg}
+              </span>
+            )}
+            <MiniBtn label={t('settings.save')} accent disabled={ytdlpUrl === null && ffmpegUrl === null} onClick={() => void saveMirrors()} />
+          </div>
+        </div>
+      </div>
+
+      {/* B站登录 */}
+      <div>
+        <SectionLabel text={t('video.biliTitle')} />
+        <p className="mb-2 text-[11px]" style={{ color: 'var(--dim)' }}>
+          {t('video.biliHint')}
+        </p>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-3">
+            <MiniBtn
+              label={cfg?.bilibiliHasCookies ? t('video.biliRelogin') : t('video.biliLogin')}
+              disabled={bili?.state === 'waiting' || bili?.state === 'exchanging'}
+              onClick={() => void startBili()}
+            />
+            {cfg?.bilibiliHasCookies && (
+              <span className="text-xs" style={{ color: 'var(--green)' }}>
+                ✓ {t('settings.configured')}
+              </span>
+            )}
+          </div>
+          {bili && bili.state !== 'idle' && (
+            <div className="text-xs" style={{ color: 'var(--dim)' }}>
+              {bili.state === 'waiting' || bili.state === 'launching'
+                ? t('video.biliWaiting')
+                : bili.state === 'exchanging'
+                  ? t('video.biliSaving')
+                  : bili.state === 'success'
+                    ? t('video.biliSuccess')
+                    : `${t('video.biliFailed')}：${bili.message ?? ''}`}
+            </div>
+          )}
+          <button onClick={() => setBiliManual((v) => !v)} className="self-start text-xs" style={{ color: 'var(--dim)' }}>
+            {t('video.biliManualToggle')}
+          </button>
+          {biliManual && (
+            <div className="flex max-w-xl flex-col gap-2">
+              <textarea
+                value={biliCookies}
+                onChange={(e) => setBiliCookies(e.target.value)}
+                placeholder="buvid3=...; SESSDATA=...; bili_jct=..."
+                rows={2}
+                className={settingsInput}
+                style={settingsInputStyle}
+              />
+              <div className="flex items-center justify-end gap-3">
+                {biliMsg && (
+                  <span className="text-xs" style={{ color: 'var(--dim)' }}>
+                    {biliMsg}
+                  </span>
+                )}
+                <MiniBtn label={t('settings.save')} accent disabled={!biliCookies.trim()} onClick={() => void saveBiliCookies()} />
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
