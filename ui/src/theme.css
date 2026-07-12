@@ -276,7 +276,8 @@
 .ui-toggle[aria-checked='true']::after { left: 21px; }
 
 .ui-seg {
-  display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--r-pill); border: 1px solid var(--border);
+  display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 3px; gap: 2px;
+  border-radius: var(--r-md); border: 1px solid var(--border);
   background: var(--glass-2); backdrop-filter: blur(12px);
 }
 .ui-seg button {

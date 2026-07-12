@@ -205,14 +205,14 @@ export function AgentPromptsPanel(_props: PanelProps) {
   return (
     <div className="h-full flex flex-col text-xs text-(--text)">
       {/* 顶栏 */}
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md flex-wrap">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md">
         <Segmented
           value={layer}
           onChange={setLayer}
           options={LAYER_IDS.map((l) => ({ value: l, label: t(`agentprompts.layer.${l}`) }))}
         />
         <span className="text-(--text-dim)">{t('agentprompts.editLayer')}</span>
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
           <Button size="sm" icon="ri-upload-2-line" onClick={() => importRef.current?.click()}>
             {t('agentprompts.import')}
           </Button>
