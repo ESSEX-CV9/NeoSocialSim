@@ -62,6 +62,8 @@ const M: Messages = {
     'headers.value': '值',
     'headers.add': '+ 加请求头',
     'defaults.summary': '供应商默认参数（该供应商全部模型的默认，模型级可覆盖）',
+    'params.common': '常用参数',
+    'params.advanced': '更多参数',
     'models.label': '模型（{n}）',
     'models.fetch': '拉取模型',
     'models.manualAdd': '+ 手动添加',
@@ -200,6 +202,8 @@ const M: Messages = {
     'headers.value': 'Value',
     'headers.add': '+ Add header',
     'defaults.summary': 'Provider default params (defaults for all its models; overridable per model)',
+    'params.common': 'Common params',
+    'params.advanced': 'More params',
     'models.label': 'Models ({n})',
     'models.fetch': 'Fetch models',
     'models.manualAdd': '+ Add manually',
@@ -348,24 +352,35 @@ function ParamsEditor({ value, onChange, t }: { value: LlmCallParams | undefined
       onChange={(e) => set({ [key]: Number(e.target.value) } as Partial<LlmCallParams>)}
     />
   );
+  const effortRow = row(
+    'reasoningEffort',
+    t('param.effort'),
+    <select className={input} value={p.reasoningEffort ?? 'medium'} onChange={(e) => set({ reasoningEffort: e.target.value as LlmReasoningEffort })}>
+      {EFFORTS.map((v) => <option key={v} value={v}>{v}</option>)}
+    </select>,
+    'medium',
+    t('param.effortTitle'),
+  );
   return (
-    <div className="space-y-1.5">
-      {row('stream', t('param.stream'), <span className={lbl}>{t('param.streamOn')}</span>, true, t('param.streamTitle'))}
-      {row('timeoutMs', t('param.timeout'), num('timeoutMs', 1000, 1000), 120000)}
-      {row('maxRetries', t('param.retries'), num('maxRetries', 1, 0, 5), 2, t('param.retriesTitle'))}
-      {row('temperature', t('param.temp'), num('temperature', 0.1, 0, 2), 1)}
-      {row('topP', 'Top-P', num('topP', 0.05, 0, 1), 1)}
-      {row('maxOutputTokens', t('param.maxOut'), num('maxOutputTokens', 256, 1), 4096, t('param.maxOutTitle'))}
-      {row(
-        'reasoningEffort',
-        t('param.effort'),
-        <select className={input} value={p.reasoningEffort ?? 'medium'} onChange={(e) => set({ reasoningEffort: e.target.value as LlmReasoningEffort })}>
-          {EFFORTS.map((v) => <option key={v} value={v}>{v}</option>)}
-        </select>,
-        'medium',
-        t('param.effortTitle'),
-      )}
-      {row('strictTools', t('param.strict'), <span className={lbl}>{t('param.strictOn')}</span>, true)}
+    <div className="space-y-2">
+      {/* 常用参数：凸显（accent 淡框），第一时间看到改——流式 / 思考强度 / 输出长度（#13）。 */}
+      <div className="rounded-lg p-2 space-y-1.5" style={{ border: '1px solid color-mix(in oklab, var(--accent) 40%, transparent)', background: 'color-mix(in oklab, var(--accent) 7%, transparent)' }}>
+        <div className="text-[11px] font-semibold text-(--accent)">{t('params.common')}</div>
+        {row('stream', t('param.stream'), <span className={lbl}>{t('param.streamOn')}</span>, true, t('param.streamTitle'))}
+        {effortRow}
+        {row('maxOutputTokens', t('param.maxOut'), num('maxOutputTokens', 256, 1), 4096, t('param.maxOutTitle'))}
+      </div>
+      {/* 其余参数：折叠减噪。 */}
+      <details>
+        <summary className={`${lbl} cursor-pointer`}>{t('params.advanced')}</summary>
+        <div className="mt-1.5 space-y-1.5">
+          {row('timeoutMs', t('param.timeout'), num('timeoutMs', 1000, 1000), 120000)}
+          {row('maxRetries', t('param.retries'), num('maxRetries', 1, 0, 5), 2, t('param.retriesTitle'))}
+          {row('temperature', t('param.temp'), num('temperature', 0.1, 0, 2), 1)}
+          {row('topP', 'Top-P', num('topP', 0.05, 0, 1), 1)}
+          {row('strictTools', t('param.strict'), <span className={lbl}>{t('param.strictOn')}</span>, true)}
+        </div>
+      </details>
     </div>
   );
 }
@@ -456,7 +471,6 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
   const [busy, setBusy] = useState(false);
   const [showKey, setShowKey] = useState(false);
   const [openModels, setOpenModels] = useState<Set<string>>(new Set());
-  const [showDefaults, setShowDefaults] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [pickModels, setPickModels] = useState<{ providerId: string; fetched: string[] } | null>(null);
   const [testing, setTesting] = useState(false);
@@ -836,12 +850,13 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
                 </div>
               </details>
 
-              <details open={showDefaults} onToggle={(e) => setShowDefaults((e.target as HTMLDetailsElement).open)}>
-                <summary className={`${lbl} cursor-pointer`}>{t('defaults.summary')}</summary>
-                <div className="mt-1.5 rounded-lg bg-(--card) border border-(--border) p-2">
+              {/* 供应商默认参数：直接铺开（不折叠），常用参数第一时间可见可改（#13）。 */}
+              <div>
+                <div className={`${lbl} mb-1.5`}>{t('defaults.summary')}</div>
+                <div className="rounded-lg bg-(--card) border border-(--border) p-2">
                   <ParamsEditor value={provider.defaults} onChange={(d) => setProvider(provider.id, { defaults: d })} t={t} />
                 </div>
-              </details>
+              </div>
 
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
