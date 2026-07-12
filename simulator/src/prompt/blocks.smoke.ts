@@ -107,6 +107,10 @@ function run(): void {
   ok(tOv[0]!.description === '新说明' && tOv[1]!.description === '别的', '工具 description 按名覆盖、其余不动');
   ok(JSON.stringify(tOv[0]!.input_schema) === JSON.stringify(tools[0]!.input_schema), '工具 schema 不受覆盖影响');
   ok(applyToolOverrides(tools) === tools, '无 ov 时工具原样返回');
+  // 启用/禁用（清单 #17）：enabled=false 从工具面剔除、其余保留；undefined/true 保留
+  const tTog = applyToolOverrides(tools, { tools: { search_media: { enabled: false } } });
+  ok(tTog.length === 1 && tTog[0]!.name === 'attach_media', 'enabled:false 从工具面剔除该工具');
+  ok(applyToolOverrides(tools, { tools: { search_media: { enabled: true } } }).length === 2, 'enabled:true 保留工具');
 
   // ── ④ renderStream / renderXml ──
   const withEmpty: PromptBlock[] = [blk('p', 'P', 'static', ''), blk('q', 'Q', 'static', 'qq'), blk('r', 'R', 'static', '')];
@@ -145,6 +149,16 @@ function run(): void {
   ok(resolveAgentOverride(cfgRoot, 'W', 'status') === undefined, '未配置的 agent 解析为 undefined');
   ok(resolveAgentOverride(cfgRoot, 'nonexist', 'ca')?.blocks?.['sys.role']?.override === 'G-role', '世界文件缺失时只用全局层');
 
+  // 核心工具保护（清单 #17）：手写禁用核心工具，解析层剥掉（常开）；非核心工具的禁用保留
+  mkdirSync(path.join(cfgRoot, 'worlds', 'W3'), { recursive: true });
+  writeFileSync(path.join(cfgRoot, 'worlds', 'W3', 'agent-prompts.json'), JSON.stringify({
+    version: 1,
+    agents: { rp_round: { tools: { submit_post: { enabled: false }, like_post: { enabled: false } } } },
+  }));
+  const rp = resolveAgentOverride(cfgRoot, 'W3', 'rp_round');
+  ok(rp?.tools?.submit_post?.enabled === undefined, '核心工具 submit_post 的禁用被解析层剥掉（常开）');
+  ok(rp?.tools?.like_post?.enabled === false, '非核心工具 like_post 的禁用保留');
+
   // ── ⑥ schema 工具元信息（覆盖面板「工具说明」列的默认值来源）──
   const schema = describeAgentPrompts();
   const caAgent = schema.agents.find((a) => a.id === 'ca')!;
@@ -152,6 +166,11 @@ function run(): void {
   ok(schema.agents.find((a) => a.id === 'status')!.tools.some((t) => t.name === 'emit_param_ops'), 'schema：Status 工具含 emit_param_ops');
   ok(schema.agents.find((a) => a.id === 'batch')!.tools.length === 2, 'schema：batch 两个提交工具');
   ok(schema.agents.every((a) => a.blocks.length > 0), 'schema：每个 agent 都有块结构');
+  // 核心工具标记（清单 #17）：产出工具标 core、非核心不标、ca 全不标
+  const rpRoundTools = schema.agents.find((a) => a.id === 'rp_round')!.tools;
+  ok(rpRoundTools.find((t) => t.name === 'submit_post')?.core === true, 'schema：核心工具 submit_post 标 core');
+  ok(rpRoundTools.find((t) => t.name === 'like_post')?.core !== true, 'schema：非核心工具 like_post 不标 core');
+  ok(schema.agents.find((a) => a.id === 'ca')!.tools.every((t) => !t.core), 'schema：CA 无核心工具（全可关）');
 
   rmSync(worldDir, { recursive: true, force: true });
 }

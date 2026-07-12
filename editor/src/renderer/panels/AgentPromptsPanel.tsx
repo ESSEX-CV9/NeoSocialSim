@@ -59,6 +59,23 @@ function setToolField(file: AgentPromptsFile, agentId: string, name: string, val
   return { ...file, agents };
 }
 
+/** 关掉/开启某工具（false=写禁用；true=删旗回落启用）。核心工具由面板锁死、调不到这。 */
+function setToolEnabled(file: AgentPromptsFile, agentId: string, name: string, enabled: boolean): AgentPromptsFile {
+  const agents = { ...file.agents };
+  const agent = { ...(agents[agentId] ?? {}) };
+  const tools = { ...(agent.tools ?? {}) };
+  const t: AgentToolOverride = { ...(tools[name] ?? {}) };
+  if (enabled) delete t.enabled;
+  else t.enabled = false;
+  if (Object.keys(t).length) tools[name] = t;
+  else delete tools[name];
+  if (Object.keys(tools).length) agent.tools = tools;
+  else delete agent.tools;
+  if (Object.keys(agent).length) agents[agentId] = agent;
+  else delete agents[agentId];
+  return { ...file, agents };
+}
+
 export function AgentPromptsPanel(_props: PanelProps) {
   const backend = window.editor.backendUrl;
   const [schema, setSchema] = useState<AgentPromptSchema | null>(null);
@@ -140,6 +157,11 @@ export function AgentPromptsPanel(_props: PanelProps) {
 
   function editTool(name: string, value: string | undefined): void {
     setFile((f) => setToolField(f, agentId, name, value));
+    setDirty(true);
+  }
+
+  function toggleTool(name: string, enabled: boolean): void {
+    setFile((f) => setToolEnabled(f, agentId, name, enabled));
     setDirty(true);
   }
 
@@ -241,9 +263,9 @@ export function AgentPromptsPanel(_props: PanelProps) {
         {userBlocks.map((b) => (
           <BlockRow key={b.key} meta={b} ov={agentOv?.blocks?.[b.key]} onEdit={edit} />
         ))}
-        {(agentSchema?.tools.length ?? 0) > 0 && <SectionTitle>工具说明（模型判断调不调、怎么调的依据）</SectionTitle>}
+        {(agentSchema?.tools.length ?? 0) > 0 && <SectionTitle>工具（关掉即不进该 agent 的工具面；核心工具常开不可关；说明是模型判断调不调的依据）</SectionTitle>}
         {agentSchema?.tools.map((t) => (
-          <ToolRow key={t.name} meta={t} ov={agentOv?.tools?.[t.name]} onEdit={editTool} />
+          <ToolRow key={t.name} meta={t} ov={agentOv?.tools?.[t.name]} onEdit={editTool} onToggle={toggleTool} />
         ))}
       </div>
     </div>
@@ -311,19 +333,38 @@ function ToolRow({
   meta,
   ov,
   onEdit,
+  onToggle,
 }: {
   meta: AgentPromptToolMeta;
   ov: AgentToolOverride | undefined;
   onEdit: (name: string, value: string | undefined) => void;
+  onToggle: (name: string, enabled: boolean) => void;
 }) {
   const [showDefault, setShowDefault] = useState(false);
   const overridden = ov?.description !== undefined;
+  const core = meta.core === true;
+  const disabled = ov?.enabled === false; // 核心工具解析层强制常开，这里也不会为 true
   return (
-    <div className={`mb-2 rounded border ${overridden ? 'border-(--blue)' : 'border-(--border)'} p-2`}>
+    <div className={`mb-2 rounded border ${disabled ? 'border-(--border) opacity-60' : overridden ? 'border-(--blue)' : 'border-(--border)'} p-2`}>
       <div className="flex items-center gap-1.5">
-        <span className="font-medium">{meta.name}</span>
-        <span className="px-1 rounded text-[10px] border border-(--border) text-(--dim)">工具说明</span>
-        {overridden && <span className="px-1 rounded text-[10px] border border-(--blue) text-(--blue)">已修改</span>}
+        <label className="flex items-center gap-1 cursor-pointer" title={core ? '核心工具·常开不可关' : disabled ? '已关闭——点击开启' : '点击关掉（不进该 agent 的工具面）'}>
+          <input
+            type="checkbox"
+            checked={!disabled}
+            disabled={core}
+            onChange={(e) => onToggle(meta.name, e.target.checked)}
+            className="cursor-pointer disabled:cursor-not-allowed"
+          />
+          <span className={`font-medium ${disabled ? 'line-through text-(--dim)' : ''}`}>{meta.name}</span>
+        </label>
+        {core ? (
+          <span className="px-1 rounded text-[10px] border border-(--border) text-(--dim)"><i className="ri-lock-line" /> 核心·常开</span>
+        ) : disabled ? (
+          <span className="px-1 rounded text-[10px] border border-(--border) text-(--dim)">已关闭</span>
+        ) : (
+          <span className="px-1 rounded text-[10px] border border-(--border) text-(--dim)">工具说明</span>
+        )}
+        {overridden && !disabled && <span className="px-1 rounded text-[10px] border border-(--blue) text-(--blue)">已修改</span>}
         {overridden && (
           <>
             <button onClick={() => onEdit(meta.name, undefined)} className="text-(--dim) hover:text-(--pink) cursor-pointer text-[10px]">
@@ -335,15 +376,17 @@ function ToolRow({
           </>
         )}
       </div>
-      {showDefault && (
-        <pre className="mt-1 p-1.5 rounded bg-(--panel2) text-(--dim) whitespace-pre-wrap break-words text-[11px]">{meta.description}</pre>
+      {!disabled && showDefault && (
+        <pre className="mt-1 p-1.5 rounded bg-(--panel2) text-(--dim) whitespace-pre-wrap wrap-break-word text-[11px]">{meta.description}</pre>
       )}
-      <Field
-        label="工具说明（直接改，改动即覆盖；参数 schema 不可改）"
-        placeholder=""
-        value={ov?.description ?? meta.description}
-        onChange={(v) => onEdit(meta.name, v === meta.description ? undefined : v)}
-      />
+      {!disabled && (
+        <Field
+          label="工具说明（直接改，改动即覆盖；参数 schema 不可改）"
+          placeholder=""
+          value={ov?.description ?? meta.description}
+          onChange={(v) => onEdit(meta.name, v === meta.description ? undefined : v)}
+        />
+      )}
     </div>
   );
 }

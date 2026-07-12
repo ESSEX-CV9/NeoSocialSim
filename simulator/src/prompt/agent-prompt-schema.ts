@@ -1,4 +1,5 @@
 import type { AgentPromptBlockMeta, AgentPromptSchema, AgentPromptToolMeta } from '@socialsim/shared';
+import { isCoreTool } from '@socialsim/shared';
 import { caSystemBlocks, caToolDefs } from '../agents/ca.js';
 import { statusSystemBlocks, statusToolDefs } from '../agents/status.js';
 import { lifeSystemBlocks, lifeToolDefs } from '../agents/life.js';
@@ -32,8 +33,8 @@ function staticBlock(key: string, label: string, stream: 'system' | 'user', defa
   return { key, label, kind: 'static', stream, defaultText };
 }
 
-function toolMetas(defs: ToolDefinition[]): AgentPromptToolMeta[] {
-  return defs.map((d) => ({ name: d.name, description: d.description }));
+function toolMetas(defs: ToolDefinition[], agentId: string): AgentPromptToolMeta[] {
+  return defs.map((d) => ({ name: d.name, description: d.description, ...(isCoreTool(agentId, d.name) ? { core: true } : {}) }));
 }
 
 export function describeAgentPrompts(): AgentPromptSchema {
@@ -51,12 +52,12 @@ export function describeAgentPrompts(): AgentPromptSchema {
 
   return {
     agents: [
-      { id: 'ca', label: 'CA 备料', tools: toolMetas(caToolDefs()), blocks: metasFrom(caSystemBlocks(), 'system') },
+      { id: 'ca', label: 'CA 备料', tools: toolMetas(caToolDefs(), 'ca'), blocks: metasFrom(caSystemBlocks(), 'system') },
       {
         id: 'rp',
         label: 'RP·半 LLM 生成',
         note: '系统提示词由角色人设/数值/上下文动态拼；可整块覆盖的静态块只有「框架前言」和「输出规则」，其余为动态块（只能前后插入）。媒体工具仅在配图/配视频注入闸开时给（search_video 只在抽中视频帖时进面）。',
-        tools: toolMetas(mediaToolDefs(true)),
+        tools: toolMetas(mediaToolDefs(true), 'rp'),
         blocks: [
           staticBlock('sys.preamble', '框架前言', 'system', ''),
           staticBlock('rp.identity', '身份', 'system', RP_IDENTITY),
@@ -70,7 +71,7 @@ export function describeAgentPrompts(): AgentPromptSchema {
         id: 'rp_round',
         label: 'RP·纯 LLM 回合',
         note: '系统提示词与「RP·半 LLM 生成」共用 rp 覆盖，此处只列回合独有的用户块。',
-        tools: toolMetas([...roundToolDefs(), ...mediaToolDefs(true)]),
+        tools: toolMetas([...roundToolDefs(), ...mediaToolDefs(true)], 'rp_round'),
         blocks: [
           anchor('context_material', '备料', 'user'),
           staticBlock('mechanics', '回合玩法', 'user', ROUND_MECHANICS),
@@ -80,7 +81,7 @@ export function describeAgentPrompts(): AgentPromptSchema {
         id: 'dm_round',
         label: '私聊回合',
         note: '系统提示词与 RP 共用 rp 覆盖（人设卡走既有下行桥，genre=私信）；此处只列私聊独有的用户块与工具。',
-        tools: toolMetas(dmToolDefs()),
+        tools: toolMetas(dmToolDefs(), 'dm_round'),
         blocks: [
           anchor('context_material', '备料', 'user'),
           anchor('conversation', '会话记录', 'user'),
@@ -90,7 +91,7 @@ export function describeAgentPrompts(): AgentPromptSchema {
       {
         id: 'status',
         label: 'Status 回写',
-        tools: toolMetas(statusToolDefs()),
+        tools: toolMetas(statusToolDefs(), 'status'),
         blocks: [
           ...metasFrom(statusSystemBlocks(), 'system'),
           staticBlock('tools_hint', '工具引导', 'user', ''),
@@ -98,14 +99,14 @@ export function describeAgentPrompts(): AgentPromptSchema {
             'Report your judgement through emit_param_ops. If nothing meaningfully changed, submit an empty ops list.'),
         ],
       },
-      { id: 'life', label: '生活推演', tools: toolMetas(lifeToolDefs()), blocks: metasFrom(lifeSystemBlocks(), 'system') },
-      { id: 'batch', label: '批量生成', tools: toolMetas(batchToolDefs()), blocks: metasFrom(batchSystemBlocks(), 'system') },
-      { id: 'reply_batch', label: '回复现写批', tools: toolMetas(replyBatchToolDefs()), blocks: metasFrom(replyBatchSystemBlocks(), 'system') },
+      { id: 'life', label: '生活推演', tools: toolMetas(lifeToolDefs(), 'life'), blocks: metasFrom(lifeSystemBlocks(), 'system') },
+      { id: 'batch', label: '批量生成', tools: toolMetas(batchToolDefs(), 'batch'), blocks: metasFrom(batchSystemBlocks(), 'system') },
+      { id: 'reply_batch', label: '回复现写批', tools: toolMetas(replyBatchToolDefs(), 'reply_batch'), blocks: metasFrom(replyBatchSystemBlocks(), 'system') },
       {
         id: 'story',
         label: '剧情推演',
         note: 'research.* 块是它派出的研究助理子循环的系统提示词（同一覆盖配置生效）。',
-        tools: toolMetas(storyToolDefs()),
+        tools: toolMetas(storyToolDefs(), 'story'),
         blocks: [...metasFrom(storySystemBlocks(), 'system'), ...metasFrom(storyResearchBlocks(), 'system')],
       },
     ],

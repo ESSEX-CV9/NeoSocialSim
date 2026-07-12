@@ -19,9 +19,11 @@ export interface AgentBlockOverride {
   after?: string;
 }
 
-/** 一个工具的覆盖：只改说明文字，参数 schema 是执行契约不可改。 */
+/** 一个工具的覆盖：改说明文字 + 启用/禁用（参数 schema 是执行契约不可改）。 */
 export interface AgentToolOverride {
   description?: string;
+  /** false = 作者关掉该工具（从该 agent 的工具面移除）；缺省/true = 启用。核心工具（CORE_TOOLS）不可关。 */
+  enabled?: boolean;
 }
 
 /** 某 agent 上下文的全部覆盖。 */
@@ -48,6 +50,26 @@ export interface AgentPromptsFile {
 export const AGENT_PROMPT_IDS = ['ca', 'rp', 'rp_round', 'dm_round', 'status', 'life', 'batch', 'reply_batch', 'story'] as const;
 export type AgentPromptId = (typeof AGENT_PROMPT_IDS)[number];
 
+/**
+ * 核心工具（清单 #17，用户拍板「只锁产出工具」）：每个 agent「没了就干不成活」的产出工具，作者不可关，
+ * 防止把 agent 误配成空转。其余工具（检索 / 媒体 / 赞 / 关注 / 转发 / 意向 / 研究等）作者可自由开关。
+ * 编辑器据此锁勾选、模拟器据此在解析层剥掉对核心工具的禁用（手改 JSON 也炸不了）。
+ */
+export const CORE_TOOLS: Record<string, readonly string[]> = {
+  rp_round: ['submit_post', 'submit_reply', 'submit_quote', 'decline'],
+  dm_round: ['send_dm', 'decline'],
+  status: ['emit_param_ops'],
+  batch: ['submit_inventory', 'submit_package'],
+  reply_batch: ['submit_replies'],
+  story: ['add_narrative_event'],
+  // ca / life / rp（半 LLM 只有媒体助手）无锁定工具——全可关。
+};
+
+/** 该 agent 的某工具是不是核心（不可关）。 */
+export function isCoreTool(agentId: string, toolName: string): boolean {
+  return (CORE_TOOLS[agentId] ?? []).includes(toolName);
+}
+
 // ─── 覆盖面板用的块结构 schema（模拟器按内置默认块产出，编辑器面板列「默认」列）───
 
 /** 一块的元信息 + 内置默认正文（静态块有默认文、动态块为空=数据驱动）。 */
@@ -64,6 +86,8 @@ export interface AgentPromptBlockMeta {
 export interface AgentPromptToolMeta {
   name: string;
   description: string;
+  /** 核心工具（不可关，见 CORE_TOOLS）。面板据此锁勾选。 */
+  core?: boolean;
 }
 
 /** 一个 agent 上下文的块与工具结构。 */

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { AgentBlockOverride, AgentPromptOverride, AgentPromptsFile, AgentToolOverride } from '@socialsim/shared';
+import { CORE_TOOLS } from '@socialsim/shared';
 import { logger } from '../logger.js';
 
 /**
@@ -67,7 +68,11 @@ export function mergeAgentOverride(
     const tools: Record<string, AgentToolOverride> = {};
     for (const n of toolNames) {
       const desc = pick(w?.tools?.[n]?.description, g?.tools?.[n]?.description);
-      if (desc !== undefined) tools[n] = { description: desc };
+      const enabled = pick(w?.tools?.[n]?.enabled, g?.tools?.[n]?.enabled);
+      const t: AgentToolOverride = {};
+      if (desc !== undefined) t.description = desc;
+      if (enabled !== undefined) t.enabled = enabled;
+      if (Object.keys(t).length) tools[n] = t;
     }
     if (Object.keys(tools).length) out.tools = tools;
   }
@@ -92,5 +97,14 @@ export function resolveAgentOverride(
 ): AgentPromptOverride | undefined {
   const g = readFileSafe(globalAgentPromptsPath(dataDir))?.agents?.[agentId];
   const w = readFileSafe(worldAgentPromptsPath(dataDir, worldId))?.agents?.[agentId];
-  return mergeAgentOverride(g, w);
+  const merged = mergeAgentOverride(g, w);
+  // 核心工具保护（清单 #17）：解析层剥掉对核心工具的禁用——手改 JSON 关了核心工具也炸不了 agent。
+  if (merged?.tools) {
+    for (const name of CORE_TOOLS[agentId] ?? []) {
+      const t = merged.tools[name];
+      if (t?.enabled === false) delete t.enabled;
+      if (t && Object.keys(t).length === 0) delete merged.tools[name];
+    }
+  }
+  return merged;
 }

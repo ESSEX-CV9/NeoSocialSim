@@ -79,10 +79,13 @@ export function applyPromptOverrides(
 export function applyToolOverrides(tools: ToolDefinition[], ov?: AgentPromptOverride): ToolDefinition[] {
   if (!ov?.tools) return tools;
   const tmap = ov.tools;
-  return tools.map((t) => {
-    const o = tmap[t.name];
-    return o?.description != null ? { ...t, description: o.description } : t;
-  });
+  // 先剔掉被作者关掉的工具（enabled === false；核心工具的禁用已在 resolveAgentOverride 解析层剥除），再套说明覆盖。
+  return tools
+    .filter((t) => tmap[t.name]?.enabled !== false)
+    .map((t) => {
+      const o = tmap[t.name];
+      return o?.description != null ? { ...t, description: o.description } : t;
+    });
 }
 
 /**
