@@ -51,6 +51,14 @@ export class AdminController {
     reply.send({ ok: true });
   };
 
+  setPassword = async (
+    req: FastifyRequest<{ Params: { id: string }; Body: { password: string } }>,
+    reply: FastifyReply,
+  ) => {
+    this.service.setUserPassword(Number(req.params.id), req.body.password);
+    reply.send({ ok: true });
+  };
+
   bulkImport = async (
     req: FastifyRequest<{
       Body: {

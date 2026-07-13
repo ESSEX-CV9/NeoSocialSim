@@ -20,15 +20,14 @@ interface Knob {
   coming?: string;
 }
 
+// 注：「参数与调参」「真人玩家」已提为独立面板（调参→搭世界工作区左栏；真人玩家→建角色工作区与角色同区两标签）。
 const KNOBS: Knob[] = [
   { key: 'lore', icon: 'ri-booklet-line', panel: 'lore' },
   { key: 'pools', icon: 'ri-stack-line', panel: 'pools' },
   { key: 'roster', icon: 'ri-group-2-line', panel: 'roster' },
   { key: 'media', icon: 'ri-image-2-line', panel: 'media' },
-  { key: 'paramsTuning', icon: 'ri-sliders-line', panel: 'params-tuning' },
   { key: 'topics', icon: 'ri-hashtag', panel: 'topics' },
   { key: 'factions', icon: 'ri-sword-line', panel: 'factions' },
-  { key: 'aura', icon: 'ri-user-star-line', panel: 'aura' },
 ];
 
 export function WorldSetupHub(_props: PanelProps) {

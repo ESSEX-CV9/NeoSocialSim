@@ -8,6 +8,62 @@ import type { SerializedDockview } from "dockview-react";
  * 注：orientation 等字段是 dockview 枚举，此处为纯 JSON 字面量，故整体 as 转型（运行时值正确，fromJSON 接受）。
  */
 export const DEFAULT_LAYOUTS = ({
+  "world": {
+    "grid": {
+      "root": {
+        "type": "branch",
+        "data": [
+          {
+            "type": "leaf",
+            "data": {
+              "views": [
+                "world:0:worldSetup"
+              ],
+              "activeView": "world:0:worldSetup",
+              "id": "1"
+            },
+            "size": 693
+          },
+          {
+            "type": "leaf",
+            "data": {
+              "views": [
+                "world:1:params-tuning"
+              ],
+              "activeView": "world:1:params-tuning",
+              "id": "2"
+            },
+            "size": 693
+          }
+        ],
+        "size": 929
+      },
+      "width": 1386,
+      "height": 929,
+      "orientation": "HORIZONTAL"
+    },
+    "panels": {
+      "world:0:worldSetup": {
+        "id": "world:0:worldSetup",
+        "contentComponent": "editorPanel",
+        "params": {
+          "labelKey": "col.worldSetup",
+          "special": "worldSetup"
+        },
+        "title": "世界设置"
+      },
+      "world:1:params-tuning": {
+        "id": "world:1:params-tuning",
+        "contentComponent": "editorPanel",
+        "params": {
+          "labelKey": "col.paramsTuning",
+          "panelId": "params-tuning"
+        },
+        "title": "参数与调参"
+      }
+    },
+    "activeGroup": "1"
+  },
   "schedule": {
     "grid": {
       "root": {
@@ -266,7 +322,8 @@ export const DEFAULT_LAYOUTS = ({
                 "type": "leaf",
                 "data": {
                   "views": [
-                    "npc:0:npc"
+                    "npc:0:npc",
+                    "npc:0:tab0:aura"
                   ],
                   "activeView": "npc:0:npc",
                   "id": "5"
@@ -315,6 +372,16 @@ export const DEFAULT_LAYOUTS = ({
           "panelId": "npc"
         },
         "title": "角色"
+      },
+      "npc:0:tab0:aura": {
+        "id": "npc:0:tab0:aura",
+        "contentComponent": "editorPanel",
+        "tabComponent": "props.defaultTabComponent",
+        "params": {
+          "labelKey": "col.player",
+          "panelId": "aura"
+        },
+        "title": "真人玩家"
       },
       "npc:2:graph": {
         "id": "npc:2:graph",

@@ -135,6 +135,57 @@ function ProfileEditor({ backend, handle }: { backend: string; handle: string })
   );
 }
 
+/** 改某账号密码（内联展开）：输入新密码（≥6 位）→ 代理 admin 绝对写入。 */
+function PasswordEditor({ backend, userId, onDone }: { backend: string; userId: number; onDone: () => void }) {
+  const { t } = useI18n();
+  const [pw, setPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const submit = async (): Promise<void> => {
+    if (pw.length < 6) { setMsg({ ok: false, text: t('aura.password.min') }); return; }
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch(`${backend}/api/players/${userId}/password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pw }),
+      });
+      if (!r.ok) {
+        const j = (await r.json().catch(() => ({}))) as { error?: { message?: string } | string };
+        const em = typeof j.error === 'string' ? j.error : j.error?.message;
+        setMsg({ ok: false, text: em ?? t('aura.password.fail', { status: r.status }) });
+        return;
+      }
+      setPw('');
+      setMsg({ ok: true, text: t('aura.password.done') });
+    } catch (e) {
+      setMsg({ ok: false, text: String(e instanceof Error ? e.message : e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-2 border-l-2 border-(--border) pl-2 py-1">
+      <input
+        type="password"
+        value={pw}
+        onChange={(e) => setPw(e.target.value)}
+        placeholder={t('aura.password.ph')}
+        className="ui-input w-56"
+        onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }}
+      />
+      <Button size="sm" variant="primary" disabled={busy || pw.length < 6} onClick={() => void submit()}>
+        {busy ? t('aura.password.saving') : t('aura.password.save')}
+      </Button>
+      <Button size="sm" variant="ghost" onClick={onDone}>{t('aura.password.close')}</Button>
+      {msg && <span className={`text-[11px] ${msg.ok ? 'text-(--good)' : 'text-(--crit)'}`}>{msg.text}</span>}
+    </div>
+  );
+}
+
 /** 建真人账号表单：handle / 昵称 / 密码（可留空自动生成）。建成即回调刷新，并回显密码。 */
 function CreatePlayer({ backend, onCreated }: { backend: string; onCreated: (handle: string) => void }) {
   const { t } = useI18n();
@@ -208,6 +259,7 @@ export function AuraPanel(_props: PanelProps) {
   const [err, setErr] = useState<string | null>(null);
   const [expandedProfile, setExpandedProfile] = useState<string | null>(null);
   const [expandedIdentity, setExpandedIdentity] = useState<string | null>(null);
+  const [expandedPassword, setExpandedPassword] = useState<string | null>(null);
   // 后台刷新读当前 dirty，避免闭包捕获旧值把「未保存的光环改动」冲掉。
   const dirtyRef = useRef(false);
   useEffect(() => { dirtyRef.current = dirty; }, [dirty]);
@@ -357,6 +409,11 @@ export function AuraPanel(_props: PanelProps) {
                       {t('aura.editProfile')}
                     </Button>
                   )}
+                  {acct && (
+                    <Button size="sm" icon="ri-lock-password-line" onClick={() => setExpandedPassword(expandedPassword === h ? null : h)} {...infoOn(t('aura.password.info'))}>
+                      {t('aura.password')}
+                    </Button>
+                  )}
 
                   {inAura ? (
                     <select
@@ -398,6 +455,9 @@ export function AuraPanel(_props: PanelProps) {
                   <div className="mt-1.5 border-l-2 border-(--border) pl-1">
                     <IdentityTab userId={acct.id} handle={acct.handle} worldId={world.id || null} />
                   </div>
+                )}
+                {acct && expandedPassword === h && (
+                  <PasswordEditor backend={backend} userId={acct.id} onDone={() => setExpandedPassword(null)} />
                 )}
                 {expandedProfile === h && <ProfileEditor backend={backend} handle={h} />}
               </div>

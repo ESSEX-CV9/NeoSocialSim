@@ -210,6 +210,15 @@ export class AdminService {
     db.prepare('UPDATE users SET injected_follower_count = ? WHERE id = ?').run(Math.max(0, Math.round(injected)), userId);
   }
 
+  /** 改某账号密码（运维/编辑器真人账号台用）：绝对写入新密码哈希。≥6 位。 */
+  setUserPassword(userId: number, password: string): void {
+    if (typeof password !== 'string' || password.length < 6) throw new ValidationError('密码至少 6 位');
+    const { db } = this.worldManager.current();
+    const user = usersRepo.findById(db, userId);
+    if (!user) throw new NotFoundError(`User ${userId} not found`);
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(password), userId);
+  }
+
   async bulkImport(input: {
     posts?: Array<{ authorId: number; content: string; createdAt?: number; replyToId?: number }>;
     follows?: Array<{ followerId: number; followeeId: number }>;

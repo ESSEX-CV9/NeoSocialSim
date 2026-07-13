@@ -62,6 +62,13 @@ const setFollowerCountBodySchema = {
   properties: { injected: { type: 'integer', minimum: 0, description: '注入粉丝数（绝对值，非增量）' } },
 } as const;
 
+const setPasswordBodySchema = {
+  type: 'object',
+  required: ['password'],
+  additionalProperties: false,
+  properties: { password: { type: 'string', minLength: 6, description: '新密码（≥6 位，绝对写入）' } },
+} as const;
+
 const bulkImportBodySchema = {
   type: 'object',
   additionalProperties: false,
@@ -246,6 +253,11 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRoutesDeps)
     '/api/admin/users/:id/follower-count',
     admin('合成粉丝注入（绝对写入）', 'setFollowerCount', { params: idParamsSchema, body: setFollowerCountBodySchema }),
     controller.setFollowerCount,
+  );
+  app.post<{ Params: { id: string }; Body: { password: string } }>(
+    '/api/admin/users/:id/password',
+    admin('改账号密码（绝对写入）', 'setUserPassword', { params: idParamsSchema, body: setPasswordBodySchema }),
+    controller.setPassword,
   );
   app.post<{ Body: { posts?: Array<{ authorId: number; content: string; createdAt?: number; replyToId?: number }>; follows?: Array<{ followerId: number; followeeId: number }>; counts?: Array<{ postId: number; likeCount?: number; repostCount?: number; viewCount?: number }> } }>(
     '/api/admin/import',

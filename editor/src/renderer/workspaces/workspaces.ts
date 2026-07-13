@@ -67,7 +67,11 @@ export const WORKSPACES: WorkspaceDef[] = [
     name: 'ws.world.name',
     icon: 'ri-tools-line',
     info: 'ws.world.info',
-    columns: [{ label: 'col.worldSetup', component: WorldSetupHub, swappable: false }],
+    // 世界设置枢纽在左（主栏）+ 调参独立成右侧栏（从枢纽移出）。
+    columns: [
+      { label: 'col.worldSetup', component: WorldSetupHub, swappable: false },
+      { label: 'col.paramsTuning', panel: 'params-tuning', width: 420 },
+    ],
   },
   {
     id: 'npc',
@@ -75,7 +79,8 @@ export const WORKSPACES: WorkspaceDef[] = [
     icon: 'ri-user-settings-line',
     info: 'ws.npc.info',
     columns: [
-      { label: 'col.character', panel: 'npc' },
+      // 角色设计与真人玩家同区两标签（真人玩家从搭世界枢纽移出，与角色面板共用一个位置）。
+      { label: 'col.character', panel: 'npc', extraTabs: [{ label: 'col.player', panel: 'aura' }] },
       { label: 'col.bridge', panel: 'bridge', width: 500 },
       { label: 'col.graph', panel: 'graph', width: 340 },
     ],

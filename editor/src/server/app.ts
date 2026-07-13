@@ -1178,6 +1178,13 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     },
   );
 
+  // 改某账号密码（代理 admin，绝对写入，≥6 位）。
+  app.post<{ Params: { userId: string }; Body: { password?: string } }>(
+    '/api/players/:userId/password',
+    { schema: { tags: ['players'], summary: '改该账号密码（代理 admin，≥6 位）', operationId: 'setPlayerPassword' } },
+    (req, reply) => adminFetch(`/api/admin/users/${encodeURIComponent(req.params.userId)}/password`, { method: 'POST', body: req.body ?? {} }, reply),
+  );
+
   // --- NPC 设计器：建号 + 读写 NPC 档案（代理社交站 admin，带 key；renderer 不直连社交站） ---
 
   // 列全部 NPC 档案（被驱动账号）。
