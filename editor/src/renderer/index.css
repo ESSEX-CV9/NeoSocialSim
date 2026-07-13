@@ -33,11 +33,13 @@ body {
 #root {
   background: var(--canvas);
 }
-/* 编辑器背景图（#11）：设了背景图时铺在画布层——主题色淡罩 + 图片(fixed 铺满)，玻璃面板照旧半透覆盖它。 */
+/* 编辑器背景图（#11）：设了背景图时铺在画布层——主题色淡罩 + 图片铺满，玻璃面板半透覆盖它。
+   注意：不能用 background-attachment: fixed——fixed 背景在独立合成层，descendant 的 backdrop-filter 不会
+   模糊它（打包后磨砂全失效即此因）。#root 本身不滚动，去掉 fixed 视觉一致，且玻璃能正常磨砂透出图片。 */
 #root[data-editor-bg] {
   background:
     linear-gradient(color-mix(in oklab, var(--page) 34%, transparent), color-mix(in oklab, var(--page) 34%, transparent)),
-    var(--bg-image) center / cover no-repeat fixed;
+    var(--bg-image) center / cover no-repeat;
 }
 
 /* 主题化滚动条（Chromium / Electron）：细、圆角、悬停高亮，替代系统默认条。 */

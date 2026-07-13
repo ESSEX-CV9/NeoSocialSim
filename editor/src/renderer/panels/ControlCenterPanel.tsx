@@ -216,22 +216,22 @@ function Overview({
         </div>
       </div>
 
-      {/* 运行模式（开发/正常）——全局，影响三个后端的启动方式。放「开发」标记框，常驻可见。 */}
-      <div className="mt-6">
-        <SectionLabel text={t('home.launch.section')} />
-        <LaunchModeFrame
-          launchMode={launchMode}
-          electronReady={electronReady}
-          switching={switching}
-          switchErr={switchErr}
-          onToggleDevMode={onToggleDevMode}
-        />
-      </div>
-
-      {/* 维护：修复编辑器后端 + 强杀孤儿——独立小卡片，不与运行模式挤一起。 */}
-      <div className="mt-6">
-        <SectionLabel text={t('home.maint.section')} />
-        <MaintenanceCard />
+      {/* 运行模式 与 维护 两卡片左右并排（窄到放不下才上下堆）——与「基础服务/依赖后端」同一逻辑。 */}
+      <div className="mt-6 flex flex-wrap gap-x-6 gap-y-5">
+        <div className="min-w-[260px] flex-1">
+          <SectionLabel text={t('home.launch.section')} />
+          <LaunchModeFrame
+            launchMode={launchMode}
+            electronReady={electronReady}
+            switching={switching}
+            switchErr={switchErr}
+            onToggleDevMode={onToggleDevMode}
+          />
+        </div>
+        <div className="min-w-[260px] flex-1">
+          <SectionLabel text={t('home.maint.section')} />
+          <MaintenanceCard />
+        </div>
       </div>
 
       {/* 编辑器背景图（编辑器全局外观，纯前端、离线可改）。 */}
