@@ -39,6 +39,14 @@ let manager: ProcessManager | null = null;
 const admin = new ServerAdmin(() => ports, ADMIN_KEY);
 /** 当前主窗口（activate 时可重建）。IPC 只注册一次、经此引用指向当前窗口，避免重复 handle 抛错。 */
 let mainWin: BrowserWindow | null = null;
+/** 正在退出：退出时子进程会陆续 exit 触发状态回调，此时窗口可能已销毁，别再往它发消息（否则 Object has been destroyed）。 */
+let quitting = false;
+
+/** 往 renderer 发消息，先确认窗口/webContents 未销毁且不在退出中——`?.` 挡不住"对象已销毁"。 */
+function sendToRenderer(channel: string, payload: unknown): void {
+  if (quitting || !mainWin || mainWin.isDestroyed() || mainWin.webContents.isDestroyed()) return;
+  mainWin.webContents.send(channel, payload);
+}
 
 /** 编辑器后端子进程句柄的归一化封装：dev 走 child_process.fork、packaged 走 utilityProcess.fork，
  *  两者对 kill / 等退出的调用形态归一，供重启与退出清理统一处理。 */
@@ -78,11 +86,11 @@ function loadConfig(): { ports: PortMap; serveClient: boolean; autoStartSimulato
         editor: sanitizePort(p.editor, DEFAULT_PORTS.editor),
       },
       serveClient: cfg.serveClientFromBackend !== false, // 缺省 true
-      autoStartSimulator: cfg.autoStartSimulator === true, // 缺省 false
+      autoStartSimulator: cfg.autoStartSimulator !== false, // 缺省 true（端口探活防重启第二实例）
       launchMode: cfg.launchMode === 'packaged' || cfg.launchMode === 'dev' ? cfg.launchMode : defaultMode,
     };
   } catch {
-    return { ports: { ...DEFAULT_PORTS }, serveClient: true, autoStartSimulator: false, launchMode: defaultMode };
+    return { ports: { ...DEFAULT_PORTS }, serveClient: true, autoStartSimulator: true, launchMode: defaultMode };
   }
 }
 
@@ -299,7 +307,10 @@ function createWindow(): BrowserWindow {
   mainWin = win;
 
   // 最大化态回推（切换按钮图标）——窗口级监听，随每次建窗添加。
-  const pushMax = (): void => win.webContents.send('window:maximized-changed', win.isMaximized());
+  const pushMax = (): void => {
+    if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+    win.webContents.send('window:maximized-changed', win.isMaximized());
+  };
   win.on('maximize', pushMax);
   win.on('unmaximize', pushMax);
 
@@ -324,11 +335,11 @@ function registerHostIpc(): void {
   manager = new ProcessManager(
     {
       status: (p) => {
-        mainWin?.webContents.send('host:status-event', p);
-        // 后端起来后自动启动模拟器（开关开时）。start 幂等：已在跑/外部占用不会重复起。
-        if (p.id === 'server' && p.status === 'running' && autoStartSim) void manager?.start('simulator');
+        sendToRenderer('host:status-event', p);
+        // 后端起来后自动启动模拟器（开关开时）。start 幂等：已在跑/外部占用不会重复起。退出中不触发。
+        if (!quitting && p.id === 'server' && p.status === 'running' && autoStartSim) void manager?.start('simulator');
       },
-      log: (p) => mainWin?.webContents.send('host:log-event', p),
+      log: (p) => sendToRenderer('host:log-event', p),
     },
     () => ports,
     () => currentStrategy(),
@@ -407,6 +418,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  quitting = true; // 先置：随后 kill 子进程触发的 exit 回调不再往（即将销毁的）窗口发消息
   backendWatcher?.close();
   restarting = true;
   backend?.kill();

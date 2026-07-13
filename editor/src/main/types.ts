@@ -37,7 +37,7 @@ export interface StudioConfig {
   ports: PortMap;
   /** 后端是否静态托管前端网站（打包正路）。缺省=true。关闭则后端不托管、改用独立 Vite 开发服务器（热重载）。 */
   serveClientFromBackend: boolean;
-  /** 后端（server）起来后是否自动启动模拟器。缺省=false（尊重"只跑一个模拟器实例"，见 memory）。 */
+  /** 后端（server）起来后是否自动启动模拟器。缺省=true（起服务顺带跑起模拟器；端口探活防止起第二实例，见 memory single-simulator-instance-only）。 */
   autoStartSimulator: boolean;
   /**
    * 后端服务的启动方式（M5-6 打包）：

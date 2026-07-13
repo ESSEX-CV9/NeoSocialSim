@@ -42,7 +42,7 @@ export function ControlCenterPanel(): ReactNode {
   const [statuses, setStatuses] = useState<Record<string, StatusPayload>>({});
   const [ports, setPorts] = useState<PortMap>(DEFAULT_PORTS);
   const [serveClient, setServeClient] = useState(true);
-  const [autoStartSim, setAutoStartSim] = useState(false);
+  const [autoStartSim, setAutoStartSim] = useState(true);
   const [launchMode, setLaunchMode] = useState<LaunchMode>('dev');
   const [electronReady, setElectronReady] = useState(true);
   const [switching, setSwitching] = useState(false);
