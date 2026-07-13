@@ -19,7 +19,7 @@ export interface ShellState {
   resetNonce: number;
 }
 
-const DEFAULT_WORKSPACE = 'overview';
+const DEFAULT_WORKSPACE = 'home';
 let state: ShellState = { workspace: DEFAULT_WORKSPACE, dock: {}, resetNonce: 0 };
 let hydrated = false; // 加载完成前不写盘，免开机默认盖掉真实存档
 const listeners = new Set<() => void>();

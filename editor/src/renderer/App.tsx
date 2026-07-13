@@ -1,11 +1,12 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTheme, useI18n, PaletteDropdown, GlassSlider } from '@socialsim/ui';
+import type { ServiceStatus } from '../main/types.js';
 import { Rail } from './shell/Rail.js';
 import { DockLayout } from './shell/DockLayout.js';
 import { InfoBar } from './shell/InfoBar.js';
 import { WindowControls } from './shell/WindowControls.js';
 import { useActiveWorld } from './hooks/useActiveWorld.js';
-import { loadShellLayout, resetWorkspaceLayout, hasWorkspaceOverride, useShellState } from './state/layout-store.js';
+import { loadShellLayout, resetWorkspaceLayout, hasWorkspaceOverride, useShellState, setWorkspace } from './state/layout-store.js';
 import { applyEditorBackground } from './state/editor-bg.js';
 import { infoOn } from './state/info-store.js';
 import { workspaceById } from './workspaces/workspaces.js';
@@ -27,10 +28,33 @@ export function App() {
   const { workspace } = useShellState();
   const hasOverride = hasWorkspaceOverride(workspace);
 
-  // 跟随活动世界加载外壳布局 + 应用该世界的编辑器背景图；world.id 变化时重载。
+  // 后端服务器（:3000）运行态：非主页页面在它没起时锁住（编辑器数据全依赖它）。
+  const [serverStatus, setServerStatus] = useState<ServiceStatus>('stopped');
+  useEffect(() => {
+    let alive = true;
+    void window.host.getStatuses().then((st) => {
+      if (!alive) return;
+      const s = st.find((x) => x.id === 'server');
+      if (s) setServerStatus(s.status);
+    });
+    const off = window.host.onStatus((p) => {
+      if (p.id === 'server') setServerStatus(p.status);
+    });
+    return () => {
+      alive = false;
+      off();
+    };
+  }, []);
+  // 主页本身是启动后端的地方，不锁；其余工作区在后端未运行时锁住。
+  const gated = workspace !== 'home' && serverStatus !== 'running';
+
+  // 编辑器背景图是编辑器全局外观（纯前端、不依赖后端），启动应用一次。
+  useEffect(() => {
+    void applyEditorBackground();
+  }, []);
+  // 跟随活动世界加载外壳布局；world.id 变化时重载。
   useEffect(() => {
     void loadShellLayout();
-    void applyEditorBackground(window.editor.backendUrl, world.id);
   }, [world.id]);
 
   const wsDef = workspaceById[workspace];
@@ -95,8 +119,9 @@ export function App() {
       {/* 主区：rail + 面板区（dockview） */}
       <div className="flex-1 min-h-0 flex">
         <Rail />
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-0 relative">
           <DockLayout colorScheme={theme.resolvedMode} />
+          {gated && <BackendGate t={t} status={serverStatus} />}
         </div>
       </div>
 
@@ -126,6 +151,44 @@ export function App() {
           </span>
         </span>
       </footer>
+    </div>
+  );
+}
+
+/**
+ * 后端未启动时，非主页页面上的磨砂变暗锁层：说明 + 启动/重启后端 + 返回主页按钮。
+ * 只铺在面板区（不含左侧 rail 与顶栏，rail 始终可点导航）。后端起来（server→running）即自动消失。
+ */
+function BackendGate({ t, status }: { t: (k: string) => string; status: ServiceStatus }) {
+  const starting = status === 'starting';
+  return (
+    <div className="absolute inset-0 z-20 grid place-items-center backdrop-blur-md bg-black/40">
+      <div className="w-[360px] max-w-[85%] rounded-2xl border border-(--border) bg-(--glass-2) glass-blur p-6 text-center shadow-lg">
+        <div className="w-11 h-11 mx-auto mb-3 grid place-items-center rounded-xl bg-(--card) text-(--warn) text-xl">
+          <i className="ri-plug-line" />
+        </div>
+        <div className="text-sm font-semibold text-(--text)">{t('home.backendGate.title')}</div>
+        <div className="mt-1.5 text-xs text-(--text-dim) leading-relaxed">{t('home.backendGate.body')}</div>
+        <div className="mt-4 flex items-center justify-center gap-2">
+          <button
+            disabled={starting}
+            onClick={() => void window.host.start('server')}
+            className="rounded-lg px-3 py-1.5 text-xs font-semibold text-(--accent-ink) disabled:opacity-60"
+            style={{ background: 'var(--grad-accent)' }}
+          >
+            {starting ? t('home.backendGate.starting') : t('home.backendGate.start')}
+          </button>
+          <button
+            onClick={() => void window.host.restart('server')}
+            className="rounded-lg px-3 py-1.5 text-xs border border-(--border) text-(--text-dim) hover:text-(--text)"
+          >
+            {t('home.backendGate.restart')}
+          </button>
+        </div>
+        <button onClick={() => setWorkspace('home')} className="mt-3 text-[11px] text-(--text-dim) hover:text-(--accent)">
+          ← {t('home.backendGate.home')}
+        </button>
+      </div>
     </div>
   );
 }

@@ -7,14 +7,14 @@ import {
   type StatusPayload,
   type LogPayload,
   type PortMap,
-} from '../common/types';
+} from './types';
 
-/** 受管服务 → 根 package.json 的 dev 脚本。studio 只跑现有脚本（单一事实源），不自己拼 tsx/vite 命令。 */
-const DEV_SCRIPTS: Record<ServiceId, string> = {
+/** 受管服务 → 根 package.json 的 dev 脚本。只跑现有脚本（单一事实源），不自己拼 tsx/vite 命令。
+ *  editor 不在受管列表（它就是 App 本身），此表不含 editor。 */
+const DEV_SCRIPTS: Record<'server' | 'client' | 'simulator', string> = {
   server: 'dev:server',
   client: 'dev:client',
   simulator: 'dev:simulator',
-  editor: 'dev:editor',
 };
 
 const LOG_CAP = 1000; // 每服务日志环形缓冲上限（行/块）
@@ -37,11 +37,10 @@ interface Emit {
 }
 
 /**
- * 给受管子进程的环境：从 studio（Electron 主进程）环境里洗掉 electron 注入的变量，
- * 让子进程像从干净终端起脚本一样启动。尤其 ELECTRON_RENDERER_URL 若泄漏进"起编辑器"，
- * 会让编辑器（也是 electron）误读 studio 的 renderer 地址。
+ * 给受管子进程的环境：从 App（Electron 主进程）环境里洗掉 electron 注入的变量，
+ * 让子进程像从干净终端起脚本一样启动。尤其 ELECTRON_RENDERER_URL 若泄漏进子进程会误导它。
  */
-function cleanChildEnv(): NodeJS.ProcessEnv {
+export function cleanChildEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (k.startsWith('ELECTRON_')) continue;
@@ -51,17 +50,19 @@ function cleanChildEnv(): NodeJS.ProcessEnv {
 }
 
 /**
- * 按 studio 的端口配置给某个服务注入环境变量：让它绑对的口、去对的地方找别人。
+ * 按端口配置给某个服务注入环境变量：让它绑对的口、去对的地方找别人。
  * 覆盖的正是各服务 config 里读的那些变量（见 server/simulator/editor 的 config），默认值本就一致。
+ * editor 分支供主进程 fork 编辑器后端时复用（虽不受进程管家管，环境注入口径一致）。
  */
-function serviceEnv(id: ServiceId, ports: PortMap): NodeJS.ProcessEnv {
+export function serviceEnv(id: ServiceId, ports: PortMap, serveClient = false): NodeJS.ProcessEnv {
   const api = `http://127.0.0.1:${ports.server}`;
   const control = `http://127.0.0.1:${ports.simulator}`;
   const trace = `http://127.0.0.1:${ports.editor}`;
   const web = `http://localhost:${ports.client}`;
   switch (id) {
     case 'server':
-      return { PORT: String(ports.server) };
+      // serveClient 时让后端静态托管前端网站（打包正路），网站即在 server 端口上。
+      return { PORT: String(ports.server), ...(serveClient ? { SOCIALSIM_SERVE_CLIENT: '1' } : {}) };
     case 'client':
       // vite 端口 + /api 代理目标（vite.config 读这两个变量）。
       return { SOCIALSIM_WEB_PORT: String(ports.client), SOCIALSIM_API_URL: api };
@@ -80,7 +81,7 @@ function findExitReason(logs: string[]): string | null {
   const pat = /(error|EADDRINUSE|in use|cannot|failed|not found|refused|is not|undefined)/i;
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]!;
-    if (!line.startsWith('[studio]') && pat.test(line)) return line.slice(0, 200);
+    if (!line.startsWith('[app]') && pat.test(line)) return line.slice(0, 200);
   }
   return null;
 }
@@ -124,9 +125,9 @@ function killTree(child: ChildProcess): void {
 }
 
 /**
- * 进程管家：拉起 / 停止 / 重启四个受管服务，跟踪状态、缓冲日志、退出时清理。
+ * 进程管家：拉起 / 停止 / 重启受管服务（server/client/simulator），跟踪状态、缓冲日志、退出时清理。
  * 单实例约束由"启动前探端口"承担——端口已被占用即视为外部运行，不重复起（尤其 simulator，见 memory single-simulator-instance-only）。
- * 端口取自 getPorts()（studio 的可编辑配置），每次启动/探活现取，改了端口重启即生效。
+ * 端口取自 getPorts()（App 的可编辑配置），每次启动/探活现取，改了端口重启即生效。
  */
 export class ProcessManager {
   private states = new Map<ServiceId, ServiceState>();
@@ -135,6 +136,8 @@ export class ProcessManager {
     private repoRoot: string,
     private emit: Emit,
     private getPorts: () => PortMap,
+    /** 后端是否托管前端网站——决定给 server 注入 SOCIALSIM_SERVE_CLIENT，且 startAll 是否顺带起 client(vite)。 */
+    private getServeClient: () => boolean = () => false,
   ) {
     for (const svc of SERVICES) {
       this.states.set(svc.id, {
@@ -184,7 +187,7 @@ export class ProcessManager {
 
   async start(id: ServiceId): Promise<void> {
     const s = this.states.get(id);
-    if (!s) return;
+    if (!s) return; // 非受管服务（如 editor）无状态，直接忽略
     if (s.child || s.status === 'starting' || s.status === 'running') return;
 
     const ports = this.getPorts();
@@ -193,25 +196,27 @@ export class ProcessManager {
     // 端口已被占用：可能是作者自己在终端起了 dev 脚本，或（simulator）已有一个实例。不重复起。
     if (await probePort(s.port)) {
       s.external = true;
-      this.pushLog(s, `[studio] 端口 ${s.port} 已被占用，可能已在别处运行；未重复启动。\n`);
+      this.pushLog(s, `[app] 端口 ${s.port} 已被占用，可能已在别处运行；未重复启动。\n`);
       this.setStatus(s, 'running');
       return;
     }
     s.external = false;
 
+    const script = DEV_SCRIPTS[id as 'server' | 'client' | 'simulator'];
+    if (!script) return; // 无对应 dev 脚本（不应发生）
     const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const child = spawn(npm, ['run', DEV_SCRIPTS[id]], {
+    const child = spawn(npm, ['run', script], {
       cwd: this.repoRoot,
       // Windows：spawn .cmd 需 shell（新版 Node 安全策略）；windowsHide 压掉 shell 弹出的 cmd 控制台窗口。
       shell: process.platform === 'win32',
       windowsHide: true,
       detached: process.platform !== 'win32',
-      env: { ...cleanChildEnv(), ...serviceEnv(id, ports) },
+      env: { ...cleanChildEnv(), ...serviceEnv(id, ports, this.getServeClient()) },
     });
     s.child = child;
     s.stopping = false;
     this.setStatus(s, 'starting');
-    this.pushLog(s, `[studio] 启动 ${DEV_SCRIPTS[id]}（端口 ${s.port} · pid ${child.pid ?? '?'}）\n`);
+    this.pushLog(s, `[app] 启动 ${script}（端口 ${s.port} · pid ${child.pid ?? '?'}）\n`);
 
     child.stdout?.on('data', (d: Buffer) => this.pushLog(s, d.toString()));
     child.stderr?.on('data', (d: Buffer) => this.pushLog(s, d.toString()));
@@ -225,7 +230,7 @@ export class ProcessManager {
       s.stopping = false;
       this.setStatus(s, wasStopping ? 'stopped' : 'crashed');
       const reason = wasStopping ? null : findExitReason(s.logs);
-      this.pushLog(s, `[studio] 进程退出（code ${code ?? '?'}）${reason ? ` — ${reason}` : ''}\n`);
+      this.pushLog(s, `[app] 进程退出（code ${code ?? '?'}）${reason ? ` — ${reason}` : ''}\n`);
     });
 
     // 轮询端口，从 starting 翻到 running；探不到端口的服务在超时后兜底标 running，避免卡在 starting。
@@ -249,7 +254,7 @@ export class ProcessManager {
     const s = this.states.get(id);
     if (!s) return;
     if (s.external) {
-      // studio 不拥有外部进程，无法安全停止；仅把状态复位为未启动供再次接管。
+      // 不拥有外部进程，无法安全停止；仅把状态复位为未启动供再次接管。
       s.external = false;
       this.setStatus(s, 'stopped');
       return;
@@ -276,14 +281,16 @@ export class ProcessManager {
     await this.start(id);
   }
 
-  /** 全部启动：后端先起（其余三个都依赖它），稍候再并起 client/simulator/editor。 */
+  /** 全部启动：后端先起（其余都依赖它），稍候再并起 simulator（+ 未由后端托管时的 client/vite）。 */
   async startAll(): Promise<void> {
     await this.start('server');
     await new Promise((r) => setTimeout(r, 1500));
-    await Promise.all([this.start('client'), this.start('simulator'), this.start('editor')]);
+    // 后端托管前端时不再单独起 vite；否则起 client(vite) 供热重载开发。
+    const rest = this.getServeClient() ? [this.start('simulator')] : [this.start('client'), this.start('simulator')];
+    await Promise.all(rest);
   }
 
-  /** 全部停止（界面按钮 / 退出 studio）：杀掉所有 studio 拥有的子进程（外部占用的不动）。 */
+  /** 全部停止（界面按钮 / 退出 App）：杀掉所有拥有的子进程（外部占用的不动）。 */
   stopAll(): void {
     for (const s of this.states.values()) {
       if (s.child) {

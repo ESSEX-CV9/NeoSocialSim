@@ -1,8 +1,10 @@
-import type { PortMap, WorldSummary, SnapshotInfo, ActiveWorld } from '../common/types';
+import type { PortMap, WorldSummary, SnapshotInfo, ActiveWorld } from './types';
 
 /**
- * studio → 社交站 server 的世界管理客户端。/api/admin/worlds* 无鉴权、只连本机，故直接 fetch。
+ * 主进程 → 社交站 server 的世界管理客户端。/api/admin/worlds* 无鉴权、只连本机，故直接 fetch。
  * server 未启动时请求抛错，调用方按需转成"先启动后端"提示。
+ * 合并后：世界列表/激活/快照列表等只读也可由编辑器后端代理；主进程这份专供**需要先停模拟器**的
+ * 执行类操作（快照建/复原/删、复制、基线），与 withSimulatorStopped 一起用。
  */
 export class ServerAdmin {
   constructor(
@@ -17,7 +19,6 @@ export class ServerAdmin {
   private async call<T>(path: string, init?: RequestInit): Promise<T> {
     let res: Response;
     try {
-      // 一律带 admin key：worlds 端点无鉴权（忽略之），媒体/工具/LLM 端点凭它放行（makeAuthOrAdmin）。
       const headers = { ...(init?.headers ?? {}), authorization: `Bearer ${this.adminKey}` };
       res = await fetch(`${this.base()}${path}`, { ...init, headers });
     } catch {
@@ -30,16 +31,6 @@ export class ServerAdmin {
     if (res.status === 204) return undefined as T;
     const text = await res.text();
     return (text ? JSON.parse(text) : undefined) as T;
-  }
-
-  /** 通用代理：设置面板（媒体/工具/LLM）用它打任意 server 端点，凭 admin key 放行。 */
-  api(method: string, path: string, body?: unknown): Promise<unknown> {
-    const init: RequestInit = { method };
-    if (body !== undefined) {
-      init.headers = { 'content-type': 'application/json' };
-      init.body = JSON.stringify(body);
-    }
-    return this.call<unknown>(path, init);
   }
 
   private jsonInit(method: string, body?: unknown): RequestInit {

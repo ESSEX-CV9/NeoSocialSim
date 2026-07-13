@@ -14,7 +14,6 @@ import { readNarrative, writeNarrative } from './narrative-files.js';
 import { readConcerns, writeConcerns } from './concern-files.js';
 import { readGmFile, writeGmFile } from './gm-files.js';
 import { readAuraFile, writeAuraFile } from './aura-files.js';
-import { hasBackground, readBackground, writeBackground, deleteBackground } from './background-files.js';
 import { readPlayerFile, writePlayerFile, listPlayerHandles } from './player-files.js';
 import { readScheduled, writeScheduled } from './scheduled-files.js';
 import { readFactions, writeFactions, type FactionRivals } from './faction-files.js';
@@ -838,6 +837,39 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     (_req, reply) => adminFetch('/api/admin/graph', { method: 'GET' }, reply),
   );
 
+  // 通用 admin 代理（合并后的「设置」面板：媒体图源 / 视频工具）：把 /api/social-admin/<rest> 原样
+  // 带 admin key 转发到社交站 /api/<rest>，method/query/body 透传。社交站 makeAuthOrAdmin 凭 key 放行媒体/工具端点。
+  app.all<{ Params: Record<string, string>; Querystring: Record<string, unknown>; Body: unknown }>(
+    '/api/social-admin/*',
+    { schema: { tags: ['meta'], summary: '通用 admin 代理（设置面板：媒体图源/视频工具）', operationId: 'socialAdminProxy' } },
+    async (req, reply) => {
+      const rest = req.params['*'] ?? '';
+      const u = new URL(`${SOCIAL_API}/api/${rest}`);
+      for (const [k, v] of Object.entries(req.query)) {
+        if (v != null) u.searchParams.set(k, String(v));
+      }
+      const method = req.method.toUpperCase();
+      const hasBody = method !== 'GET' && method !== 'HEAD' && req.body != null;
+      try {
+        const res = await fetch(u, {
+          method,
+          headers: {
+            Authorization: `Bearer ${ADMIN_KEY}`,
+            ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+          },
+          ...(hasBody ? { body: JSON.stringify(req.body) } : {}),
+        });
+        reply.status(res.status);
+        if (res.status === 204) return null;
+        const text = await res.text();
+        return text ? JSON.parse(text) : null;
+      } catch {
+        reply.status(502);
+        return { error: 'social server unreachable' };
+      }
+    },
+  );
+
   // 派系与对立表（rivals.json）：faction → 对家 faction 名列表，编辑器直写世界文件。
   app.get(
     '/api/factions',
@@ -968,54 +1000,6 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
       } catch (err) {
         return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
       }
-    },
-  );
-
-  // 编辑器背景图（每世界一张，编辑器外观；铺画布层、玻璃面板半透覆盖，#11）。
-  app.get(
-    '/api/background/meta',
-    { schema: { tags: ['editor'], summary: '该世界是否设了编辑器背景图', operationId: 'getBackgroundMeta' } },
-    async (_req, reply) => {
-      const id = await requireWorld(reply);
-      if (!id) return reply;
-      return { has: await hasBackground(DATA_DIR, id) };
-    },
-  );
-  app.get(
-    '/api/background',
-    { schema: { tags: ['editor'], summary: '取该世界的编辑器背景图（无则 404）', operationId: 'getBackground' } },
-    async (_req, reply) => {
-      const id = await requireWorld(reply);
-      if (!id) return reply;
-      const bg = await readBackground(DATA_DIR, id);
-      if (!bg) return reply.code(404).send({ error: 'no background' });
-      reply.header('Content-Type', bg.type);
-      reply.header('Cache-Control', 'no-cache');
-      return reply.send(bg.buf);
-    },
-  );
-  app.post<{ Body: Buffer }>(
-    '/api/background',
-    { bodyLimit: 16 * 1024 * 1024, schema: { tags: ['editor'], summary: '设该世界的编辑器背景图（octet-stream 裸字节，png/jpeg/gif/webp）', operationId: 'putBackground' } },
-    async (req, reply) => {
-      const id = await requireWorld(reply);
-      if (!id) return reply;
-      try {
-        await writeBackground(DATA_DIR, id, req.body as Buffer);
-        return { ok: true };
-      } catch (err) {
-        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
-      }
-    },
-  );
-  app.delete(
-    '/api/background',
-    { schema: { tags: ['editor'], summary: '清除该世界的编辑器背景图', operationId: 'deleteBackground' } },
-    async (_req, reply) => {
-      const id = await requireWorld(reply);
-      if (!id) return reply;
-      await deleteBackground(DATA_DIR, id);
-      return { ok: true };
     },
   );
 

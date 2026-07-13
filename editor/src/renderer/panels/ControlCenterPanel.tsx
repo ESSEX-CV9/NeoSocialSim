@@ -1,0 +1,1123 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useI18n, Toggle } from '@socialsim/ui';
+import { setWorkspace } from '../state/layout-store.js';
+import { BackgroundSetting } from '../shell/BackgroundSetting.js';
+import { socialAdmin } from './social-admin-api.js';
+import {
+  DEFAULT_PORTS,
+  type PortMap,
+  type ServiceId,
+  type ServiceMeta,
+  type ServiceStatus,
+  type SnapshotInfo,
+  type StatusPayload,
+  type WorldSummary,
+} from '../../main/types.js';
+
+/**
+ * 控制中心面板（原 studio 总览/世界/设置并入编辑器主页）：
+ *  总览 = 起停 server/client/simulator 三服务 + 健康总览 + 端口；
+ *  世界 = 活动世界快照/基线/复制 + 其它世界激活/复制（写操作走主进程 IPC、会先停模拟器）；
+ *  设置 = 媒体图源 / 视频工具（经编辑器后端通用 admin 代理）。
+ *  进程与停模拟器协调走 window.host.*；设置走 socialAdmin；打开外链走 window.editor.openExternal。
+ */
+
+type Section = 'overview' | 'worlds' | 'settings';
+
+const STATUS_COLOR: Record<ServiceStatus, string> = {
+  stopped: 'var(--text-dim)',
+  starting: 'var(--warn)',
+  running: 'var(--good)',
+  crashed: 'var(--crit)',
+};
+
+function errText(e: unknown, t: (k: string) => string): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (msg.includes('SERVER_DOWN')) return t('home.err.serverDown');
+  if (msg.includes('SIM_EXTERNAL')) return t('home.err.simExternal');
+  return msg.replace(/^Error:\s*/, '');
+}
+
+export function ControlCenterPanel(): ReactNode {
+  const { t } = useI18n();
+  const [services, setServices] = useState<ServiceMeta[]>([]);
+  const [statuses, setStatuses] = useState<Record<string, StatusPayload>>({});
+  const [ports, setPorts] = useState<PortMap>(DEFAULT_PORTS);
+  const [serveClient, setServeClient] = useState(true);
+  const [autoStartSim, setAutoStartSim] = useState(false);
+  const [section, setSection] = useState<Section>('overview');
+
+  const changePort = (id: ServiceId, value: number) => {
+    setPorts((prev) => {
+      const next = { ...prev, [id]: value };
+      void window.host.setConfig({ ports: next });
+      return next;
+    });
+  };
+
+  const toggleServeClient = (v: boolean) => {
+    setServeClient(v);
+    void window.host.setConfig({ serveClientFromBackend: v });
+  };
+
+  const toggleAutoStartSim = (v: boolean) => {
+    setAutoStartSim(v);
+    void window.host.setConfig({ autoStartSimulator: v });
+  };
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const svcs = await window.host.listServices();
+      if (!alive) return;
+      setServices(svcs);
+      const cfg = await window.host.getConfig();
+      if (!alive) return;
+      setPorts(cfg.ports);
+      setServeClient(cfg.serveClientFromBackend);
+      setAutoStartSim(cfg.autoStartSimulator);
+      const st = await window.host.getStatuses();
+      if (!alive) return;
+      setStatuses(Object.fromEntries(st.map((s) => [s.id, s])));
+    })();
+    const offStatus = window.host.onStatus((p) => setStatuses((prev) => ({ ...prev, [p.id]: p })));
+    return () => {
+      alive = false;
+      offStatus();
+    };
+  }, []);
+
+  const running = services.filter((s) => statuses[s.id]?.status === 'running').length;
+  // 后端托管前端时网站在后端端口上，否则在 client(vite) 端口上。
+  const sitePort = serveClient ? ports.server : ports.client;
+
+  const tabs: { id: Section; key: string }[] = [
+    { id: 'overview', key: 'home.nav.overview' },
+    { id: 'worlds', key: 'home.nav.worlds' },
+    { id: 'settings', key: 'home.nav.settings' },
+  ];
+
+  return (
+    <div className="h-full flex flex-col min-h-0 text-(--text)">
+      <div className="flex flex-wrap items-center gap-1.5 px-3 h-11 shrink-0 border-b border-(--border)">
+        {tabs.map((tb) => (
+          <button
+            key={tb.id}
+            onClick={() => setSection(tb.id)}
+            className="rounded-lg px-3 py-1.5 text-xs transition-colors"
+            style={{
+              background: section === tb.id ? 'var(--elev)' : 'transparent',
+              border: `1px solid ${section === tb.id ? 'var(--border-2)' : 'transparent'}`,
+              color: section === tb.id ? 'var(--text)' : 'var(--text-dim)',
+            }}
+          >
+            {t(tb.key)}
+          </button>
+        ))}
+        <span className="flex-1" />
+        <button onClick={() => setWorkspace('overview')} className="text-[11px] text-(--text-dim) hover:text-(--accent)">
+          {t('home.gotoOverview')} ↗
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto">
+        {section === 'overview' && (
+          <Overview
+            services={services}
+            statuses={statuses}
+            ports={ports}
+            running={running}
+            serveClient={serveClient}
+            sitePort={sitePort}
+            autoStartSim={autoStartSim}
+            onPortChange={changePort}
+            onToggleServe={toggleServeClient}
+            onToggleAutoStartSim={toggleAutoStartSim}
+          />
+        )}
+        {section === 'worlds' && <WorldsView />}
+        {section === 'settings' && <SettingsView />}
+      </div>
+      {/* 底部：进入前端网站快捷按钮（玩家浏览器打开的社交站页面）。托管开关决定端口。 */}
+      <div className="flex items-center gap-2 px-4 h-12 shrink-0 border-t border-(--border) bg-(--glass-2)">
+        <button
+          onClick={() => void window.editor.openExternal(`http://localhost:${sitePort}`)}
+          className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-(--accent-ink)"
+          style={{ background: 'var(--grad-accent)' }}
+        >
+          <i className="ri-global-line" /> {t('home.openSite')} ↗
+        </button>
+        <span className="text-[11px] text-(--text-dim)">localhost:{sitePort}</span>
+      </div>
+    </div>
+  );
+}
+
+// ── 总览 ─────────────────────────────────────────────
+function Overview({
+  services,
+  statuses,
+  ports,
+  running,
+  serveClient,
+  sitePort,
+  autoStartSim,
+  onPortChange,
+  onToggleServe,
+  onToggleAutoStartSim,
+}: {
+  services: ServiceMeta[];
+  statuses: Record<string, StatusPayload>;
+  ports: PortMap;
+  running: number;
+  serveClient: boolean;
+  sitePort: number;
+  autoStartSim: boolean;
+  onPortChange: (id: ServiceId, v: number) => void;
+  onToggleServe: (v: boolean) => void;
+  onToggleAutoStartSim: (v: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const base = services.find((s) => s.id === 'server');
+  // 后端托管前端时，前端网站(vite) 不需要单独起——隐藏其卡片（网站在后端端口上）。
+  const deps = services.filter((s) => s.id !== 'server' && !(serveClient && s.id === 'client'));
+  const card = (svc: ServiceMeta, isBase: boolean) => (
+    <ServiceCard
+      key={svc.id}
+      meta={svc}
+      state={statuses[svc.id]}
+      port={ports[svc.id]}
+      clientPort={ports.client}
+      isBase={isBase}
+      onPortChange={(v) => onPortChange(svc.id, v)}
+      {...(svc.id === 'server' ? { serveClient, onToggleServe } : {})}
+      {...(svc.id === 'simulator' ? { autoStart: autoStartSim, onToggleAutoStart: onToggleAutoStartSim } : {})}
+    />
+  );
+  return (
+    <div className="p-6">
+      <h2 className="text-lg font-semibold">{t('home.overview.title')}</h2>
+      <p className="mb-5 mt-0.5 text-xs text-(--text-dim)">{t('home.overview.lead')}</p>
+      <HealthStrip total={serveClient ? services.length - 1 : services.length} running={running} sitePort={sitePort} />
+      {/* 基础服务 与 依赖后端 两区并排（窄到放不下才换行上下堆）——按面板实际宽度而非视口断点。 */}
+      <div className="flex flex-wrap gap-x-6 gap-y-5">
+        {base && (
+          <div className="min-w-[260px] flex-1">
+            <SectionLabel text={t('home.section.base')} />
+            {card(base, true)}
+          </div>
+        )}
+        <div className="min-w-[260px] flex-1">
+          <SectionLabel text={t('home.section.dependsBackend')} />
+          <div className="flex flex-col gap-3">{deps.map((s) => card(s, false))}</div>
+        </div>
+      </div>
+
+      {/* 编辑器背景图（编辑器全局外观，纯前端、离线可改）。 */}
+      <div className="mt-6">
+        <SectionLabel text={t('bg.section')} />
+        <BackgroundSetting />
+      </div>
+    </div>
+  );
+}
+
+function SectionLabel({ text }: { text: string }) {
+  return (
+    <div className="mb-2.5 flex items-center gap-2 text-[11px] uppercase tracking-wide text-(--text-dim)">
+      {text}
+      <span className="h-px flex-1 bg-(--border)" />
+    </div>
+  );
+}
+
+function HealthStrip({ total, running, sitePort }: { total: number; running: number; sitePort: number }) {
+  const { t } = useI18n();
+  const [uptime, setUptime] = useState('00:00:00');
+  const startRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (running > 0 && startRef.current === null) startRef.current = Date.now();
+    if (running === 0) startRef.current = null;
+  }, [running]);
+  useEffect(() => {
+    const id = setInterval(() => {
+      const s = startRef.current;
+      if (s === null) {
+        setUptime('00:00:00');
+        return;
+      }
+      const secs = Math.floor((Date.now() - s) / 1000);
+      const h = String(Math.floor(secs / 3600)).padStart(2, '0');
+      const m = String(Math.floor((secs % 3600) / 60)).padStart(2, '0');
+      const ss = String(secs % 60).padStart(2, '0');
+      setUptime(`${h}:${m}:${ss}`);
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
+  const pct = total ? Math.round((running / total) * 100) : 0;
+  const color = running === total && total > 0 ? 'var(--good)' : running === 0 ? 'var(--crit)' : 'var(--warn)';
+  const text = running === total && total > 0 ? t('home.health.allRunning') : running === 0 ? t('home.health.allStopped') : t('home.health.partial');
+  return (
+    <div className="mb-5 flex flex-wrap items-center gap-6 rounded-2xl p-4 border border-(--border)" style={{ background: 'linear-gradient(180deg,var(--surface),var(--card))' }}>
+      <div className="relative grid h-[58px] w-[58px] place-items-center rounded-full" style={{ background: `conic-gradient(${color} 0 ${pct}%, var(--elev) ${pct}% 100%)` }}>
+        <span className="absolute rounded-full" style={{ inset: 7, background: 'var(--surface)' }} />
+        <b className="relative text-[15px]">
+          {running}/{total}
+        </b>
+      </div>
+      <div>
+        <div className="text-[15px] font-semibold">{text}</div>
+        <div className="mt-1.5 flex flex-wrap gap-6 text-xs text-(--text-dim)">
+          <span>
+            {t('home.health.uptime')} <b className="text-(--text)">{uptime}</b>
+          </span>
+          <span>
+            {t('home.health.site')}{' '}
+            <a onClick={() => void window.editor.openExternal(`http://localhost:${sitePort}`)} className="cursor-pointer text-(--accent)">
+              localhost:{sitePort} ↗
+            </a>
+          </span>
+        </div>
+      </div>
+      <div className="ml-auto flex gap-2">
+        <button onClick={() => void window.host.startAll()} className="rounded-lg px-3 py-1.5 text-xs border border-(--border) bg-(--card)">
+          ▶ {t('home.startAll')}
+        </button>
+        <button onClick={() => void window.host.stopAll()} className="rounded-lg px-3 py-1.5 text-xs border border-(--border)">
+          ■ {t('home.stopAll')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ServiceCard({
+  meta,
+  state,
+  port,
+  clientPort,
+  isBase,
+  onPortChange,
+  serveClient,
+  onToggleServe,
+  autoStart,
+  onToggleAutoStart,
+}: {
+  meta: ServiceMeta;
+  state: StatusPayload | undefined;
+  port: number;
+  clientPort: number;
+  isBase: boolean;
+  onPortChange: (value: number) => void;
+  /** 仅后端服务卡传：托管前端开关（开发标记框）。 */
+  serveClient?: boolean;
+  onToggleServe?: (v: boolean) => void;
+  /** 仅模拟器卡传：后端起来后自动启动开关。 */
+  autoStart?: boolean;
+  onToggleAutoStart?: (v: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const status: ServiceStatus = state?.status ?? 'stopped';
+  const external = state?.external ?? false;
+  const running = status === 'running' || status === 'starting';
+  const canStart = status === 'stopped' || status === 'crashed';
+  const canRestart = (status === 'running' || status === 'crashed') && !external;
+  const portLocked = running;
+
+  const dotShadow: Record<ServiceStatus, string> = {
+    running: '0 0 0 3px rgba(0,186,124,.18)',
+    starting: '0 0 0 3px rgba(245,166,35,.18)',
+    crashed: '0 0 0 3px rgba(244,33,46,.18)',
+    stopped: 'none',
+  };
+
+  return (
+    <div className="rounded-xl p-[14px] border border-(--border)" style={{ background: isBase ? 'linear-gradient(180deg,var(--elev),var(--surface))' : 'var(--surface)' }}>
+      <div className="flex items-center gap-2.5">
+        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: STATUS_COLOR[status], boxShadow: dotShadow[status], animation: status === 'starting' ? 'studio-pulse 1s infinite' : undefined }} />
+        <span className="text-[13.5px] font-semibold">{t(`home.${meta.labelKey}`)}</span>
+        <span
+          className="ml-auto text-[11px]"
+          style={{ color: status === 'running' ? 'var(--good)' : status === 'crashed' ? 'var(--crit)' : status === 'starting' ? 'var(--warn)' : 'var(--text-dim)' }}
+        >
+          {t(external ? 'home.status.external' : `home.status.${status}`)}
+        </span>
+      </div>
+      <div className="ml-[18px] mt-0.5 text-[11.5px] text-(--text-dim)">{t(`home.${meta.descKey}`)}</div>
+      <div className="ml-[18px] mt-0.5 text-[10.5px] text-(--text-faint)">{t(`home.svc.${meta.id}.dep`)}</div>
+
+      <div className="ml-[18px] mt-3 flex flex-wrap items-center gap-1.5">
+        <span className="flex items-center gap-1.5 text-[11px] text-(--text-dim)">
+          {t('home.port.label')}
+          <PortInput value={port} disabled={portLocked} onCommit={onPortChange} />
+        </span>
+        <span className="flex-1" />
+        {meta.id === 'client' && status === 'running' && (
+          <a onClick={() => void window.editor.openExternal(`http://localhost:${clientPort}`)} className="cursor-pointer text-[11px] text-(--accent)">
+            {t('home.action.open')} ↗
+          </a>
+        )}
+        {running ? (
+          <MiniBtn label={t('home.action.stop')} danger onClick={() => window.host.stop(meta.id)} />
+        ) : (
+          <MiniBtn label={t('home.action.start')} accent disabled={!canStart} onClick={() => window.host.start(meta.id)} />
+        )}
+        {canRestart && <MiniBtn label={t('home.action.restart')} onClick={() => window.host.restart(meta.id)} />}
+      </div>
+
+      {/* 后端服务卡：停止托管前端网站开关（开发标记框 + 悬浮说明；默认关=后端正常托管）。切换会自动重启后端。 */}
+      {onToggleServe && (
+        <div
+          className="ml-[18px] mt-2.5 inline-flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-(--border-2) px-2.5 py-1.5"
+          title={t('home.dev.hostDesc')}
+        >
+          <span className="rounded px-1 py-px text-[9px] font-semibold uppercase tracking-wide text-(--warn) border border-(--warn)/50">
+            {t('home.dev.badge')}
+          </span>
+          <span className="text-[11px] text-(--text-dim)">{t('home.dev.stopHostLabel')}</span>
+          <Toggle checked={!serveClient} onChange={(v) => onToggleServe(!v)} title={t('home.dev.hostDesc')} />
+        </div>
+      )}
+
+      {/* 模拟器卡：后端起来后自动启动开关（与后端卡的托管框同高，两卡对齐）。 */}
+      {onToggleAutoStart && (
+        <div
+          className="ml-[18px] mt-2.5 inline-flex flex-wrap items-center gap-2 rounded-lg border border-(--border) px-2.5 py-1.5"
+          title={t('home.sim.autoStart.desc')}
+        >
+          <span className="text-[11px] text-(--text-dim)">{t('home.sim.autoStart')}</span>
+          <Toggle checked={!!autoStart} onChange={(v) => onToggleAutoStart(v)} title={t('home.sim.autoStart.desc')} />
+        </div>
+      )}
+
+      {external && <div className="ml-[18px] mt-1.5 text-[11px] text-(--warn)">{t('home.hint.externalRunning')}</div>}
+      {portLocked && <div className="ml-[18px] mt-1 text-[10px] text-(--text-dim)">{t('home.port.lockedHint')}</div>}
+    </div>
+  );
+}
+
+function MiniBtn({ label, disabled, accent, danger, onClick }: { label: string; disabled?: boolean; accent?: boolean; danger?: boolean; onClick: () => void }) {
+  return (
+    <button
+      disabled={disabled}
+      onClick={onClick}
+      className="rounded-[7px] px-[9px] py-1 text-[11px]"
+      style={{
+        border: '1px solid var(--border)',
+        background: disabled ? 'transparent' : 'var(--card)',
+        color: disabled ? 'var(--text-dim)' : accent ? 'var(--good)' : danger ? 'var(--text)' : 'var(--text)',
+        opacity: disabled ? 0.45 : 1,
+        cursor: disabled ? 'default' : 'pointer',
+      }}
+    >
+      {label}
+    </button>
+  );
+}
+
+function PortInput({ value, disabled, onCommit }: { value: number; disabled: boolean; onCommit: (v: number) => void }) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  const commit = () => {
+    const n = Math.floor(Number(draft));
+    if (Number.isInteger(n) && n >= 1 && n <= 65535 && n !== value) onCommit(n);
+    else setDraft(String(value));
+  };
+  return (
+    <input
+      value={draft}
+      disabled={disabled}
+      inputMode="numeric"
+      onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, ''))}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+      }}
+      className="w-[52px] rounded-md px-1 py-0.5 text-center text-[11px] tabular-nums outline-none"
+      style={{ background: disabled ? 'transparent' : 'var(--card)', border: `1px solid ${disabled ? 'transparent' : 'var(--border)'}`, color: disabled ? 'var(--text-dim)' : 'var(--text)' }}
+    />
+  );
+}
+
+/** 二次点击确认的破坏性操作按钮（替代原生 confirm，见 memory no-native-dialogs）。 */
+function ConfirmMiniBtn({ label, disabled, onConfirm }: { label: string; disabled?: boolean; onConfirm: () => void }) {
+  const { t } = useI18n();
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const id = setTimeout(() => setArmed(false), 3000);
+    return () => clearTimeout(id);
+  }, [armed]);
+  return (
+    <button
+      disabled={disabled}
+      onClick={() => {
+        if (armed) {
+          setArmed(false);
+          onConfirm();
+        } else setArmed(true);
+      }}
+      className="rounded-[7px] px-[9px] py-1 text-[11px]"
+      style={{
+        border: `1px solid ${armed ? 'var(--crit)' : 'var(--border)'}`,
+        background: disabled ? 'transparent' : armed ? 'rgba(244,33,46,.12)' : 'var(--card)',
+        color: disabled ? 'var(--text-dim)' : armed ? 'var(--crit)' : 'var(--text)',
+        opacity: disabled ? 0.45 : 1,
+        cursor: disabled ? 'default' : 'pointer',
+      }}
+    >
+      {armed ? t('home.common.confirm') : label}
+    </button>
+  );
+}
+
+// ── 世界 ─────────────────────────────────────────────
+function WorldsView() {
+  const { t } = useI18n();
+  const [worlds, setWorlds] = useState<WorldSummary[]>([]);
+  const [snapshots, setSnapshots] = useState<SnapshotInfo[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
+
+  const refresh = async () => {
+    try {
+      const ws = await window.host.listWorlds();
+      setWorlds(ws);
+      const act = ws.find((w) => w.active);
+      setSnapshots(act ? await window.host.listSnapshots(act.id) : []);
+    } catch (e) {
+      setNote({ kind: 'error', text: errText(e, t) });
+    }
+  };
+
+  useEffect(() => {
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const run = async (fn: () => Promise<void>, stopsSim = false) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      await fn();
+      await refresh();
+      if (stopsSim) setNote({ kind: 'info', text: t('home.worlds.simStoppedNote') });
+    } catch (e) {
+      setNote({ kind: 'error', text: errText(e, t) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const active = worlds.find((w) => w.active) ?? null;
+
+  return (
+    <div className="p-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-lg font-semibold">{t('home.worlds.title')}</h2>
+        <button onClick={() => void refresh()} className="rounded-md px-2 py-0.5 text-[11px] border border-(--border) text-(--text-dim)">
+          {t('home.worlds.refresh')}
+        </button>
+        {busy && <span className="text-xs text-(--warn)">{t('home.worlds.busy')}</span>}
+      </div>
+      <p className="mb-4 mt-0.5 text-xs text-(--text-dim)">
+        {t('home.worlds.lead')} · {t('home.worlds.snapNote')}
+      </p>
+
+      {note && (
+        <div className="mb-4 rounded-lg px-3 py-2 text-xs" style={{ border: `1px solid ${note.kind === 'error' ? 'var(--crit)' : 'var(--border)'}`, color: note.kind === 'error' ? 'var(--crit)' : 'var(--text-dim)' }}>
+          {note.text}
+        </div>
+      )}
+
+      <SectionLabel text={t('home.worlds.active')} />
+      {active ? (
+        <ActiveWorldCard active={active} snapshots={snapshots} busy={busy} run={run} />
+      ) : (
+        <div className="mb-5 rounded-xl p-4 text-xs border border-(--border) text-(--text-dim) bg-(--surface)">{t('home.worlds.noActive')}</div>
+      )}
+
+      <SectionLabel text={t('home.worlds.others')} />
+      <div className="rounded-xl overflow-hidden border border-(--border)">
+        {worlds.filter((w) => !w.active).length === 0 ? (
+          <div className="px-4 py-3 text-xs text-(--text-dim)">{t('home.worlds.none')}</div>
+        ) : (
+          worlds.filter((w) => !w.active).map((w) => <OtherWorldRow key={w.id} world={w} busy={busy} run={run} />)
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ActiveWorldCard({
+  active,
+  snapshots,
+  busy,
+  run,
+}: {
+  active: WorldSummary;
+  snapshots: SnapshotInfo[];
+  busy: boolean;
+  run: (fn: () => Promise<void>, stopsSim?: boolean) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const [snapName, setSnapName] = useState('');
+  const [copyId, setCopyId] = useState('');
+  const inputCls = 'w-64 rounded-md px-2 py-1 text-xs outline-none bg-(--card) border border-(--border) text-(--text)';
+
+  return (
+    <div className="mb-5 rounded-xl p-4 border border-(--border) bg-(--surface)">
+      <div className="flex items-center gap-2">
+        <span className="text-sm font-semibold">{active.name}</span>
+        <span className="text-[11px] text-(--text-dim)">{active.id}</span>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <input value={snapName} onChange={(e) => setSnapName(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''))} placeholder={t('home.worlds.snapNamePlaceholder')} className={inputCls} />
+        <MiniBtn label={t('home.worlds.snapshot')} disabled={busy || !snapName} onClick={() => void run(() => window.host.createSnapshot(snapName), true).then(() => setSnapName(''))} />
+        <MiniBtn label={t('home.worlds.setBaseline')} disabled={busy} onClick={() => void run(() => window.host.setBaseline(active.id), true)} />
+        <ConfirmMiniBtn label={t('home.worlds.restoreBaseline')} disabled={busy} onConfirm={() => void run(() => window.host.restoreBaseline(active.id), true)} />
+      </div>
+      <div className="mt-1 text-[11px] text-(--text-dim)">{t('home.worlds.baselineNote')}</div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <input value={copyId} onChange={(e) => setCopyId(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} placeholder={t('home.worlds.newIdPlaceholder')} className={inputCls} />
+        <MiniBtn label={t('home.worlds.copy')} disabled={busy || copyId.length < 2} onClick={() => void run(() => window.host.copyWorld(active.id, copyId), true).then(() => setCopyId(''))} />
+      </div>
+
+      <div className="mt-4">
+        <SectionLabel text={t('home.worlds.snapshots')} />
+        {snapshots.length === 0 ? (
+          <div className="text-xs text-(--text-dim)">{t('home.worlds.noSnapshots')}</div>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            {snapshots.map((s) => (
+              <div key={s.name} className="flex flex-wrap items-center gap-3 rounded-lg px-3 py-2 bg-(--card) border border-(--border)">
+                <span className="text-xs font-medium">{s.name}</span>
+                {s.description && <span className="text-[11px] text-(--text-dim)">{s.description}</span>}
+                <span className="ml-auto flex gap-1.5">
+                  <ConfirmMiniBtn label={t('home.worlds.restore')} disabled={busy} onConfirm={() => void run(() => window.host.restoreSnapshot(active.id, s.name), true)} />
+                  <ConfirmMiniBtn label={t('home.worlds.delete')} disabled={busy} onConfirm={() => void run(() => window.host.deleteSnapshot(active.id, s.name))} />
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function OtherWorldRow({ world, busy, run }: { world: WorldSummary; busy: boolean; run: (fn: () => Promise<void>, stopsSim?: boolean) => Promise<void> }) {
+  const { t } = useI18n();
+  const [copyId, setCopyId] = useState('');
+  const [copying, setCopying] = useState(false);
+  return (
+    <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-(--border)">
+      <span className="text-sm font-medium">{world.name}</span>
+      <span className="text-[11px] text-(--text-dim)">{world.id}</span>
+      <span className="ml-auto flex items-center gap-1.5">
+        {copying && (
+          <input value={copyId} onChange={(e) => setCopyId(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} placeholder={t('home.worlds.newIdPlaceholder')} className="w-48 rounded-md px-2 py-1 text-xs outline-none bg-(--card) border border-(--border) text-(--text)" />
+        )}
+        <MiniBtn
+          label={t('home.worlds.copy')}
+          disabled={busy || (copying && copyId.length < 2)}
+          onClick={() =>
+            copying
+              ? void run(() => window.host.copyWorld(world.id, copyId), true).then(() => {
+                  setCopyId('');
+                  setCopying(false);
+                })
+              : setCopying(true)
+          }
+        />
+        <MiniBtn label={t('home.worlds.activate')} disabled={busy} onClick={() => void run(() => window.host.activateWorld(world.id))} />
+      </span>
+    </div>
+  );
+}
+
+// ── 设置（媒体图源 / 视频工具）─────────────────────────
+type SettingsTab = 'media' | 'video';
+
+function SettingsView() {
+  const { t } = useI18n();
+  const [tab, setTab] = useState<SettingsTab>('media');
+  const tabs: { id: SettingsTab; key: string }[] = [
+    { id: 'media', key: 'home.settings.media' },
+    { id: 'video', key: 'home.settings.video' },
+  ];
+  return (
+    <div className="p-6">
+      <h2 className="text-lg font-semibold">{t('home.settings.title')}</h2>
+      <p className="mb-4 mt-0.5 text-xs text-(--text-dim)">{t('home.settings.lead')}</p>
+      <div className="mb-4 flex flex-wrap gap-1.5">
+        {tabs.map((tb) => (
+          <button
+            key={tb.id}
+            onClick={() => setTab(tb.id)}
+            className="rounded-lg px-3 py-1.5 text-xs"
+            style={{ background: tab === tb.id ? 'var(--elev)' : 'transparent', border: `1px solid ${tab === tb.id ? 'var(--border-2)' : 'var(--border)'}`, color: tab === tb.id ? 'var(--text)' : 'var(--text-dim)' }}
+          >
+            {t(tb.key)}
+          </button>
+        ))}
+      </div>
+      {tab === 'media' ? <MediaSettings /> : <VideoSettings />}
+    </div>
+  );
+}
+
+interface MediaConfig {
+  proxy?: string;
+  pixivLoggedIn?: boolean;
+  pixivAllowR18G?: boolean;
+  pinterestHasCookies?: boolean;
+  pexelsHasKey?: boolean;
+}
+interface SourceStatus {
+  id: string;
+  ok: boolean;
+  reason?: string;
+}
+interface LoginFlow {
+  state: 'idle' | 'launching' | 'waiting' | 'exchanging' | 'success' | 'error';
+  message?: string;
+  loginUrl?: string;
+}
+
+const settingsInput = 'w-full rounded-lg px-3 py-1.5 text-xs outline-none bg-(--card) border border-(--border) text-(--text)';
+
+function Field({ label, configured, children }: { label: string; configured?: boolean; children: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <label className="flex flex-col gap-1 text-xs text-(--text-dim)">
+      <span className="flex items-center gap-2">
+        {label}
+        {configured && <span className="text-(--good)">{t('home.settings.configured')}</span>}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+function MediaSettings() {
+  const { t } = useI18n();
+  const [config, setConfig] = useState<MediaConfig | null>(null);
+  const [sources, setSources] = useState<SourceStatus[]>([]);
+  const [proxy, setProxy] = useState<string | null>(null);
+  const [pinterest, setPinterest] = useState('');
+  const [pexels, setPexels] = useState('');
+  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [login, setLogin] = useState<LoginFlow | null>(null);
+  const [manualCode, setManualCode] = useState('');
+  const poll = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const load = async () => {
+    setErr(null);
+    try {
+      const c = (await socialAdmin('GET', '/api/media-search/config')) as { config: MediaConfig };
+      setConfig(c.config);
+      const s = (await socialAdmin('GET', '/api/media-search/sources')) as { sources: SourceStatus[] };
+      setSources(s.sources);
+    } catch (e) {
+      setErr(errText(e, t));
+    }
+  };
+  useEffect(() => {
+    void load();
+    return () => {
+      if (poll.current) clearInterval(poll.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const save = async () => {
+    setSaveMsg(null);
+    setErr(null);
+    const patch: Record<string, unknown> = {};
+    if (proxy !== null) patch['proxy'] = proxy.trim();
+    if (pinterest.trim()) patch['pinterest'] = { cookies: pinterest.trim() };
+    if (pexels.trim()) patch['pexels'] = { apiKey: pexels.trim() };
+    if (Object.keys(patch).length === 0) return;
+    try {
+      await socialAdmin('PATCH', '/api/media-search/config', patch);
+      setPinterest('');
+      setPexels('');
+      setSaveMsg(t('home.settings.saved'));
+      await load();
+    } catch (e) {
+      setErr(errText(e, t));
+    }
+  };
+
+  const toggleR18G = async (v: boolean) => {
+    try {
+      await socialAdmin('PATCH', '/api/media-search/config', { pixiv: { allowR18G: v } });
+      await load();
+    } catch (e) {
+      setErr(errText(e, t));
+    }
+  };
+
+  const startPixiv = async () => {
+    setErr(null);
+    try {
+      setLogin((await socialAdmin('POST', '/api/media-search/pixiv/login')) as LoginFlow);
+      if (poll.current) clearInterval(poll.current);
+      poll.current = setInterval(() => {
+        void socialAdmin('GET', '/api/media-search/pixiv/login/status').then((s) => {
+          const st = s as LoginFlow;
+          setLogin(st);
+          if (st.state === 'success' || st.state === 'error') {
+            if (poll.current) clearInterval(poll.current);
+            if (st.state === 'success') void load();
+          }
+        });
+      }, 2000);
+    } catch (e) {
+      setErr(errText(e, t));
+    }
+  };
+
+  const submitCode = async () => {
+    if (!manualCode.trim()) return;
+    try {
+      const st = (await socialAdmin('POST', '/api/media-search/pixiv/code', { code: manualCode.trim() })) as LoginFlow;
+      setLogin(st);
+      setManualCode('');
+      if (st.state === 'success') await load();
+    } catch (e) {
+      setErr(errText(e, t));
+    }
+  };
+
+  const loginText = (s: LoginFlow): string => {
+    switch (s.state) {
+      case 'launching':
+      case 'waiting':
+        return t('home.media.pixivWaiting');
+      case 'exchanging':
+        return t('home.media.pixivExchanging');
+      case 'success':
+        return t('home.media.pixivSuccess');
+      case 'error':
+        return `${t('home.media.pixivFailed')}：${s.message ?? ''}`;
+      default:
+        return '';
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-5">
+      {err && <div className="rounded-lg px-3 py-2 text-xs border border-(--crit) text-(--crit)">{err}</div>}
+
+      <div>
+        <SectionLabel text={t('home.media.sources')} />
+        <div className="flex flex-wrap gap-2">
+          {sources.map((s) => (
+            <span key={s.id} className="flex items-center gap-1.5 rounded-full px-3 py-1 text-xs border border-(--border)">
+              <span className="h-2 w-2 rounded-full" style={{ background: s.ok ? 'var(--good)' : 'var(--text-dim)' }} />
+              {s.id}
+              {!s.ok && <span className="text-(--text-dim)">({s.reason === 'needs-login' ? t('home.media.needsLogin') : t('home.media.needsKey')})</span>}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <SectionLabel text="Pixiv" />
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-3">
+            <MiniBtn label={config?.pixivLoggedIn ? t('home.media.pixivRelogin') : t('home.media.pixivLogin')} disabled={login?.state === 'waiting' || login?.state === 'exchanging'} onClick={() => void startPixiv()} />
+            {config?.pixivLoggedIn && <span className="text-xs text-(--good)">✓ {t('home.media.pixivLoggedIn')}</span>}
+          </div>
+          {login && login.state !== 'idle' && <div className="text-xs text-(--text-dim)">{loginText(login)}</div>}
+          {(login?.state === 'waiting' || login?.state === 'error') && (
+            <div className="flex items-center gap-2">
+              <input value={manualCode} onChange={(e) => setManualCode(e.target.value)} placeholder={t('home.media.manualCode')} className={settingsInput} />
+              <MiniBtn label={t('home.media.submitCode')} disabled={!manualCode.trim()} onClick={() => void submitCode()} />
+            </div>
+          )}
+          {login?.loginUrl && login.state === 'error' && (
+            <a onClick={() => login.loginUrl && void window.editor.openExternal(login.loginUrl)} className="cursor-pointer text-xs text-(--accent)">
+              {t('home.media.openLoginUrl')} ↗
+            </a>
+          )}
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-(--text-dim)">
+            <input type="checkbox" checked={config?.pixivAllowR18G ?? false} onChange={(e) => void toggleR18G(e.target.checked)} />
+            {t('home.media.allowR18G')}
+          </label>
+        </div>
+      </div>
+
+      <div>
+        <SectionLabel text={t('home.media.credentials')} />
+        <div className="flex max-w-xl flex-col gap-3">
+          <Field label={t('home.media.proxy')}>
+            <input value={proxy ?? config?.proxy ?? ''} onChange={(e) => setProxy(e.target.value)} placeholder={t('home.media.proxyPlaceholder')} className={settingsInput} />
+          </Field>
+          <Field label={t('home.media.pinterestCookies')} configured={!!config?.pinterestHasCookies}>
+            <textarea value={pinterest} onChange={(e) => setPinterest(e.target.value)} placeholder="csrftoken=...; _pinterest_sess=..." rows={2} className={settingsInput} />
+          </Field>
+          <Field label={t('home.media.pexelsKey')} configured={!!config?.pexelsHasKey}>
+            <input value={pexels} onChange={(e) => setPexels(e.target.value)} className={settingsInput} />
+          </Field>
+          <div className="flex items-center justify-end gap-3">
+            {saveMsg && <span className="text-xs text-(--text-dim)">{saveMsg}</span>}
+            <MiniBtn label={t('home.settings.save')} accent onClick={() => void save()} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface ToolJob {
+  state: 'downloading' | 'extracting' | 'error' | 'done';
+  file?: string;
+  progress?: number;
+  downloadedBytes?: number;
+  totalBytes?: number;
+  speedBps?: number;
+  message?: string;
+}
+interface ToolStatus {
+  id: string;
+  installed: boolean;
+  version?: string | null;
+  defaultUrl?: string;
+  job?: ToolJob | null;
+}
+interface MediaConfigTools {
+  toolsYtdlpUrl?: string;
+  toolsFfmpegUrl?: string;
+  bilibiliHasCookies?: boolean;
+}
+
+function fmtBytes(n: number): string {
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(2)} GB`;
+  if (n >= 1024 ** 2) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+  return `${(n / 1024).toFixed(0)} KB`;
+}
+
+function VideoSettings() {
+  const { t } = useI18n();
+  const [tools, setTools] = useState<ToolStatus[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [latestYtdlp, setLatestYtdlp] = useState<string | null>(null);
+  const [cfg, setCfg] = useState<MediaConfigTools | null>(null);
+  const [ytdlpUrl, setYtdlpUrl] = useState<string | null>(null);
+  const [ffmpegUrl, setFfmpegUrl] = useState<string | null>(null);
+  const [mirrorMsg, setMirrorMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [bili, setBili] = useState<LoginFlow | null>(null);
+  const [biliManual, setBiliManual] = useState(false);
+  const [biliCookies, setBiliCookies] = useState('');
+  const [biliMsg, setBiliMsg] = useState<string | null>(null);
+  const poll = useRef<ReturnType<typeof setInterval> | null>(null);
+  const biliPoll = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const loadStatus = async () => {
+    const s = (await socialAdmin('GET', '/api/tools/status')) as { tools: ToolStatus[] };
+    setTools(s.tools);
+    return s.tools;
+  };
+  const loadAll = () => {
+    setErr(null);
+    void loadStatus()
+      .catch((e) => setErr(errText(e, t)))
+      .finally(() => setLoading(false));
+    void socialAdmin('GET', '/api/media-search/config')
+      .then((c) => setCfg((c as { config: MediaConfigTools }).config))
+      .catch((e) => setErr(errText(e, t)));
+    void socialAdmin('GET', '/api/tools/latest')
+      .then((l) => setLatestYtdlp((l as { latest: { ytdlp?: string } }).latest.ytdlp ?? null))
+      .catch(() => {});
+  };
+  useEffect(() => {
+    loadAll();
+    return () => {
+      if (poll.current) clearInterval(poll.current);
+      if (biliPoll.current) clearInterval(biliPoll.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const anyRunning = (ts: ToolStatus[]) => ts.some((tl) => tl.job && (tl.job.state === 'downloading' || tl.job.state === 'extracting'));
+  const startInstall = async (id: string) => {
+    setErr(null);
+    try {
+      await socialAdmin('POST', `/api/tools/${id}/install`);
+      if (poll.current) clearInterval(poll.current);
+      poll.current = setInterval(() => {
+        void loadStatus().then((ts) => {
+          if (!anyRunning(ts) && poll.current) {
+            clearInterval(poll.current);
+            poll.current = null;
+          }
+        });
+      }, 1000);
+    } catch (e) {
+      setErr(errText(e, t));
+    }
+  };
+
+  const saveMirrors = async () => {
+    setMirrorMsg(null);
+    try {
+      await socialAdmin('PATCH', '/api/media-search/config', {
+        tools: { ...(ytdlpUrl !== null ? { ytdlpUrl: ytdlpUrl.trim() } : {}), ...(ffmpegUrl !== null ? { ffmpegUrl: ffmpegUrl.trim() } : {}) },
+      });
+      setMirrorMsg(t('home.settings.saved'));
+      loadAll();
+    } catch (e) {
+      setMirrorMsg(errText(e, t));
+    }
+  };
+
+  const startBili = async () => {
+    setErr(null);
+    try {
+      setBili((await socialAdmin('POST', '/api/media-search/bilibili/login')) as LoginFlow);
+      if (biliPoll.current) clearInterval(biliPoll.current);
+      biliPoll.current = setInterval(() => {
+        void socialAdmin('GET', '/api/media-search/bilibili/login/status').then((s) => {
+          const st = s as LoginFlow;
+          setBili(st);
+          if (st.state === 'success' || st.state === 'error') {
+            if (biliPoll.current) clearInterval(biliPoll.current);
+            if (st.state === 'success') loadAll();
+          }
+        });
+      }, 2000);
+    } catch (e) {
+      setErr(errText(e, t));
+    }
+  };
+
+  const saveBiliCookies = async () => {
+    if (!biliCookies.trim()) return;
+    setBiliMsg(null);
+    try {
+      await socialAdmin('PATCH', '/api/media-search/config', { bilibili: { cookies: biliCookies.trim() } });
+      setBiliCookies('');
+      setBiliMsg(t('home.settings.saved'));
+      loadAll();
+    } catch (e) {
+      setBiliMsg(errText(e, t));
+    }
+  };
+
+  const byId = (id: string) => tools.find((tl) => tl.id === id);
+
+  return (
+    <div className="flex flex-col gap-5">
+      <p className="text-xs text-(--text-dim)">{t('home.video.intro')}</p>
+      {err && <div className="rounded-lg px-3 py-2 text-xs border border-(--crit) text-(--crit)">{err}</div>}
+
+      <div className="flex flex-col gap-2">
+        {loading && tools.length === 0 && (
+          <div className="flex items-center gap-2 rounded-xl p-4 text-xs border border-(--border) text-(--text-dim) bg-(--surface)">
+            <i className="ri-loader-4-line animate-spin" /> {t('home.settings.loading')}
+          </div>
+        )}
+        {tools.map((tool) => {
+          const job = tool.job ?? null;
+          const running = !!job && (job.state === 'downloading' || job.state === 'extracting');
+          const latest = tool.id === 'yt-dlp' ? latestYtdlp : null;
+          const updatable = tool.installed && latest && tool.version && tool.version !== latest;
+          const knownTotal = (job?.totalBytes ?? 0) > 0;
+          return (
+            <div key={tool.id} className="flex flex-col gap-1.5 rounded-xl p-3 border border-(--border) bg-(--surface)">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="h-2 w-2 rounded-full" style={{ background: tool.installed ? 'var(--good)' : 'var(--text-dim)' }} />
+                <span className="text-sm font-semibold">{tool.id}</span>
+                <span className="text-[11px] text-(--text-dim)">
+                  {tool.installed ? `${t('home.video.installed')} ${tool.version ?? '?'}` : t('home.video.notInstalled')}
+                  {latest && `（${t('home.video.latest')} ${latest}）`}
+                </span>
+                {updatable && <span className="rounded-md px-1.5 text-[10px] bg-(--card) text-(--accent)">{t('home.video.updateAvailable')}</span>}
+                <span className="ml-auto">
+                  <MiniBtn label={tool.installed ? t('home.video.update') : t('home.video.install')} accent={!tool.installed} disabled={running} onClick={() => void startInstall(tool.id)} />
+                </span>
+              </div>
+              {running && job && (
+                <div className="flex flex-col gap-1">
+                  <div className="text-[11px] text-(--text-dim)">{job.state === 'extracting' ? t('home.video.extracting') : `${t('home.video.downloading')} ${job.file ?? ''}`}</div>
+                  {job.state === 'downloading' && (
+                    <>
+                      <div className="h-1 w-full overflow-hidden rounded-full bg-(--elev)">
+                        <div className="h-full bg-(--accent)" style={{ width: knownTotal ? `${job.progress ?? 0}%` : '33%' }} />
+                      </div>
+                      <div className="flex justify-between text-[11px] text-(--text-dim)">
+                        <span>
+                          {fmtBytes(job.downloadedBytes ?? 0)}
+                          {knownTotal && ` / ${fmtBytes(job.totalBytes!)} (${job.progress}%)`}
+                        </span>
+                        <span>{job.speedBps !== undefined ? `${fmtBytes(job.speedBps)}/s` : t('home.video.connecting')}</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+              {job?.state === 'error' && <div className="text-[11px] text-(--crit)">{t('home.video.installFailed')}：{job.message ?? ''}</div>}
+            </div>
+          );
+        })}
+      </div>
+
+      <div>
+        <SectionLabel text={t('home.video.mirrorTitle')} />
+        <p className="mb-2 text-[11px] text-(--text-dim)">{t('home.video.mirrorHint')}</p>
+        <div className="flex max-w-xl flex-col gap-3">
+          <Field label={t('home.video.mirrorYtdlp')}>
+            <input value={ytdlpUrl ?? cfg?.toolsYtdlpUrl ?? ''} onChange={(e) => setYtdlpUrl(e.target.value)} placeholder={byId('yt-dlp')?.defaultUrl ?? ''} className={settingsInput} />
+          </Field>
+          <Field label={t('home.video.mirrorFfmpeg')}>
+            <input value={ffmpegUrl ?? cfg?.toolsFfmpegUrl ?? ''} onChange={(e) => setFfmpegUrl(e.target.value)} placeholder={byId('ffmpeg')?.defaultUrl ?? ''} className={settingsInput} />
+          </Field>
+          <div className="flex items-center justify-end gap-3">
+            {mirrorMsg && <span className="text-xs text-(--text-dim)">{mirrorMsg}</span>}
+            <MiniBtn label={t('home.settings.save')} accent disabled={ytdlpUrl === null && ffmpegUrl === null} onClick={() => void saveMirrors()} />
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <SectionLabel text={t('home.video.biliTitle')} />
+        <p className="mb-2 text-[11px] text-(--text-dim)">{t('home.video.biliHint')}</p>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-3">
+            <MiniBtn label={cfg?.bilibiliHasCookies ? t('home.video.biliRelogin') : t('home.video.biliLogin')} disabled={bili?.state === 'waiting' || bili?.state === 'exchanging'} onClick={() => void startBili()} />
+            {cfg?.bilibiliHasCookies && <span className="text-xs text-(--good)">✓ {t('home.settings.configured')}</span>}
+          </div>
+          {bili && bili.state !== 'idle' && (
+            <div className="text-xs text-(--text-dim)">
+              {bili.state === 'waiting' || bili.state === 'launching'
+                ? t('home.video.biliWaiting')
+                : bili.state === 'exchanging'
+                  ? t('home.video.biliSaving')
+                  : bili.state === 'success'
+                    ? t('home.video.biliSuccess')
+                    : `${t('home.video.biliFailed')}：${bili.message ?? ''}`}
+            </div>
+          )}
+          <button onClick={() => setBiliManual((v) => !v)} className="self-start text-xs text-(--text-dim)">
+            {t('home.video.biliManualToggle')}
+          </button>
+          {biliManual && (
+            <div className="flex max-w-xl flex-col gap-2">
+              <textarea value={biliCookies} onChange={(e) => setBiliCookies(e.target.value)} placeholder="buvid3=...; SESSDATA=...; bili_jct=..." rows={2} className={settingsInput} />
+              <div className="flex items-center justify-end gap-3">
+                {biliMsg && <span className="text-xs text-(--text-dim)">{biliMsg}</span>}
+                <MiniBtn label={t('home.settings.save')} accent disabled={!biliCookies.trim()} onClick={() => void saveBiliCookies()} />
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

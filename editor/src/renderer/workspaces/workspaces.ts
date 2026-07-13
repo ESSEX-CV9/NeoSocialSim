@@ -41,6 +41,17 @@ export interface WorkspaceDef {
 
 export const WORKSPACES: WorkspaceDef[] = [
   {
+    id: 'home',
+    name: 'ws.home.name',
+    icon: 'ri-dashboard-3-line',
+    info: 'ws.home.info',
+    // 控制中心占主体（左，弹性），服务日志在右（可拖宽）——运维落地页。
+    columns: [
+      { label: 'col.serviceControl', panel: 'control-center', swappable: false },
+      { label: 'col.serviceLogs', panel: 'service-logs', width: 600 },
+    ],
+  },
+  {
     id: 'overview',
     name: 'ws.overview.name',
     icon: 'ri-home-4-line',

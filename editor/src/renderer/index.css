@@ -7,6 +7,11 @@
 /* 共享面板（@socialsim/ui，如 LLM 配置/用量）在 node_modules 里，Tailwind v4 默认不扫——显式加源。 */
 @source '../../../ui/src';
 
+/* 控制中心服务卡「启动中」状态点的呼吸动画（原 studio 并入）。 */
+@keyframes studio-pulse {
+  50% { opacity: 0.35; }
+}
+
 html,
 body,
 #root {

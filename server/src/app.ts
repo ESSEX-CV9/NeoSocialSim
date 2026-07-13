@@ -1,6 +1,10 @@
+import path from 'node:path';
+import { existsSync } from 'node:fs';
 import fastifyJwt from '@fastify/jwt';
 import fastifyMultipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import { config } from './config.js';
 import { makeAuthOrAdmin, makeOptionalAuth, makeRequireAuth } from './core/auth/auth-guard.js';
 import { AppError } from './core/errors/app-error.js';
 import { registerSwagger } from './core/openapi/swagger.js';
@@ -145,6 +149,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const scheduledTimer = setInterval(() => void scheduledPostsService.runDue(), SCHEDULED_POLL_INTERVAL_MS);
   scheduledTimer.unref();
   app.addHook('onClose', async () => clearInterval(scheduledTimer));
+
+  // 前端网站静态托管（打包正路）：仅当 SOCIALSIM_SERVE_CLIENT=1 且构建产物存在时开启——独立跑 server 行为不变。
+  // wildcard:false + SPA 兜底：真实文件（index.html/assets）按路径命中；前端路由（/、/profile…）落 notFound → 回 index.html；
+  // /api、/docs、/openapi、/media-file 等仍走各自路由或 JSON 404，不被前端页面吞掉。
+  if (config.serveClient) {
+    if (existsSync(path.join(config.clientDir, 'index.html'))) {
+      await app.register(fastifyStatic, { root: config.clientDir, wildcard: false });
+      app.setNotFoundHandler((req, reply) => {
+        const isApi = req.url.startsWith('/api') || req.url.startsWith('/docs') || req.url.startsWith('/openapi');
+        if (req.method === 'GET' && !isApi) return reply.sendFile('index.html');
+        return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+      });
+      app.log.info(`serving client from ${config.clientDir}`);
+    } else {
+      app.log.warn(`SOCIALSIM_SERVE_CLIENT=1 but no build at ${config.clientDir} — run: npm run build -w client`);
+    }
+  }
 
   return app;
 }
