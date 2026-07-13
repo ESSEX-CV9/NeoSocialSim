@@ -100,9 +100,10 @@ export class LlmRegistry implements LlmResolver {
     private hooks: LlmRegistryHooks = {},
   ) {}
 
-  /** 配置文件路径（simulator 直读与 fs watch 共用）。 */
-  static configPath(): string {
-    return DEFAULT_CONFIG_PATH;
+  /** 配置文件路径（simulator 直读与 fs watch 共用）。传 dataDir 从实例数据目录取（打包必须——
+   *  模块级 DEFAULT_CONFIG_PATH 的 repoRoot 在 bundle 里按目录层级算会错一级，故真实路径一律经 dataDir）。 */
+  static configPath(dataDir?: string): string {
+    return dataDir ? join(dataDir, 'llm-config.json') : DEFAULT_CONFIG_PATH;
   }
 
   /** 世界策略文件路径。 */

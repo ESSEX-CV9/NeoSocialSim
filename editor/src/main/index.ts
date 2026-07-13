@@ -1,11 +1,12 @@
-import { join, resolve, dirname } from 'node:path';
-import { watch, type FSWatcher, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { watch, type FSWatcher, readFileSync, writeFileSync, mkdirSync, existsSync, cpSync } from 'node:fs';
 import { fork, type ForkOptions } from 'node:child_process';
 import { app, BrowserWindow, ipcMain, Menu, shell, utilityProcess, type UtilityProcess } from 'electron';
 import { ProcessManager } from './process-manager';
 import { serviceEnv } from './service-env';
 import { DevLaunchStrategy, PackagedLaunchStrategy, type LaunchStrategy } from './launch-strategy';
 import { swapNativeAbi, packagedReady } from './native-abi';
+import { resolveRoots } from './paths';
 import { ServerAdmin } from './admin';
 import { SERVICES, DEFAULT_PORTS, type ServiceId, type PortMap, type StudioConfig, type LaunchMode } from './types';
 
@@ -20,10 +21,10 @@ import { SERVICES, DEFAULT_PORTS, type ServiceId, type PortMap, type StudioConfi
 
 const BASELINE = 'baseline';
 
-/** 仓库根目录：dev 下 main 运行在 <repo>/editor/out/main，故上溯三级；可用环境变量覆盖（供打包期）。 */
-const repoRoot = process.env.SOCIALSIM_REPO_ROOT || resolve(__dirname, '../../..');
+/** 全部数据/资源/bundle 路径的单一解析源（dev 与打包便携版两套布局，见 paths.ts）。 */
+const roots = resolveRoots();
 /** App 端口配置文件（沿用原 studio 文件名以保留用户已配端口），与其它实例级配置同放 data/。 */
-const CONFIG_PATH = join(repoRoot, 'data', 'studio-config.json');
+const CONFIG_PATH = roots.configPath;
 const ADMIN_KEY = process.env.SOCIALSIM_ADMIN_KEY ?? 'dev-admin-key';
 
 const _initialCfg = loadConfig();
@@ -52,7 +53,9 @@ let restarting = false;
 
 /** 当前运行模式对应的启动策略（每次 start 现取，切模式即生效）。 */
 function currentStrategy(): LaunchStrategy {
-  return launchMode === 'packaged' ? new PackagedLaunchStrategy(repoRoot) : new DevLaunchStrategy(repoRoot);
+  return launchMode === 'packaged'
+    ? new PackagedLaunchStrategy(roots.bundleRoot, roots.dataDir, roots.clientDir)
+    : new DevLaunchStrategy(roots.appDir, roots.dataDir, roots.clientDir);
 }
 
 function sanitizePort(v: unknown, fallback: number): number {
@@ -132,14 +135,14 @@ async function switchLaunchMode(next: LaunchMode): Promise<{ ok: boolean; mode: 
   if (next !== 'dev' && next !== 'packaged') return { ok: false, mode: launchMode, reason: 'INVALID_MODE' };
   if (next === launchMode) return { ok: true, mode: launchMode };
   // 切正常模式需要 Electron ABI 预存二进制 + 服务 bundle（否则 utilityProcess 加载不了 / 找不到 bundle）。
-  if (next === 'packaged' && !packagedReady(repoRoot)) {
+  if (next === 'packaged' && !packagedReady(roots.nativeRoot)) {
     return { ok: false, mode: launchMode, reason: 'MISSING_ELECTRON_BINARY' };
   }
   // 1) 停一切占用 .node 的进程：受管服务 + 编辑器后端。
   await manager?.stopAllAndWait();
   await killBackendAndWait();
   // 2) 换原生模块 ABI。
-  const swap = swapNativeAbi(repoRoot, next);
+  const swap = swapNativeAbi(roots.nativeRoot, next);
   if (!swap.ok) {
     startBackend(); // 换失败：按旧模式把后端拉回来，别把 App 撂在无后端态
     return { ok: false, mode: launchMode, reason: swap.reason ?? 'ABI_SWAP_FAILED' };
@@ -150,6 +153,22 @@ async function switchLaunchMode(next: LaunchMode): Promise<{ ok: boolean; mode: 
   startBackend();
   void manager?.start('server');
   return { ok: true, mode: launchMode };
+}
+
+/**
+ * 确保可写数据目录就位。打包便携版首次运行时，把随包的初始数据（global-config / global-pools，git 里那份）
+ * 铺进 exe 同级的 data/——之后世界数据都写这里，拷走程序文件夹即带着数据走。dev 下 seedDir=null 不铺（仓库已就位）。
+ */
+function ensureDataDir(): void {
+  try {
+    mkdirSync(roots.dataDir, { recursive: true });
+    if (roots.seedDir && existsSync(roots.seedDir) && !existsSync(join(roots.dataDir, 'global-config'))) {
+      cpSync(roots.seedDir, roots.dataDir, { recursive: true });
+      console.log('[app] 首次运行：已铺初始数据到', roots.dataDir);
+    }
+  } catch (err) {
+    console.error('[app] 初始化数据目录失败:', err);
+  }
 }
 
 /** 快照/复原/复制前先停模拟器（避开 npc-state.db 占用），操作完若原先在跑则重启。外部占用的模拟器无法停→报错。 */
@@ -174,7 +193,7 @@ async function withSimulatorStopped<T>(fn: () => Promise<T>): Promise<T> {
 function startBackend(): void {
   const entry = join(__dirname, 'server.js');
   // 注入当前端口配置：后端据此绑口 + 找社交站/模拟器/网站（改端口后重启后端生效）。
-  const env = { ...process.env, ...serviceEnv('editor', ports) };
+  const env = { ...process.env, ...serviceEnv('editor', ports, { dataDir: roots.dataDir }) };
   let onExitCbs: Array<() => void> = [];
   const wireExit = (on: (e: 'exit', cb: (code: number | null) => void) => void): void => {
     on('exit', (code) => {
@@ -328,7 +347,7 @@ function registerHostIpc(): void {
   ipcMain.handle('host:set-config', (_e, cfg: Partial<StudioConfig>): StudioConfig => saveConfig(cfg ?? {}));
   // 运行模式（dev ↔ packaged）单独走：有停服/换 ABI/重起后端副作用，且可能因缺 Electron 二进制拒绝。
   ipcMain.handle('host:set-launch-mode', (_e, mode: LaunchMode) => switchLaunchMode(mode));
-  ipcMain.handle('host:packaged-ready', (): boolean => packagedReady(repoRoot));
+  ipcMain.handle('host:packaged-ready', (): boolean => packagedReady(roots.nativeRoot));
 
   // ── 世界管理（调 server /api/admin/worlds*；快照/复原/复制前先停模拟器）──
   ipcMain.handle('host:worlds', () => admin.listWorlds());
@@ -367,8 +386,10 @@ Menu.setApplicationMenu(null); // 隐藏默认应用菜单栏（File/Edit/View�
 void app.whenReady().then(() => {
   // preload 按 EDITOR_BACKEND_PORT 计算后端地址：main 先把当前端口写进环境，窗口创建时 preload 继承到正确值。
   process.env.EDITOR_BACKEND_PORT = String(ports.editor);
+  // 首次运行铺初始数据（打包便携版）；dev 无操作。
+  ensureDataDir();
   // 启动前把原生模块 ABI 对齐到配置的运行模式（此刻还没进程占用 .node，可安全换）。
-  swapNativeAbi(repoRoot, launchMode);
+  swapNativeAbi(roots.nativeRoot, launchMode);
   startBackend();
   watchBackendForReload();
   createWindow();

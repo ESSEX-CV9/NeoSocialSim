@@ -129,7 +129,7 @@ export class Simulator {
     this.tuning = new TuningService(config.dataDir);
     this.npcState = new NpcStateStore(config.dataDir, this.tuning);
     this.usageStore = new UsageStore(config.dataDir);
-    const reg = LlmRegistry.load(undefined, undefined, this.llmHooks());
+    const reg = LlmRegistry.load(LlmRegistry.configPath(config.dataDir), undefined, this.llmHooks());
     if (reg?.anyResolvable()) {
       this.llm = reg;
       logger.info(`LLM 接入层就绪：${LLM_ROLES.map((r) => reg.describe(r.id)).join('；')}`);
@@ -159,7 +159,7 @@ export class Simulator {
    * 监听所在目录而非文件本身（编辑器可能以「写临时文件+替换」落盘，直接盯文件会在替换后失效）。
    */
   private watchLlmConfig(): void {
-    const cfgPath = LlmRegistry.configPath();
+    const cfgPath = LlmRegistry.configPath(this.config.dataDir);
     const dir = path.dirname(cfgPath);
     if (!existsSync(dir)) return;
     try {
@@ -176,7 +176,7 @@ export class Simulator {
   /** 重建注册表（叠加当前世界策略）：各系统经门面立即用上新模型；可用性翻转（无↔有）则下个 tick 重建世界会话。 */
   private reloadLlm(): void {
     const had = this.llm !== null;
-    const reg = LlmRegistry.load(undefined, this.llmPolicy, this.llmHooks());
+    const reg = LlmRegistry.load(LlmRegistry.configPath(this.config.dataDir), this.llmPolicy, this.llmHooks());
     this.llm = reg?.anyResolvable() ? reg : null;
     const has = this.llm !== null;
     if (this.llm) {

@@ -1577,7 +1577,7 @@ export const messages: Messages = {
     "home.launch.devLabel": "开发调试模式",
     "home.launch.desc": "开=开发调试模式：系统 node 跑 dev 脚本、改代码即时生效（热重载），开发用。关=正常模式：Electron 内置 node 跑打包好的产物，打包 App 的正常运行方式。切换会先停三个后端、换匹配的原生模块、再按新模式重启。",
     "home.launch.currentDev": "当前：开发调试（热重载）",
-    "home.launch.currentPackaged": "当前：正常模式（打包产物）",
+    "home.launch.currentPackaged": "当前：正常模式",
     "home.launch.switching": "切换中…（停服 → 换原生模块 → 重启后端）",
     "home.launch.needBinary": "切正常模式需先生成 Electron 运行文件：先停后端服务，终端运行 npm run build:services 与 npm run build:native:electron。",
     "home.launch.switchFailed": "切换失败",

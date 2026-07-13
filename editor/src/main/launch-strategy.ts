@@ -50,7 +50,12 @@ export class DevLaunchStrategy implements LaunchStrategy {
     simulator: 'dev:simulator',
   };
 
-  constructor(private readonly repoRoot: string) {}
+  /** @param repoRoot npm 脚本的 cwd（仓库根）。dataDir/clientDir 注入给服务（dev 下即仓库 data / client dist）。 */
+  constructor(
+    private readonly repoRoot: string,
+    private readonly dataDir: string,
+    private readonly clientDir: string,
+  ) {}
 
   launch(id: ServiceId, ports: PortMap, serveClient: boolean): ManagedChild {
     const script = DevLaunchStrategy.DEV_SCRIPTS[id as 'server' | 'client' | 'simulator'];
@@ -62,7 +67,7 @@ export class DevLaunchStrategy implements LaunchStrategy {
       shell: process.platform === 'win32',
       windowsHide: true,
       detached: process.platform !== 'win32',
-      env: { ...cleanChildEnv(), ...serviceEnv(id, ports, serveClient) },
+      env: { ...cleanChildEnv(), ...serviceEnv(id, ports, { serveClient, dataDir: this.dataDir, clientDir: this.clientDir }) },
     });
     return {
       get pid() {
@@ -80,8 +85,12 @@ export class DevLaunchStrategy implements LaunchStrategy {
 export class PackagedLaunchStrategy implements LaunchStrategy {
   readonly mode = 'packaged' as const;
 
-  /** @param bundleRoot bundle 所在基准目录；dev 下 = 仓库根，打包后指向资源根（步骤 3/4 再接）。 */
-  constructor(private readonly bundleRoot: string) {}
+  /** @param bundleRoot bundle 基准目录（dev=仓库根 / 打包=resources）；dataDir/clientDir 注入给服务。 */
+  constructor(
+    private readonly bundleRoot: string,
+    private readonly dataDir: string,
+    private readonly clientDir: string,
+  ) {}
 
   private bundlePath(id: ServiceId): string {
     switch (id) {
@@ -99,7 +108,7 @@ export class PackagedLaunchStrategy implements LaunchStrategy {
     const entry = this.bundlePath(id);
     const child: UtilityProcess = utilityProcess.fork(entry, [], {
       stdio: ['ignore', 'pipe', 'pipe'], // 捕获 stdout/stderr 供日志坞
-      env: { ...cleanChildEnv(), ...serviceEnv(id, ports, serveClient) },
+      env: { ...cleanChildEnv(), ...serviceEnv(id, ports, { serveClient, dataDir: this.dataDir, clientDir: this.clientDir }) },
       serviceName: `socialsim-${id}`,
     });
     return {

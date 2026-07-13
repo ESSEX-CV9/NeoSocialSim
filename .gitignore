@@ -19,3 +19,6 @@ docs/memory/
 .limcode/
 # 打包·两份原生模块 ABI 二进制（构建产物，勿入 git；用 npm run build:native:electron 重生）
 editor/native-abi/
+
+# 便携版打包产物
+dist-app/
