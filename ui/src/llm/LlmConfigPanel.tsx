@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   DEFAULT_USD_TO_CNY,
-  LLM_ROLES,
   lookupPriceTable,
   type LlmCallParams,
   type LlmConfigFile,
@@ -12,8 +11,6 @@ import {
   type LlmProviderBudget,
   type LlmProviderEntry,
   type LlmReasoningEffort,
-  type LlmRoleId,
-  type LlmWorldPolicy,
 } from '@socialsim/shared';
 import { btn, btnPrimary, Checkbox, input } from '../ui.js';
 import type { LlmConfigApi } from './api.js';
@@ -314,11 +311,6 @@ const DIALECTS: Array<{ value: LlmDialect; labelKey: string }> = [
 
 const EFFORTS: LlmReasoningEffort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
 
-const MEDIA_SWITCHES: Array<{ key: 'captionEnabled' | 'directVision'; labelKey: string; descKey: string }> = [
-  { key: 'captionEnabled', labelKey: 'switch.caption', descKey: 'switch.captionDesc' },
-  { key: 'directVision', labelKey: 'switch.direct', descKey: 'switch.directDesc' },
-];
-
 const newId = (): string => globalThis.crypto?.randomUUID?.() ?? `p${Math.random().toString(36).slice(2, 10)}`;
 const lbl = 'text-[11px] text-(--text-dim)';
 
@@ -463,8 +455,6 @@ function HeadersEditor({ value, onChange, t }: { value: Record<string, string> |
 
 export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi; activeWorld: { id: string; name: string } | null; locale: Locale }) {
   const t = useMemo(() => makeT(M, locale), [locale]);
-  const worldId = activeWorld?.id ?? '';
-  const worldName = activeWorld?.name ?? '';
   const [cfg, setCfg] = useState<LlmConfig | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -475,12 +465,6 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
   const [pickModels, setPickModels] = useState<{ providerId: string; fetched: string[] } | null>(null);
   const [testing, setTesting] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
-  const [scope, setScope] = useState<'global' | 'world'>('global');
-  const [visionScope, setVisionScope] = useState<'global' | 'world'>('global');
-  const [policy, setPolicy] = useState<LlmWorldPolicy | null>(null);
-  const [policyDirty, setPolicyDirty] = useState(false);
-  const [policyBusy, setPolicyBusy] = useState(false);
-  const [policyMsg, setPolicyMsg] = useState<string | null>(null);
   const [priceTable, setPriceTable] = useState<LlmPriceTable | null>(null);
 
   useEffect(() => {
@@ -502,21 +486,6 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
     void api.getPrices().then((tbl) => setPriceTable(tbl?.entries?.length ? tbl : null)).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    if (!worldId) return;
-    setPolicy(null);
-    setPolicyDirty(false);
-    setPolicyMsg(null);
-    void api
-      .getPolicy()
-      .then((p) => setPolicy(p ?? {}))
-      .catch(() => {
-        setPolicy({});
-        setPolicyMsg(t('policy.loadFail'));
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [worldId]);
 
   const provider = useMemo(() => cfg?.providers.find((p) => p.id === selectedId) ?? null, [cfg, selectedId]);
 
@@ -598,70 +567,6 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
     }
   };
 
-  const modelOptions = cfg.providers.flatMap((p) => p.models.map((m) => ({ ref: `${p.id}|${m.id}`, label: `${p.name} / ${m.label || m.id}${m.vision ? t('vision.enabledMark') : ''}` })));
-  const visionOptions = cfg.providers.flatMap((p) => p.models.filter((m) => m.vision === true).map((m) => ({ ref: `${p.id}|${m.id}`, label: `${p.name} / ${m.label || m.id}` })));
-  const modelLabel = (ref: string | undefined): string => (ref ? modelOptions.find((o) => o.ref === ref)?.label ?? ref : t('media.unselected'));
-  const setRole = (id: LlmRoleId, v: string) =>
-    mutate((c) => {
-      const roles = { ...(c.roles ?? {}) };
-      if (v) roles[id] = v;
-      else delete roles[id];
-      return { ...c, roles };
-    });
-  const globalRoleLabel = (id: LlmRoleId): string => {
-    const meta = LLM_ROLES.find((r) => r.id === id)!;
-    const v = cfg.roles?.[id];
-    if (!v) return t('role.default', { tier: meta.defaultChoice === 'high' ? t('tier.high') : t('tier.low') });
-    if (v === 'high') return t('tier.high');
-    if (v === 'low') return t('tier.low');
-    return modelLabel(v);
-  };
-
-  const mutatePolicy = (fn: (p: LlmWorldPolicy) => LlmWorldPolicy) => {
-    setPolicy((p) => fn(p ?? {}));
-    setPolicyDirty(true);
-    setPolicyMsg(null);
-  };
-  const setPolicyTier = (k: 'highModel' | 'lowModel', v: string) =>
-    mutatePolicy((p) => {
-      const next = { ...p };
-      if (v) next[k] = v;
-      else delete next[k];
-      return next;
-    });
-  const setPolicyRole = (id: LlmRoleId, v: string) =>
-    mutatePolicy((p) => {
-      const roles = { ...(p.roles ?? {}) };
-      if (v) roles[id] = v;
-      else delete roles[id];
-      const next = { ...p };
-      if (Object.keys(roles).length) next.roles = roles;
-      else delete next.roles;
-      return next;
-    });
-  const setPolicyMedia = (key: 'captionEnabled' | 'directVision', v: boolean | undefined) =>
-    mutatePolicy((p) => {
-      const media = { ...(p.media ?? {}) };
-      if (v === undefined) delete media[key];
-      else media[key] = v;
-      const next = { ...p };
-      if (Object.keys(media).length) next.media = media;
-      else delete next.media;
-      return next;
-    });
-  const savePolicy = async () => {
-    setPolicyBusy(true);
-    setPolicyMsg(null);
-    try {
-      await api.savePolicy(policy ?? {});
-      setPolicyDirty(false);
-      setPolicyMsg(t('policy.saved'));
-    } catch (e) {
-      setPolicyMsg(t('policy.saveFail', { e: String(e) }));
-    } finally {
-      setPolicyBusy(false);
-    }
-  };
   const toggleModelOpen = (key: string) =>
     setOpenModels((s) => {
       const n = new Set(s);
@@ -670,63 +575,11 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
       return n;
     });
 
-  const gv = cfg.roles?.vision;
-  const globalVisionLabel = gv && gv !== 'high' && gv !== 'low' ? modelLabel(gv) : t('vision.globalNotSelected');
-
-  const scopeToggle = (value: 'global' | 'world', onChange: (s: 'global' | 'world') => void) => (
-    <div className="flex shrink-0 rounded-lg overflow-hidden border border-(--border)">
-      {(['global', 'world'] as const).map((s) => (
-        <button
-          key={s}
-          className={`px-3 py-1 text-xs whitespace-nowrap cursor-pointer disabled:opacity-50 ${value === s ? 'bg-(--accent) text-white' : 'bg-(--card) text-(--text)'}`}
-          disabled={s === 'world' && !worldId}
-          onClick={() => onChange(s)}
-        >
-          {s === 'global' ? t('scope.global') : worldName || worldId ? t('scope.worldNamed', { name: worldName || worldId }) : t('scope.world')}
-        </button>
-      ))}
-    </div>
-  );
-
-  const policySaveControls = (
-    <>
-      {policyDirty && <span className="text-(--accent-2) text-[11px]">●</span>}
-      <button className={`${btnPrimary} ml-auto`} disabled={policyBusy || !policyDirty || !policy} onClick={() => void savePolicy()}>
-        {policyBusy ? t('policy.saving') : t('policy.save')}
-      </button>
-    </>
-  );
-
-  const policyMsgLine = policyMsg && (
-    <div className="text-[11px]" style={{ color: policyMsg === t('policy.saved') ? 'var(--good)' : 'var(--accent-2)' }}>{policyMsg}</div>
-  );
-
-  const visionSelect = (value: string, onChange: (v: string) => void, emptyLabel: string) => {
-    const listed = visionOptions.map((o) => o.ref);
-    const empty = visionOptions.length === 0 && !value;
-    return (
-      <div className="flex items-center gap-2 pl-5">
-        <span className={`${lbl} shrink-0`}>{t('vision.model')}</span>
-        <select className={`${input} flex-1 disabled:opacity-60`} value={value} disabled={empty} onChange={(e) => onChange(e.target.value)}>
-          <option value="">{empty ? t('vision.noModel') : emptyLabel}</option>
-          {visionOptions.map((o) => <option key={o.ref} value={o.ref}>{o.label}</option>)}
-          {value && !listed.includes(value) && (
-            <option value={value}>
-              {value === 'high' || value === 'low'
-                ? t('vision.oldTierOption', { tier: value === 'high' ? t('tier.high') : t('tier.low') })
-                : t('vision.notMarked', { label: modelLabel(value) })}
-            </option>
-          )}
-        </select>
-      </div>
-    );
-  };
-
   return (
     <div className="flex flex-col h-full text-(--text)">
       <div className="px-3 py-2 border-b border-(--border) text-xs flex flex-wrap items-center gap-2">
         <span className="whitespace-nowrap"><i className="ri-key-2-line" /> {t('title')}</span>
-        {(dirty || policyDirty) && <span className="text-(--accent-2) text-[11px] whitespace-nowrap">{t('unsaved')}</span>}
+        {dirty && <span className="text-(--accent-2) text-[11px] whitespace-nowrap">{t('unsaved')}</span>}
         <span className={`${lbl} ml-auto whitespace-nowrap`}>{t('usdRate')}</span>
         <input
           className={`${input} w-14 tabular-nums`}
@@ -934,77 +787,6 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
             </div>
           )}
           {!provider && <div className={lbl}>{t('provider.pickHint')}</div>}
-
-          <div className="rounded-lg border border-(--border) bg-(--surface) p-2.5 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              {scopeToggle(scope, setScope)}
-              <span className={`${lbl} flex-1 min-w-32`}>{scope === 'global' ? t('scope.globalDesc') : t('scope.worldDesc')}</span>
-              {scope === 'world' && policySaveControls}
-            </div>
-            {scope === 'world' && policyMsgLine}
-            {scope === 'world' && !policy && worldId && <div className={lbl}>{t('loading2')}</div>}
-            {(scope === 'global' || policy) && (
-              <>
-                <div className={lbl}>{t('tier.desc')}</div>
-                {(['highModel', 'lowModel'] as const).map((k) => (
-                  <div key={k} className="flex items-center gap-2">
-                    <span className={`${lbl} w-10`}>{k === 'highModel' ? 'High' : 'Low'}</span>
-                    <select className={`${input} flex-1`} value={scope === 'global' ? cfg[k] : policy?.[k] ?? ''} onChange={(e) => (scope === 'global' ? mutate((c) => ({ ...c, [k]: e.target.value })) : setPolicyTier(k, e.target.value))}>
-                      <option value="">{scope === 'global' ? t('tier.unselected') : t('tier.followGlobal', { cur: modelLabel(cfg[k]) })}</option>
-                      {modelOptions.map((o) => <option key={o.ref} value={o.ref}>{o.label}</option>)}
-                    </select>
-                  </div>
-                ))}
-                <div className={`${lbl} pt-1 border-t border-(--border)`}>{t('roles.desc')}</div>
-                {LLM_ROLES.filter((r) => r.id !== 'vision').map((r) => (
-                  <div key={r.id} className="flex items-center gap-2">
-                    <span className={`${lbl} w-16 shrink-0`} title={r.description}>{r.name}</span>
-                    <select className={`${input} flex-1`} value={scope === 'global' ? cfg.roles?.[r.id] ?? '' : policy?.roles?.[r.id] ?? ''} onChange={(e) => (scope === 'global' ? setRole(r.id, e.target.value) : setPolicyRole(r.id, e.target.value))}>
-                      <option value="">{scope === 'global' ? t('role.default', { tier: r.defaultChoice === 'high' ? t('tier.high') : t('tier.low') }) : t('tier.followGlobal', { cur: globalRoleLabel(r.id) })}</option>
-                      <option value="high">{t('tier.high')}</option>
-                      <option value="low">{t('tier.low')}</option>
-                      {modelOptions.map((o) => <option key={o.ref} value={o.ref}>{o.label}</option>)}
-                    </select>
-                  </div>
-                ))}
-              </>
-            )}
-          </div>
-
-          <div className="rounded-lg border border-(--border) bg-(--surface) p-2.5 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold shrink-0 whitespace-nowrap">{t('vision.title')}</span>
-              {scopeToggle(visionScope, setVisionScope)}
-              {visionScope === 'world' && policySaveControls}
-            </div>
-            <div className={lbl}>{visionScope === 'global' ? t('vision.globalDesc') : t('vision.worldDesc')}</div>
-            {visionScope === 'world' && policyMsgLine}
-            {visionScope === 'world' && !policy && worldId && <div className={lbl}>{t('loading2')}</div>}
-            {(visionScope === 'global' || policy) &&
-              MEDIA_SWITCHES.map((s) => {
-                const effective = visionScope === 'global' ? cfg.media?.[s.key] === true : (policy?.media?.[s.key] ?? cfg.media?.[s.key]) === true;
-                const overridden = visionScope === 'world' && policy?.media?.[s.key] !== undefined;
-                return (
-                  <div key={s.key} className="space-y-1">
-                    <div className="flex items-start gap-2">
-                      <Checkbox className="items-start" checked={effective} onChange={(on) => (visionScope === 'global' ? mutate((c) => ({ ...c, media: { ...(c.media ?? {}), [s.key]: on } })) : setPolicyMedia(s.key, on))}>
-                        <span className="text-xs">{t(s.labelKey)}<span className={lbl}>{t(s.descKey)}</span></span>
-                      </Checkbox>
-                      {visionScope === 'world' &&
-                        (overridden ? (
-                          <button className="text-[11px] text-(--accent) cursor-pointer hover:underline shrink-0" onClick={() => setPolicyMedia(s.key, undefined)}>{t('media.clearOverride')}</button>
-                        ) : (
-                          <span className="text-[11px] text-(--text-dim) opacity-70 shrink-0">{t('media.followingGlobal')}</span>
-                        ))}
-                    </div>
-                    {s.key === 'captionEnabled' &&
-                      (visionScope === 'global'
-                        ? visionSelect(cfg.roles?.vision ?? '', (v) => setRole('vision', v), t('media.unselected'))
-                        : visionSelect(policy?.roles?.vision ?? '', (v) => setPolicyRole('vision', v), t('tier.followGlobal', { cur: globalVisionLabel })))}
-                  </div>
-                );
-              })}
-          </div>
         </div>
       </div>
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTheme, useGlassFrost, PALETTES, GLASS_RANGE } from './theme.js';
 
 /**
@@ -11,22 +12,33 @@ import { useTheme, useGlassFrost, PALETTES, GLASS_RANGE } from './theme.js';
 export function PaletteDropdown({ title }: { title?: string | undefined }) {
   const { palette, setPalette } = useTheme();
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
   const cur = PALETTES.find((p) => p.id === palette) ?? PALETTES[0]!;
 
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent): void => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
+    // 菜单 portal 到 body（避开 dockview 面板区的堆叠上下文，不再被盖住）；点菜单外即关。
+    // 菜单内 mousedown 已 stopPropagation，故这里触发的都是「外部」点击。
+    const onDown = (): void => setOpen(false);
     window.addEventListener('mousedown', onDown);
     return () => window.removeEventListener('mousedown', onDown);
   }, [open]);
 
+  const toggle = (): void => {
+    if (!open) {
+      const r = btnRef.current?.getBoundingClientRect();
+      if (r) setPos({ top: r.bottom + 4, right: Math.max(4, window.innerWidth - r.right) });
+    }
+    setOpen((v) => !v);
+  };
+
   return (
-    <div ref={ref} className="relative">
+    <div className="relative">
       <button
-        onClick={() => setOpen((v) => !v)}
+        ref={btnRef}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={toggle}
         title={title}
         className="flex items-center gap-1.5 h-7 px-2 rounded-[9px] border border-(--border) text-xs text-(--text) hover:border-(--border-2) cursor-pointer"
       >
@@ -34,21 +46,27 @@ export function PaletteDropdown({ title }: { title?: string | undefined }) {
         <span>{cur.label}</span>
         <i className="ri-arrow-down-s-line text-(--text-dim)" />
       </button>
-      {open && (
-        <div className="absolute top-full right-0 mt-1 z-50 min-w-[132px] rounded-[10px] border border-(--border) bg-(--surface) glass-blur shadow-md overflow-hidden">
-          {PALETTES.map((p) => (
-            <button
-              key={p.id}
-              onClick={() => { setPalette(p.id); setOpen(false); }}
-              className={`flex items-center gap-2 w-full px-2.5 py-1.5 text-xs text-left cursor-pointer hover:bg-(--card) ${p.id === palette ? 'bg-(--card)' : ''}`}
-            >
-              <span className="w-3 h-3 rounded-full shrink-0" style={{ background: p.swatch }} />
-              <span className="flex-1 text-(--text)">{p.label}</span>
-              {p.id === palette && <i className="ri-check-line text-(--accent)" />}
-            </button>
-          ))}
-        </div>
-      )}
+      {open && pos &&
+        createPortal(
+          <div
+            onMouseDown={(e) => e.stopPropagation()}
+            style={{ position: 'fixed', top: pos.top, right: pos.right, zIndex: 90 }}
+            className="min-w-33 rounded-[10px] border border-(--border) bg-(--surface) glass-blur shadow-md overflow-hidden"
+          >
+            {PALETTES.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => { setPalette(p.id); setOpen(false); }}
+                className={`flex items-center gap-2 w-full px-2.5 py-1.5 text-xs text-left cursor-pointer hover:bg-(--card) ${p.id === palette ? 'bg-(--card)' : ''}`}
+              >
+                <span className="w-3 h-3 rounded-full shrink-0" style={{ background: p.swatch }} />
+                <span className="flex-1 text-(--text)">{p.label}</span>
+                {p.id === palette && <i className="ri-check-line text-(--accent)" />}
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

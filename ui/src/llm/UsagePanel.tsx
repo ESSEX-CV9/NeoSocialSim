@@ -43,7 +43,9 @@ const M: Messages = {
     resetCumulative: '重置累计',
     saving: '保存中…',
     save: '保存',
-    last7Spend: '近 7 天花销',
+    last7Usage: '近 7 天使用量',
+    usageInput: '输入',
+    usageOutput: '输出',
     byModel7d: '按模型（近 7 天）',
     tokCalls: '{tok} · {calls} 次',
     unpricedTag: '未定价',
@@ -76,7 +78,9 @@ const M: Messages = {
     resetCumulative: 'Reset total',
     saving: 'Saving…',
     save: 'Save',
-    last7Spend: 'Last 7 days spend',
+    last7Usage: 'Last 7 days usage',
+    usageInput: 'Input',
+    usageOutput: 'Output',
     byModel7d: 'By model (last 7 days)',
     tokCalls: '{tok} · {calls} calls',
     unpricedTag: 'Unpriced',
@@ -249,11 +253,13 @@ export function UsagePanel({ api, activeWorld, locale }: { api: LlmConfigApi; ac
         byProviderToday.set(r.providerId, (byProviderToday.get(r.providerId) ?? 0) + c);
       }
     }
-    // 近 7 天柱：day → 钱。
-    const byDay = new Map<string, number>();
+    // 近 7 天柱：day → 输入/输出 token（按用量而非钱）。
+    const byDay = new Map<string, { input: number; output: number }>();
     for (const r of rows) {
-      const c = costOf(r);
-      if (c !== null) byDay.set(r.day, (byDay.get(r.day) ?? 0) + c);
+      const e = byDay.get(r.day) ?? { input: 0, output: 0 };
+      e.input += r.inputTokens;
+      e.output += r.outputTokens;
+      byDay.set(r.day, e);
     }
     // 明细：按模型 / 按环节。
     const byModel = new Map<string, { cny: number | null; tok: number; calls: number }>();
@@ -286,7 +292,10 @@ export function UsagePanel({ api, activeWorld, locale }: { api: LlmConfigApi; ac
     }
     return out;
   }, []);
-  const maxDay = Math.max(0.001, ...days.map((d) => agg.byDay.get(d) ?? 0));
+  const maxDay = Math.max(1, ...days.map((d) => {
+    const e = agg.byDay.get(d);
+    return e ? e.input + e.output : 0;
+  }));
 
   const select = 'bg-(--card) border border-(--border) rounded px-1.5 py-0.5 text-xs outline-none cursor-pointer';
 
@@ -395,16 +404,27 @@ export function UsagePanel({ api, activeWorld, locale }: { api: LlmConfigApi; ac
           </section>
         )}
 
-        {/* 近 7 天 */}
+        {/* 近 7 天使用量：每柱按输入/输出 token 堆叠 */}
         <section>
-          <h3 className="text-(--text-dim) font-semibold mb-1.5">{t('last7Spend')}</h3>
+          <div className="flex items-center gap-3 mb-1.5">
+            <h3 className="text-(--text-dim) font-semibold">{t('last7Usage')}</h3>
+            <span className="flex items-center gap-1 text-[10px] text-(--text-dim)"><span className="w-2 h-2 rounded-sm" style={{ background: '#3a4a5c' }} />{t('usageInput')}</span>
+            <span className="flex items-center gap-1 text-[10px] text-(--text-dim)"><span className="w-2 h-2 rounded-sm" style={{ background: 'var(--accent)' }} />{t('usageOutput')}</span>
+          </div>
           <div className="flex items-end gap-1.5 h-24 border border-(--border) rounded-md bg-(--card) px-3 pt-2 pb-1">
             {days.map((d) => {
-              const v = agg.byDay.get(d) ?? 0;
+              const e = agg.byDay.get(d) ?? { input: 0, output: 0 };
+              const total = e.input + e.output;
+              const h = Math.max(total > 0 ? 3 : 1, (total / maxDay) * 56);
+              const outH = total > 0 ? (e.output / total) * h : 0;
+              const inH = total > 0 ? h - outH : 0;
               return (
-                <div key={d} className="flex-1 flex flex-col items-center justify-end gap-0.5 min-w-0" title={`${d} · ${fmtY(v)}`}>
-                  <span className="text-[9px] text-(--text-dim) tabular-nums">{v > 0 ? fmtY(v) : ''}</span>
-                  <div className="w-full rounded-t" style={{ height: `${Math.max(v > 0 ? 3 : 1, (v / maxDay) * 56)}px`, background: d === today ? 'var(--accent)' : '#3a4a5c' }} />
+                <div key={d} className="flex-1 flex flex-col items-center justify-end gap-0.5 min-w-0" title={`${d} · ${t('usageInput')} ${fmtTok(e.input)} / ${t('usageOutput')} ${fmtTok(e.output)}`}>
+                  <span className="text-[9px] text-(--text-dim) tabular-nums">{total > 0 ? fmtTok(total) : ''}</span>
+                  <div className="w-full rounded-t overflow-hidden flex flex-col justify-end" style={{ height: `${h}px` }}>
+                    <div className="w-full shrink-0" style={{ height: `${outH}px`, background: 'var(--accent)' }} />
+                    <div className="w-full shrink-0" style={{ height: `${inH}px`, background: '#3a4a5c' }} />
+                  </div>
                   <span className="text-[9px] text-(--text-dim)">{d.slice(5)}</span>
                 </div>
               );

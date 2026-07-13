@@ -108,11 +108,12 @@ export function ConsolePanel(_props: PanelProps) {
   const sim = simRef.current;
   const currentSim = simNow();
   return (
-    <div className="p-3.5">
+    <div className="p-3.5 @container">
       {error && <p className="text-(--crit) text-sm mb-3">{t('console.backendDown', { error })}</p>}
       {!a && !error && <p className="text-(--text-dim) text-sm">{t('console.connecting')}</p>}
       {a && (
-        <div className="grid grid-cols-2 gap-3">
+        // 窄栏（容器 <560px）时两卡改上下堆叠，不再左右挤压。
+        <div className="grid grid-cols-1 @[560px]:grid-cols-2 gap-3">
           <Card className="px-3.5 py-3">
             <h4 className="flex items-center gap-1.5 text-[13px] font-semibold mb-2">
               <i className="ri-global-line text-(--accent)" /> {t('console.world')}

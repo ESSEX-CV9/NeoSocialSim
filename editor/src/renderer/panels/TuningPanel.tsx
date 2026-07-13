@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Checkbox, useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import { infoOn } from '../state/info-store.js';
+import { TUNING_META } from './tuning-meta.js';
 
 /**
  * 确定性层调参面板（docs/editor-redesign.md §7）：分组浏览全局默认 tuning 值 + 世界级覆盖。
@@ -83,7 +84,7 @@ function displayValue(v: unknown): string {
 }
 
 export function TuningPanel(_props: PanelProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const backend = window.editor.backendUrl;
   const [defaults, setDefaults] = useState<Record<string, unknown> | null>(null);
   const [overrides, setOverrides] = useState<Record<string, unknown>>({});
@@ -198,11 +199,16 @@ export function TuningPanel(_props: PanelProps) {
                 const k = key(l);
                 const raw = drafts[k] ?? (overridden ? displayValue(ov) : '');
                 const invalid = raw.trim() !== '' && parseInput(raw, l.def) === INVALID;
+                const meta = TUNING_META[k];
+                const name = meta ? (locale === 'zh-CN' ? meta.zh : meta.en) : l.rel;
+                const desc = meta ? (locale === 'zh-CN' ? meta.zhDesc : meta.enDesc) : '';
                 return (
                   <div key={k} className="flex items-center gap-2 px-3 py-1 hover:bg-(--surface) transition-colors">
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-mono text-[11px]" title={k}>{l.rel}</div>
-                      <div className="text-(--text-dim) text-[10px]">{t('tuning.default')} <span className="font-mono">{displayValue(l.def)}</span></div>
+                    <div className="min-w-0 flex-1" {...(desc ? infoOn(desc) : {})}>
+                      <div className="truncate text-[11px] font-medium" title={desc || k} style={desc ? { cursor: 'help' } : undefined}>{name}</div>
+                      <div className="text-(--text-faint) text-[10px] truncate" title={k}>
+                        <span className="font-mono">{l.rel}</span> · {t('tuning.default')} <span className="font-mono">{displayValue(l.def)}</span>
+                      </div>
                     </div>
                     <input
                       value={raw}

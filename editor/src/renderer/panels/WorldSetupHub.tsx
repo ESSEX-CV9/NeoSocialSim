@@ -25,10 +25,9 @@ const KNOBS: Knob[] = [
   { key: 'pools', icon: 'ri-stack-line', panel: 'pools' },
   { key: 'roster', icon: 'ri-group-2-line', panel: 'roster' },
   { key: 'media', icon: 'ri-image-2-line', panel: 'media' },
-  { key: 'params', icon: 'ri-sliders-line', panel: 'params' },
+  { key: 'paramsTuning', icon: 'ri-sliders-line', panel: 'params-tuning' },
   { key: 'topics', icon: 'ri-hashtag', panel: 'topics' },
   { key: 'factions', icon: 'ri-sword-line', panel: 'factions' },
-  { key: 'tuning', icon: 'ri-equalizer-line', panel: 'tuning' },
   { key: 'aura', icon: 'ri-user-star-line', panel: 'aura' },
 ];
 

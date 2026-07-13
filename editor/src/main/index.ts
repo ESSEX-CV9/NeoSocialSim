@@ -71,7 +71,7 @@ function watchBackendForReload(): void {
 function createWindow(): void {
   const win = new BrowserWindow({
     width: 1440,
-    height: 1080, // 宽高比 4:3（保持当前宽度 1440 → 高 1080），比早先更高且不溢出屏幕
+    height: 810, // 宽高比 16:9（宽 1440 → 高 810）
     title: 'SocialSim Studio',
     backgroundColor: '#0f0f0f',
     frame: false, // 无边框：自绘标题栏（renderer 顶栏兼作拖动区 + 窗口按钮）

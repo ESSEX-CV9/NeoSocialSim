@@ -8,15 +8,15 @@ import { NpcDesignerPanel } from './NpcDesignerPanel.js';
 import { PromptPreviewPanel } from './PromptPreviewPanel.js';
 import { BridgePanel } from './bridge/BridgePanel.js';
 import { LlmConfigPanel } from './LlmConfigPanel.js';
+import { LlmRolesPanel } from './LlmRolesPanel.js';
 import { AgentRunsPanel } from './AgentRunsPanel.js';
 import { AgentPromptsPanel } from './AgentPromptsPanel.js';
 import { InventoryPanel } from './InventoryPanel.js';
 import { RosterPanel } from './RosterPanel.js';
 import { TopicsPanel } from './TopicsPanel.js';
 import { FactionsPanel } from './FactionsPanel.js';
-import { TuningPanel } from './TuningPanel.js';
+import { ParamsTuningPanel } from './ParamsTuningPanel.js';
 import { StatsPanel } from './StatsPanel.js';
-import { ParamsPanel } from './ParamsPanel.js';
 import { MediaLibraryPanel } from './MediaLibraryPanel.js';
 import { GraphPanel } from './GraphPanel.js';
 import { UsagePanel } from './UsagePanel.js';
@@ -50,15 +50,15 @@ export const PANELS: PanelDef[] = [
   { id: 'bridge', title: 'panel.bridge.title', component: BridgePanel, info: 'panel.bridge.info' },
   { id: 'lore', title: 'panel.lore.title', component: LorePanel, info: 'panel.lore.info' },
   { id: 'llm', title: 'panel.llm.title', component: LlmConfigPanel, info: 'panel.llm.info' },
+  { id: 'llm-roles', title: 'panel.llm-roles.title', component: LlmRolesPanel, info: 'panel.llm-roles.info' },
   { id: 'agent-runs', title: 'panel.agent-runs.title', component: AgentRunsPanel, info: 'panel.agent-runs.info' },
   { id: 'agent-prompts', title: 'panel.agent-prompts.title', component: AgentPromptsPanel, info: 'panel.agent-prompts.info' },
   { id: 'inventory', title: 'panel.inventory.title', component: InventoryPanel, info: 'panel.inventory.info' },
   { id: 'roster', title: 'panel.roster.title', component: RosterPanel, info: 'panel.roster.info' },
   { id: 'topics', title: 'panel.topics.title', component: TopicsPanel, info: 'panel.topics.info' },
   { id: 'factions', title: 'panel.factions.title', component: FactionsPanel, info: 'panel.factions.info' },
-  { id: 'tuning', title: 'panel.tuning.title', component: TuningPanel, info: 'panel.tuning.info' },
+  { id: 'params-tuning', title: 'panel.params-tuning.title', component: ParamsTuningPanel, info: 'panel.params-tuning.info' },
   { id: 'stats', title: 'panel.stats.title', component: StatsPanel, info: 'panel.stats.info' },
-  { id: 'params', title: 'panel.params.title', component: ParamsPanel, info: 'panel.params.info' },
   { id: 'media', title: 'panel.media.title', component: MediaLibraryPanel, info: 'panel.media.info' },
   { id: 'graph', title: 'panel.graph.title', component: GraphPanel, info: 'panel.graph.info' },
   { id: 'usage', title: 'panel.usage.title', component: UsagePanel, info: 'panel.usage.info' },

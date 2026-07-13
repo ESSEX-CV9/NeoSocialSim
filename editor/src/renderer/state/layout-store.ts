@@ -105,6 +105,16 @@ export function hasWorkspaceOverride(ws: string): boolean {
   return !!state.dock[ws];
 }
 
+/** 当前 dockview api 句柄（DockLayout 挂载时注册）：供「存为自定义布局」抓取当前排布 toJSON。 */
+let dockApi: { toJSON(): SerializedDockview } | null = null;
+export function registerDockApi(api: { toJSON(): SerializedDockview } | null): void {
+  dockApi = api;
+}
+/** 抓当前 dock 的序列化排布（存自定义布局用）；没有活动 dock 返回 null。 */
+export function captureCurrentDock(): SerializedDockview | null {
+  return dockApi ? dockApi.toJSON() : null;
+}
+
 export function useShellState(): ShellState {
   return useSyncExternalStore(
     (l) => {

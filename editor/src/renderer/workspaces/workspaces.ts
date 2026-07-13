@@ -21,6 +21,10 @@ export interface ColumnDef {
   width?: number;
   /** 允许换格（默认：panel 栏可换、component/coming 栏不可）。 */
   swappable?: boolean;
+  /** 同组追加的标签页：与本栏主面板放同一个 dockview 组，多标签共用一个位置。 */
+  extraTabs?: Array<{ label: string; panel: string }>;
+  /** 本栏再上下切分出的行（主面板在上，这些依次叠在下方）——与横向 columns 组合成网格/田字。 */
+  rows?: Array<{ label: string; panel: string }>;
 }
 
 export interface WorkspaceDef {
@@ -43,7 +47,8 @@ export const WORKSPACES: WorkspaceDef[] = [
     info: 'ws.overview.info',
     columns: [
       { label: 'col.overview', panel: 'overview' },
-      { label: 'col.console', panel: 'console', width: 380 },
+      { label: 'col.console', panel: 'console', width: 340 },
+      { label: 'col.stats', panel: 'stats', width: 340 },
     ],
   },
   {
@@ -71,8 +76,7 @@ export const WORKSPACES: WorkspaceDef[] = [
     info: 'ws.preview.info',
     columns: [
       { label: 'col.promptPreview', panel: 'prompt-preview' },
-      { label: 'col.previewer', panel: 'preview', width: 440 },
-      { label: 'col.agentRuns', panel: 'agent-runs', width: 400 },
+      { label: 'col.bridge', panel: 'bridge', width: 560 },
     ],
   },
   {
@@ -104,10 +108,10 @@ export const WORKSPACES: WorkspaceDef[] = [
     icon: 'ri-plug-line',
     info: 'ws.llm.info',
     section: 'tools',
+    // 田字（2×2）：LLM 配置(左上)/用量(右上)/档位与调用环节(左下)/Agent 提示词(右下)。
     columns: [
-      { label: 'col.llmConfig', panel: 'llm' },
-      { label: 'col.usage', panel: 'usage', width: 400 },
-      { label: 'col.agentPrompts', panel: 'agent-prompts', width: 420 },
+      { label: 'col.llmConfig', panel: 'llm', rows: [{ label: 'col.llmRoles', panel: 'llm-roles' }] },
+      { label: 'col.usage', panel: 'usage', rows: [{ label: 'col.agentPrompts', panel: 'agent-prompts' }] },
     ],
   },
 ];

@@ -97,20 +97,22 @@ export function useTheme(): ThemeController {
   return { palette, mode, resolvedMode: resolveMode(mode), setPalette, setMode };
 }
 
-/* ---- 面板玻璃虚实（--glass-alpha：面板表面不透明度百分比，越低越通透/虚；磨砂半径固定）。
-   用户在顶栏拉杆调。控制的是"面板有多实"（看得穿多少画布），比调模糊半径直观得多。 ---- */
-const GLASS_KEY = 'socialsim.theme.glassAlpha';
-const DEFAULT_GLASS = 82; // 百分比：面板表面保留多少不透明度（100=最实，越低越虚）
-const GLASS_MIN = 40;
-const GLASS_MAX = 100;
+/* ---- 面板磨砂通透度（--glass-blur：可调虚实面板 .glass-panel 的磨砂模糊半径，px）。
+   越小越通透（看得清背后画布），越大越磨砂（模糊）。面板表面不透明度 --glass-alpha 固定（见 theme.css），
+   只由拉杆调模糊。顶栏/rail/弹出层的固定磨砂 .glass-blur 不受影响。
+   注：localStorage 用新键（glassBlur），不复用旧的 glassAlpha（旧值是百分比，会被误当 px）。 ---- */
+const GLASS_KEY = 'socialsim.theme.glassBlur';
+const DEFAULT_GLASS = 4; // px：面板磨砂模糊半径（默认比最低(0)略多一点，偏通透）
+const GLASS_MIN = 0;
+const GLASS_MAX = 28;
 
-/** 把面板不透明度写到 <html> 的 --glass-alpha（0..1；供非 React 场合 / 首帧防闪）。 */
-export function applyGlass(pct: number): void {
+/** 把面板磨砂模糊半径写到 <html> 的 --glass-blur（px；供非 React 场合 / 首帧防闪）。 */
+export function applyGlass(px: number): void {
   if (typeof document === 'undefined') return;
-  document.documentElement.style.setProperty('--glass-alpha', String(pct / 100));
+  document.documentElement.style.setProperty('--glass-blur', `${px}px`);
 }
 
-/** 面板玻璃虚实 hook：读/存 localStorage（百分比），反映到 <html> 的 --glass-alpha。应用根调一次即可。 */
+/** 面板磨砂通透度 hook：读/存 localStorage（模糊半径 px），反映到 <html> 的 --glass-blur。应用根调一次即可。 */
 export function useGlassFrost(): { frost: number; setFrost: (n: number) => void } {
   const [frost, setFrostState] = useState<number>(() => {
     if (typeof localStorage === 'undefined') return DEFAULT_GLASS;
@@ -129,4 +131,4 @@ export function useGlassFrost(): { frost: number; setFrost: (n: number) => void 
   return { frost, setFrost };
 }
 
-export const GLASS_RANGE = { min: GLASS_MIN, max: GLASS_MAX, step: 5 } as const;
+export const GLASS_RANGE = { min: GLASS_MIN, max: GLASS_MAX, step: 2 } as const;

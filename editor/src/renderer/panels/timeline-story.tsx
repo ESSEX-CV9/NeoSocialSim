@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button, Toggle, useI18n } from '@socialsim/ui';
 import type { GmStatusResponse, LifeIntent, LifeLineEntry, NarrativeEvent } from '@socialsim/shared';
 import { formatSimTime } from './trace-meta.js';
+import { infoOn } from '../state/info-store.js';
 
 /**
  * 时间轴「剧情」维度（设计 docs/llm-layer/m5-context-assembly.md §9）：纵轴从"按账号"切到剧情——
@@ -400,6 +401,9 @@ export function AutoDirectorSection() {
   const [offline, setOffline] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // 每天最多自动跑几次（现实日）——写世界确定性调参 gm.dailyMaxRuns，就地给个明确可改的地方。
+  const [dailyCap, setDailyCap] = useState('');
+  const [savingCap, setSavingCap] = useState(false);
 
   async function loadStatus(): Promise<void> {
     try {
@@ -410,6 +414,41 @@ export function AutoDirectorSection() {
     } catch {
       setOffline(true);
       setStatus(null);
+    }
+  }
+
+  /** 读本世界 gm.dailyMaxRuns 现值（覆盖优先，否则默认）作输入初值。 */
+  async function loadCap(): Promise<void> {
+    try {
+      const r = await fetch(`${backend}/api/tuning`);
+      if (!r.ok) return;
+      const d = (await r.json()) as { defaults?: { gm?: { dailyMaxRuns?: number } }; overrides?: { gm?: { dailyMaxRuns?: number } } };
+      const ov = d.overrides?.gm?.dailyMaxRuns;
+      const def = d.defaults?.gm?.dailyMaxRuns;
+      const eff = typeof ov === 'number' ? ov : typeof def === 'number' ? def : null;
+      if (eff != null) setDailyCap(String(eff));
+    } catch { /* 后端不可达：空态 */ }
+  }
+
+  /** 保存上限：先拉最新 overrides，只改 gm.dailyMaxRuns 再整写，免覆盖其它调参。 */
+  async function saveCap(): Promise<void> {
+    const n = Number(dailyCap.trim());
+    if (!Number.isFinite(n) || n < 0) return;
+    setSavingCap(true);
+    try {
+      const r = await fetch(`${backend}/api/tuning`);
+      const d = r.ok ? ((await r.json()) as { overrides?: Record<string, unknown> }) : { overrides: {} };
+      const overrides = (d.overrides ?? {}) as Record<string, unknown>;
+      const gm = { ...((overrides.gm as Record<string, unknown>) ?? {}), dailyMaxRuns: Math.round(n) };
+      overrides.gm = gm;
+      await fetch(`${backend}/api/tuning`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ overrides }),
+      });
+      void loadStatus();
+    } catch { /* 忽略：下次再存 */ } finally {
+      setSavingCap(false);
     }
   }
 
@@ -426,6 +465,7 @@ export function AutoDirectorSection() {
       } catch { /* 后端不可达时空态 */ }
     })();
     void loadStatus();
+    void loadCap();
     const t = setInterval(() => void loadStatus(), 15_000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -484,6 +524,21 @@ export function AutoDirectorSection() {
         </Button>
       )}
       {err && <p className="text-(--crit)">{err}</p>}
+      <label className="flex items-center gap-1.5 flex-wrap" {...infoOn(t('timeline.story.gm.dailyCapInfo'))}>
+        <span className="text-(--text-dim)">{t('timeline.story.gm.dailyCapLabel')}</span>
+        <input
+          type="number"
+          min={0}
+          className="ui-input w-16 text-[11px]"
+          value={dailyCap}
+          onChange={(e) => setDailyCap(e.target.value)}
+          onBlur={() => void saveCap()}
+          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+          disabled={savingCap}
+          title={t('timeline.story.gm.dailyCapInfo')}
+        />
+        <span className="text-(--text-dim)">{t('timeline.story.gm.dailyCapUnit')}</span>
+      </label>
       {offline ? (
         <p className="leading-relaxed">{t('timeline.story.gm.offline')}</p>
       ) : status ? (
