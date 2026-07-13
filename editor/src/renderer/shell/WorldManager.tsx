@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Checkbox, useI18n } from '@socialsim/ui';
 import { useActiveWorld } from '../hooks/useActiveWorld.js';
+import { refreshWorldPresence } from '../state/world-presence.js';
 
 /**
  * 世界管理面板件（总览内）：列全部世界可切换（激活），底部「新建世界」开创建对话框。
@@ -44,6 +45,7 @@ export function WorldManager() {
       const r = await fetch(`${backend}/api/worlds/${encodeURIComponent(id)}/activate`, { method: 'POST' });
       if (!r.ok) { const j = (await r.json().catch(() => ({}))) as { error?: string }; setErr(j.error ?? t('worldmenu.activateFail', { status: r.status })); return; }
       setErr(null);
+      refreshWorldPresence(); // 激活后立刻反映到面板区（无世界空状态→真面板）
     } finally {
       setBusy(null);
     }
@@ -118,6 +120,7 @@ function CreateWorldDialog({ onClose, onCreated }: { onClose: () => void; onCrea
         const a = await fetch(`${backend}/api/worlds/${encodeURIComponent(id.trim())}/activate`, { method: 'POST' });
         if (!a.ok) { setErr(t('worldmenu.createdButActivateFail', { status: a.status })); return; }
       }
+      refreshWorldPresence(); // 新建+激活后立刻反映到面板区
       onCreated();
     } catch (e) {
       setErr(String(e));

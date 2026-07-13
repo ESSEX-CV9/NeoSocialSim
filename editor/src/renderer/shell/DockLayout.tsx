@@ -13,7 +13,10 @@ import { useI18n } from '@socialsim/ui';
 import { PanelBody } from './PanelBody.js';
 import { ComingSoon } from '../panels/ComingSoon.js';
 import { WorldSetupHub } from '../panels/WorldSetupHub.js';
-import { PANELS } from '../panels/registry.js';
+import { NoWorldEmpty } from '../panels/NoWorldEmpty.js';
+import { ErrorBoundary } from './ErrorBoundary.js';
+import { PANELS, panelNeedsWorld } from '../panels/registry.js';
+import { useWorldPresence } from '../state/world-presence.js';
 import { workspaceById } from '../workspaces/workspaces.js';
 import { DEFAULT_LAYOUTS } from '../workspaces/default-layouts.js';
 import { useShellState, saveDockLayout, getDockLayout, registerDockApi } from '../state/layout-store.js';
@@ -46,19 +49,31 @@ interface PanelParams {
 function EditorPanelHost({ params }: IDockviewPanelProps) {
   const p = params as unknown as PanelParams;
   const { t } = useI18n();
+  const presence = useWorldPresence();
+  // 世界相关面板在没有活动世界时统一显示「无世界」空状态（而非各自报 backend 409）——把「没打开世界」
+  // 当一等状态处理，像正常 IDE 没打开工程的欢迎页。运维/实例级/引导面板不受此限（panelNeedsWorld）。
+  const needsWorld = !!p.panelId && panelNeedsWorld(p.panelId);
   // 内容按 panelId 优先判定：切换面板类型只往 params 写 panelId，不必清旧的 special/coming——
   // panelId 一在即以它为准（从搭世界枢纽/待建位切成真面板也能就地生效）。
-  const content = p.panelId ? (
-    <PanelBody type={p.panelId} />
-  ) : p.special === 'worldSetup' ? (
-    <WorldSetupHub params={undefined} />
-  ) : (
-    <ComingSoon label={t(p.labelKey)} hint={p.coming} />
-  );
+  const content =
+    needsWorld && !presence.hasWorld ? (
+      <NoWorldEmpty />
+    ) : p.panelId ? (
+      <PanelBody type={p.panelId} />
+    ) : p.special === 'worldSetup' ? (
+      <WorldSetupHub params={undefined} />
+    ) : (
+      <ComingSoon label={t(p.labelKey)} hint={p.coming} />
+    );
   // 内容最小宽度地板：栏窄于此改横向滚动，而不是让面板内容挤压穿模。
+  // 每个面板各包一层错误边界（key=panelId）：某面板对新世界数据崩溃只塌它自己，不连累同工作区其它面板。
   return (
     <div className="h-full overflow-auto">
-      <div className="h-full min-w-[320px]">{content}</div>
+      <div className="h-full min-w-[320px]">
+        <ErrorBoundary key={p.panelId ?? p.special ?? 'x'} title={t('err.boundary.title')} hint={t('err.boundary.hint')} retryLabel={t('err.boundary.retry')}>
+          {content}
+        </ErrorBoundary>
+      </div>
     </div>
   );
 }

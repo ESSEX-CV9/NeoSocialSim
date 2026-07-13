@@ -75,3 +75,24 @@ export const PANELS: PanelDef[] = [
 ];
 
 export const panelById: Record<string, PanelDef> = Object.fromEntries(PANELS.map((p) => [p.id, p]));
+
+/**
+ * 不依赖「活动世界」的面板：运维（主页/世界管理/设置/服务日志）、实例级配置（LLM/用量）、
+ * 以及不需要世界数据的引导页（世界总览进度清单）。其余面板都在展示/编辑某个具体世界的数据，
+ * 没有活动世界时应显示「无世界」空状态而非报错（见 shell/DockLayout EditorPanelHost）。
+ */
+export const WORLD_INDEPENDENT_PANELS = new Set<string>([
+  'overview',
+  'control-center',
+  'world-manager',
+  'app-settings',
+  'service-logs',
+  'llm',
+  'llm-roles',
+  'usage',
+]);
+
+/** 该面板是否需要一个活动世界才能工作。 */
+export function panelNeedsWorld(panelId: string): boolean {
+  return !WORLD_INDEPENDENT_PANELS.has(panelId);
+}

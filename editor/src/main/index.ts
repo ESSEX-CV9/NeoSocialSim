@@ -1,5 +1,5 @@
 import { join, dirname } from 'node:path';
-import { watch, type FSWatcher, readFileSync, writeFileSync, mkdirSync, existsSync, cpSync } from 'node:fs';
+import { watch, type FSWatcher, readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, appendFileSync } from 'node:fs';
 import { fork, execFileSync, type ForkOptions } from 'node:child_process';
 import { app, BrowserWindow, ipcMain, Menu, shell, utilityProcess, type UtilityProcess } from 'electron';
 import { ProcessManager } from './process-manager';
@@ -343,6 +343,25 @@ function createWindow(): BrowserWindow {
     },
   });
   mainWin = win;
+
+  // renderer 控制台 + 崩溃落盘到 data/renderer.log：打包后无控制台可看，renderer 崩溃（React 卸载/白屏）
+  // 否则无从诊断。这是可长期保留的排障设施，不是临时补丁。
+  const rlog = (line: string): void => {
+    try {
+      appendFileSync(join(roots.dataDir, 'renderer.log'), `${new Date().toISOString()} ${line}\n`);
+    } catch {
+      /* 落盘失败不影响运行 */
+    }
+  };
+  win.webContents.on('console-message', (...a: unknown[]) => {
+    // 跨 Electron 版本签名不一：兼容 (event, level, message, line, sourceId) 与 (event{level,message,...})。
+    const ev = a[0] as { level?: unknown; message?: unknown; lineNumber?: unknown; sourceId?: unknown } | undefined;
+    const level = typeof a[1] === 'number' ? a[1] : ev?.level;
+    const message = typeof a[2] === 'string' ? a[2] : ev?.message;
+    rlog(`[console ${String(level)}] ${String(message)}`);
+  });
+  win.webContents.on('render-process-gone', (_e, d) => rlog(`[render-process-gone] ${d.reason} exit=${d.exitCode}`));
+  win.webContents.on('unresponsive', () => rlog('[unresponsive]'));
 
   // 最大化态回推（切换按钮图标）——窗口级监听，随每次建窗添加。
   const pushMax = (): void => {

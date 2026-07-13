@@ -77,7 +77,12 @@ export function App() {
         {/* 左上角只读世界信息（切换/新建在总览的世界管理面板）。 */}
         <span className="flex items-center gap-2 bg-(--card) border border-(--border) rounded-lg px-2.5 py-1 text-xs">
           <span className="w-1.5 h-1.5 rounded-full" style={{ background: !world.connected ? 'var(--warn)' : world.paused ? 'var(--warn)' : 'var(--good)' }} />
-          {world.id ? <><b>{world.id}</b><span className="text-(--text-dim)">{world.name}</span></> : <span className="text-(--text-dim)">{t('shell.backendDown')}</span>}
+          {world.id ? (
+            <><b>{world.id}</b><span className="text-(--text-dim)">{world.name}</span></>
+          ) : (
+            // 三态区分：有 error=后端真连不上；否则=后端在、只是还没打开世界（别张冠李戴报"后端未连接"）。
+            <span className="text-(--text-dim)">{world.error ? t('shell.backendDown') : t('shell.noWorld')}</span>
+          )}
         </span>
         {world.connected && (
           <span className="text-(--text-dim) text-xs tabular-nums">
