@@ -3,6 +3,7 @@ import { useTheme, useI18n, PaletteDropdown, GlassSlider } from '@socialsim/ui';
 import type { ServiceStatus } from '../main/types.js';
 import { Rail } from './shell/Rail.js';
 import { DockLayout } from './shell/DockLayout.js';
+import { ErrorBoundary } from './shell/ErrorBoundary.js';
 import { InfoBar } from './shell/InfoBar.js';
 import { WindowControls } from './shell/WindowControls.js';
 import { useActiveWorld } from './hooks/useActiveWorld.js';
@@ -120,7 +121,10 @@ export function App() {
       <div className="flex-1 min-h-0 flex">
         <Rail />
         <div className="flex-1 min-w-0 relative">
-          <DockLayout colorScheme={theme.resolvedMode} />
+          {/* 面板崩溃只塌这块、不塌整个 App（key=workspace：切工作区自动清错） */}
+          <ErrorBoundary key={workspace} title={t('err.boundary.title')} hint={t('err.boundary.hint')} retryLabel={t('err.boundary.retry')}>
+            <DockLayout colorScheme={theme.resolvedMode} />
+          </ErrorBoundary>
           {gated && <BackendGate t={t} status={serverStatus} />}
         </div>
       </div>

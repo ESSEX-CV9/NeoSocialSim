@@ -228,6 +228,12 @@ function Overview({
         />
       </div>
 
+      {/* 维护：修复编辑器后端 + 强杀孤儿——独立小卡片，不与运行模式挤一起。 */}
+      <div className="mt-6">
+        <SectionLabel text={t('home.maint.section')} />
+        <MaintenanceCard />
+      </div>
+
       {/* 编辑器背景图（编辑器全局外观，纯前端、离线可改）。 */}
       <div className="mt-6">
         <SectionLabel text={t('bg.section')} />
@@ -262,26 +268,6 @@ function LaunchModeFrame({
 }) {
   const { t } = useI18n();
   const devOn = launchMode === 'dev';
-  const [busy, setBusy] = useState<null | 'backend' | 'orphans'>(null);
-  const [actionMsg, setActionMsg] = useState<string | null>(null);
-
-  const repairBackend = () => {
-    setBusy('backend');
-    setActionMsg(null);
-    void window.host
-      .restartBackend()
-      .then(() => setActionMsg(t('home.launch.backendRestarted')))
-      .finally(() => setBusy(null));
-  };
-  const nukeOrphans = () => {
-    setBusy('orphans');
-    setActionMsg(null);
-    void window.host
-      .killOrphans()
-      .then((r) => setActionMsg(t('home.launch.killedN').replace('{n}', String(r.killed))))
-      .finally(() => setBusy(null));
-  };
-
   return (
     <div className="rounded-lg border border-dashed border-(--border-2) p-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -293,28 +279,7 @@ function LaunchModeFrame({
         <span className="text-[11px] text-(--text-dim)">
           {switching ? t('home.launch.switching') : devOn ? t('home.launch.currentDev') : t('home.launch.currentPackaged')}
         </span>
-        {/* 运行模式右边：修复编辑器后端（强制重启）+ 强杀孤儿/占端口进程。 */}
-        <span className="ml-auto flex items-center gap-1.5">
-          <button
-            onClick={repairBackend}
-            disabled={busy !== null}
-            title={t('home.launch.fixBackend.desc')}
-            className="rounded-md px-2 py-1 text-[11px] border border-(--border) bg-(--card) disabled:opacity-50"
-          >
-            <i className="ri-refresh-line" /> {t('home.launch.fixBackend')}
-          </button>
-          <button
-            onClick={nukeOrphans}
-            disabled={busy !== null}
-            title={t('home.launch.killOrphans.desc')}
-            className="rounded-md px-2 py-1 text-[11px] border border-(--border) text-(--crit) disabled:opacity-50"
-          >
-            <i className="ri-skull-2-line" /> {t('home.launch.killOrphans')}
-          </button>
-        </span>
       </div>
-      {busy && <p className="mt-2 mb-0 text-[11px] text-(--text-dim)">{t('home.launch.working')}</p>}
-      {!busy && actionMsg && <p className="mt-2 mb-0 text-[11px] text-(--good)">{actionMsg}</p>}
       {/* 提示行：切换报错 / 缺 Electron 运行文件（只在开发模式且未就绪时提示——正常 App 里恒就绪不显） */}
       {switchErr === 'MISSING_ELECTRON_BINARY' && (
         <p className="mt-2 mb-0 text-[11px] text-(--warn)">{t('home.launch.needBinary')}</p>
@@ -325,6 +290,56 @@ function LaunchModeFrame({
       {!switchErr && devOn && !electronReady && (
         <p className="mt-2 mb-0 text-[11px] text-(--text-dim)">{t('home.launch.needBinary')}</p>
       )}
+    </div>
+  );
+}
+
+/** 维护卡：修复编辑器后端（强制重启）+ 强杀孤儿/占端口进程。独立于运行模式。 */
+function MaintenanceCard() {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState<null | 'backend' | 'orphans'>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const repairBackend = () => {
+    setBusy('backend');
+    setMsg(null);
+    void window.host
+      .restartBackend()
+      .then(() => setMsg(t('home.launch.backendRestarted')))
+      .finally(() => setBusy(null));
+  };
+  const nukeOrphans = () => {
+    setBusy('orphans');
+    setMsg(null);
+    void window.host
+      .killOrphans()
+      .then((r) => setMsg(t('home.launch.killedN').replace('{n}', String(r.killed))))
+      .finally(() => setBusy(null));
+  };
+
+  return (
+    <div className="rounded-lg border border-(--border) bg-(--card) p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          onClick={repairBackend}
+          disabled={busy !== null}
+          title={t('home.launch.fixBackend.desc')}
+          className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs border border-(--border) bg-(--surface) disabled:opacity-50"
+        >
+          <i className="ri-refresh-line" /> {t('home.launch.fixBackend')}
+        </button>
+        <button
+          onClick={nukeOrphans}
+          disabled={busy !== null}
+          title={t('home.launch.killOrphans.desc')}
+          className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs border border-(--border) bg-(--surface) text-(--crit) disabled:opacity-50"
+        >
+          <i className="ri-skull-2-line" /> {t('home.launch.killOrphans')}
+        </button>
+        {busy && <span className="text-[11px] text-(--text-dim)">{t('home.launch.working')}</span>}
+        {!busy && msg && <span className="text-[11px] text-(--good)">{msg}</span>}
+      </div>
+      <p className="mt-2 mb-0 text-[11px] text-(--text-dim)">{t('home.maint.hint')}</p>
     </div>
   );
 }
