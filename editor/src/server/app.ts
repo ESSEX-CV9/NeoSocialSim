@@ -261,6 +261,19 @@ function lockLayouts<T>(fn: () => Promise<T>): Promise<T> {
 export async function buildEditorApp(): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
 
+  // 错误响应体归一：社交站返回 `{error:{code,message}}`，但 renderer 各面板按 `{error:string}` 读取并直接
+  // 渲染——对象作为 React child 会崩（React #31）。在此单点把错误的 error 拍平成字符串，所有路由（代理+自有）一致。
+  app.addHook('preSerialization', async (_req, reply, payload: unknown) => {
+    if (reply.statusCode >= 400 && payload && typeof payload === 'object') {
+      const e = (payload as { error?: unknown }).error;
+      if (e && typeof e === 'object') {
+        const msg = (e as { message?: unknown }).message;
+        return { ...(payload as Record<string, unknown>), error: typeof msg === 'string' ? msg : JSON.stringify(e) };
+      }
+    }
+    return payload;
+  });
+
   // 本地图片上传走 octet-stream 原始字节（renderer 读文件后 POST 裸 bytes，后端转成 multipart 发社交站）。
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
 
