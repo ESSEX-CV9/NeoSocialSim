@@ -25,6 +25,8 @@ import { AuraPanel } from './AuraPanel.js';
 import { HistoryBackfillPanel } from './HistoryBackfillPanel.js';
 import { ControlCenterPanel } from './ControlCenterPanel.js';
 import { ServiceLogsPanel } from './ServiceLogsPanel.js';
+import { WorldManagerPanel } from './WorldManagerPanel.js';
+import { AppSettingsPanel } from './AppSettingsPanel.js';
 import type { PanelComponent } from './types.js';
 
 /**
@@ -68,6 +70,8 @@ export const PANELS: PanelDef[] = [
   { id: 'history', title: 'panel.history.title', component: HistoryBackfillPanel, info: 'panel.history.info' },
   { id: 'control-center', title: 'panel.control-center.title', component: ControlCenterPanel, info: 'panel.control-center.info' },
   { id: 'service-logs', title: 'panel.service-logs.title', component: ServiceLogsPanel, info: 'panel.service-logs.info' },
+  { id: 'world-manager', title: 'panel.world-manager.title', component: WorldManagerPanel, info: 'panel.world-manager.info' },
+  { id: 'app-settings', title: 'panel.app-settings.title', component: AppSettingsPanel, info: 'panel.app-settings.info' },
 ];
 
 export const panelById: Record<string, PanelDef> = Object.fromEntries(PANELS.map((p) => [p.id, p]));

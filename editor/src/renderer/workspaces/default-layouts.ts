@@ -8,6 +8,52 @@ import type { SerializedDockview } from "dockview-react";
  * 注：orientation 等字段是 dockview 枚举，此处为纯 JSON 字面量，故整体 as 转型（运行时值正确，fromJSON 接受）。
  */
 export const DEFAULT_LAYOUTS = ({
+  "overview": {
+    "grid": {
+      "root": {
+        "type": "branch",
+        "data": [
+          {
+            "type": "leaf",
+            "data": { "views": ["overview:0:overview"], "activeView": "overview:0:overview", "id": "1" },
+            "size": 500
+          },
+          {
+            "type": "leaf",
+            "data": { "views": ["overview:1:world-manager"], "activeView": "overview:1:world-manager", "id": "2" },
+            "size": 520
+          },
+          {
+            "type": "branch",
+            "data": [
+              {
+                "type": "leaf",
+                "data": { "views": ["overview:2:console"], "activeView": "overview:2:console", "id": "3" },
+                "size": 464
+              },
+              {
+                "type": "leaf",
+                "data": { "views": ["overview:2:row0:stats"], "activeView": "overview:2:row0:stats", "id": "4" },
+                "size": 465
+              }
+            ],
+            "size": 366
+          }
+        ],
+        "size": 929
+      },
+      "width": 1386,
+      "height": 929,
+      "orientation": "HORIZONTAL"
+    },
+    "panels": {
+      "overview:0:overview": { "id": "overview:0:overview", "contentComponent": "editorPanel", "params": { "labelKey": "col.overview", "panelId": "overview" }, "title": "世界总览" },
+      "overview:1:world-manager": { "id": "overview:1:world-manager", "contentComponent": "editorPanel", "params": { "labelKey": "col.world", "panelId": "world-manager" }, "title": "世界管理" },
+      "overview:2:console": { "id": "overview:2:console", "contentComponent": "editorPanel", "params": { "labelKey": "col.console", "panelId": "console" }, "title": "控制台" },
+      "overview:2:row0:stats": { "id": "overview:2:row0:stats", "contentComponent": "editorPanel", "params": { "labelKey": "col.stats", "panelId": "stats" }, "title": "数据统计" }
+    },
+    "activeGroup": "2"
+  },
   "world": {
     "grid": {
       "root": {

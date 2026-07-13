@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useI18n, Toggle } from '@socialsim/ui';
-import { setWorkspace } from '../state/layout-store.js';
 import { BackgroundSetting } from '../shell/BackgroundSetting.js';
 import { socialAdmin } from './social-admin-api.js';
 import {
@@ -21,8 +20,6 @@ import {
  *  设置 = 媒体图源 / 视频工具（经编辑器后端通用 admin 代理）。
  *  进程与停模拟器协调走 window.host.*；设置走 socialAdmin；打开外链走 window.editor.openExternal。
  */
-
-type Section = 'overview' | 'worlds' | 'settings';
 
 const STATUS_COLOR: Record<ServiceStatus, string> = {
   stopped: 'var(--text-dim)',
@@ -45,7 +42,6 @@ export function ControlCenterPanel(): ReactNode {
   const [ports, setPorts] = useState<PortMap>(DEFAULT_PORTS);
   const [serveClient, setServeClient] = useState(true);
   const [autoStartSim, setAutoStartSim] = useState(false);
-  const [section, setSection] = useState<Section>('overview');
 
   const changePort = (id: ServiceId, value: number) => {
     setPorts((prev) => {
@@ -91,51 +87,21 @@ export function ControlCenterPanel(): ReactNode {
   // 后端托管前端时网站在后端端口上，否则在 client(vite) 端口上。
   const sitePort = serveClient ? ports.server : ports.client;
 
-  const tabs: { id: Section; key: string }[] = [
-    { id: 'overview', key: 'home.nav.overview' },
-    { id: 'worlds', key: 'home.nav.worlds' },
-    { id: 'settings', key: 'home.nav.settings' },
-  ];
-
   return (
     <div className="h-full flex flex-col min-h-0 text-(--text)">
-      <div className="flex flex-wrap items-center gap-1.5 px-3 h-11 shrink-0 border-b border-(--border)">
-        {tabs.map((tb) => (
-          <button
-            key={tb.id}
-            onClick={() => setSection(tb.id)}
-            className="rounded-lg px-3 py-1.5 text-xs transition-colors"
-            style={{
-              background: section === tb.id ? 'var(--elev)' : 'transparent',
-              border: `1px solid ${section === tb.id ? 'var(--border-2)' : 'transparent'}`,
-              color: section === tb.id ? 'var(--text)' : 'var(--text-dim)',
-            }}
-          >
-            {t(tb.key)}
-          </button>
-        ))}
-        <span className="flex-1" />
-        <button onClick={() => setWorkspace('overview')} className="text-[11px] text-(--text-dim) hover:text-(--accent)">
-          {t('home.gotoOverview')} ↗
-        </button>
-      </div>
       <div className="min-h-0 flex-1 overflow-auto">
-        {section === 'overview' && (
-          <Overview
-            services={services}
-            statuses={statuses}
-            ports={ports}
-            running={running}
-            serveClient={serveClient}
-            sitePort={sitePort}
-            autoStartSim={autoStartSim}
-            onPortChange={changePort}
-            onToggleServe={toggleServeClient}
-            onToggleAutoStartSim={toggleAutoStartSim}
-          />
-        )}
-        {section === 'worlds' && <WorldsView />}
-        {section === 'settings' && <SettingsView />}
+        <Overview
+          services={services}
+          statuses={statuses}
+          ports={ports}
+          running={running}
+          serveClient={serveClient}
+          sitePort={sitePort}
+          autoStartSim={autoStartSim}
+          onPortChange={changePort}
+          onToggleServe={toggleServeClient}
+          onToggleAutoStartSim={toggleAutoStartSim}
+        />
       </div>
       {/* 底部：进入前端网站快捷按钮（玩家浏览器打开的社交站页面）。托管开关决定端口。 */}
       <div className="flex items-center gap-2 px-4 h-12 shrink-0 border-t border-(--border) bg-(--glass-2)">
@@ -471,7 +437,8 @@ function ConfirmMiniBtn({ label, disabled, onConfirm }: { label: string; disable
 }
 
 // ── 世界 ─────────────────────────────────────────────
-function WorldsView() {
+/** 世界快照 / 基线 / 复制（当前世界）——供世界管理面板组合在世界列表下方。切换/新建世界在 shell WorldManager。 */
+export function WorldsView() {
   const { t } = useI18n();
   const [worlds, setWorlds] = useState<WorldSummary[]>([]);
   const [snapshots, setSnapshots] = useState<SnapshotInfo[]>([]);
@@ -535,15 +502,6 @@ function WorldsView() {
       ) : (
         <div className="mb-5 rounded-xl p-4 text-xs border border-(--border) text-(--text-dim) bg-(--surface)">{t('home.worlds.noActive')}</div>
       )}
-
-      <SectionLabel text={t('home.worlds.others')} />
-      <div className="rounded-xl overflow-hidden border border-(--border)">
-        {worlds.filter((w) => !w.active).length === 0 ? (
-          <div className="px-4 py-3 text-xs text-(--text-dim)">{t('home.worlds.none')}</div>
-        ) : (
-          worlds.filter((w) => !w.active).map((w) => <OtherWorldRow key={w.id} world={w} busy={busy} run={run} />)
-        )}
-      </div>
     </div>
   );
 }
@@ -607,40 +565,10 @@ function ActiveWorldCard({
   );
 }
 
-function OtherWorldRow({ world, busy, run }: { world: WorldSummary; busy: boolean; run: (fn: () => Promise<void>, stopsSim?: boolean) => Promise<void> }) {
-  const { t } = useI18n();
-  const [copyId, setCopyId] = useState('');
-  const [copying, setCopying] = useState(false);
-  return (
-    <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-(--border)">
-      <span className="text-sm font-medium">{world.name}</span>
-      <span className="text-[11px] text-(--text-dim)">{world.id}</span>
-      <span className="ml-auto flex items-center gap-1.5">
-        {copying && (
-          <input value={copyId} onChange={(e) => setCopyId(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} placeholder={t('home.worlds.newIdPlaceholder')} className="w-48 rounded-md px-2 py-1 text-xs outline-none bg-(--card) border border-(--border) text-(--text)" />
-        )}
-        <MiniBtn
-          label={t('home.worlds.copy')}
-          disabled={busy || (copying && copyId.length < 2)}
-          onClick={() =>
-            copying
-              ? void run(() => window.host.copyWorld(world.id, copyId), true).then(() => {
-                  setCopyId('');
-                  setCopying(false);
-                })
-              : setCopying(true)
-          }
-        />
-        <MiniBtn label={t('home.worlds.activate')} disabled={busy} onClick={() => void run(() => window.host.activateWorld(world.id))} />
-      </span>
-    </div>
-  );
-}
-
 // ── 设置（媒体图源 / 视频工具）─────────────────────────
 type SettingsTab = 'media' | 'video';
 
-function SettingsView() {
+export function SettingsView() {
   const { t } = useI18n();
   const [tab, setTab] = useState<SettingsTab>('media');
   const tabs: { id: SettingsTab; key: string }[] = [

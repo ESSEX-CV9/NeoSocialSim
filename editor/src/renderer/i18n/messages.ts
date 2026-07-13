@@ -437,7 +437,7 @@ export const messages: Messages = {
     "timeline.story.gm.trigger.humanPost": "真人帖起势",
     // ---- 外壳 ----
     'shell.brand': 'SocialSim',
-    'shell.brandSuffix': '编辑器',
+    'shell.brandSuffix': 'Studio',
     'shell.resetLayout': '恢复默认布局',
     'shell.resetLayout.info': '把当前工作区的分栏与栏宽退回默认布局（不影响其它工作区）。',
     'shell.running': '运行中',
@@ -1141,6 +1141,14 @@ export const messages: Messages = {
     'ws.observe.name': '观察',
     'ws.observe.info': '看世界在干什么、为什么：时间线、账号列表、库存、数据统计、决策轨迹。',
     'ws.llm.name': 'LLM 接入',
+    'ws.settings.name': '设置',
+    'ws.settings.info': '媒体图源与视频工具设置（需先启动后端）。',
+    'col.world': '世界管理',
+    'col.settings': '设置',
+    'panel.world-manager.title': '世界管理',
+    'panel.world-manager.info': '切换/新建世界，给当前世界存快照、设/复原基线、复制世界（需后端）。',
+    'panel.app-settings.title': '设置',
+    'panel.app-settings.info': '媒体图源（搜图/代理/登录）与视频工具（yt-dlp/ffmpeg）设置（需后端）。',
     'ws.llm.info': '接入模型服务、配各环节用哪个模型、看用量与预算、写 agent 提示词覆盖（跨世界共享）。',
 
     // ---- 栏标签 ----
@@ -1582,7 +1590,7 @@ export const messages: Messages = {
     "home.svc.client": "前端网站",
     "home.svc.client.desc": "Vite 开发服务器",
     "home.svc.client.dep": "需要后端 · 玩家浏览器访问",
-    "home.svc.simulator": "模拟器",
+    "home.svc.simulator": "模拟器层",
     "home.svc.simulator.desc": "ECS 模拟引擎 · 控制口",
     "home.svc.simulator.dep": "需要后端 · 只允许一个实例",
     "home.status.stopped": "未启动",
@@ -2130,7 +2138,7 @@ export const messages: Messages = {
     "timeline.story.gm.trigger.humanPost": "human post surge",
     // ---- Shell ----
     'shell.brand': 'SocialSim',
-    'shell.brandSuffix': 'Editor',
+    'shell.brandSuffix': 'Studio',
     'shell.resetLayout': 'Reset layout',
     'shell.resetLayout.info': 'Return this workspace’s columns and widths to the default layout (other workspaces unaffected).',
     'shell.running': 'Running',
@@ -2834,6 +2842,14 @@ export const messages: Messages = {
     'ws.observe.name': 'Observe',
     'ws.observe.info': 'See what the world is doing and why: timeline, account list, inventory, stats, decision traces.',
     'ws.llm.name': 'LLM',
+    'ws.settings.name': 'Settings',
+    'ws.settings.info': 'Media sources & video tools settings (start the backend first).',
+    'col.world': 'Worlds',
+    'col.settings': 'Settings',
+    'panel.world-manager.title': 'Worlds',
+    'panel.world-manager.info': 'Switch/create worlds; snapshot, set/restore baseline, copy the active world (needs backend).',
+    'panel.app-settings.title': 'Settings',
+    'panel.app-settings.info': 'Media sources (search/proxy/login) & video tools (yt-dlp/ffmpeg) settings (needs backend).',
     'ws.llm.info': 'Connect model services, pick which model each stage uses, track usage and budget, and override agent prompts (shared across worlds).',
 
     // ---- Column labels ----

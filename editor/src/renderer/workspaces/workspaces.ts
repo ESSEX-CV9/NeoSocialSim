@@ -56,10 +56,11 @@ export const WORKSPACES: WorkspaceDef[] = [
     name: 'ws.overview.name',
     icon: 'ri-home-4-line',
     info: 'ws.overview.info',
+    // 三分：世界总览（左）+ 世界管理（中，宽）+ 控制台/数据统计上下叠（右）。默认布局烘焙在 default-layouts.ts。
     columns: [
-      { label: 'col.overview', panel: 'overview' },
-      { label: 'col.console', panel: 'console', width: 340 },
-      { label: 'col.stats', panel: 'stats', width: 340 },
+      { label: 'col.overview', panel: 'overview', width: 480 },
+      { label: 'col.world', panel: 'world-manager' },
+      { label: 'col.console', panel: 'console', width: 340, rows: [{ label: 'col.stats', panel: 'stats' }] },
     ],
   },
   {
@@ -129,6 +130,14 @@ export const WORKSPACES: WorkspaceDef[] = [
       { label: 'col.llmConfig', panel: 'llm', rows: [{ label: 'col.llmRoles', panel: 'llm-roles' }] },
       { label: 'col.usage', panel: 'usage', rows: [{ label: 'col.agentPrompts', panel: 'agent-prompts' }] },
     ],
+  },
+  {
+    id: 'settings',
+    name: 'ws.settings.name',
+    icon: 'ri-settings-3-line',
+    info: 'ws.settings.info',
+    section: 'tools',
+    columns: [{ label: 'col.settings', panel: 'app-settings' }],
   },
 ];
 

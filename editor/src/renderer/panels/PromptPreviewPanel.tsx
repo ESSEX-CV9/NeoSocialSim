@@ -124,9 +124,9 @@ export function PromptPreviewPanel(_props: PanelProps) {
       <div className="flex gap-3 flex-1 min-h-0">
         {/* 左：参数滑块 + 分档标尺 */}
         <div className="w-64 shrink-0 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
-          <div className="text-[11px] text-(--text-dim)">{t('promptpreview.slidersHint')}</div>
+          <div className="text-[11px] text-(--text-dim) shrink-0">{t('promptpreview.slidersHint')}</div>
           {dims.map((d) => (
-            <div key={`${d.group}.${d.name}`} className="bg-(--surface) border border-(--border) rounded-[10px] p-2">
+            <div key={`${d.group}.${d.name}`} className="shrink-0 bg-(--surface) border border-(--border) rounded-[10px] p-2">
               <div className="flex items-center justify-between text-[11px] mb-1">
                 <span className="text-(--text-dim)" title={`${groupLabel[d.group]} · ${d.name}`}>{d.zh ?? d.name}</span>
                 <span className="text-(--text)">{(ov[d.name] ?? d.value).toFixed(d.range[1] - d.range[0] <= 1 ? 2 : 0)}</span>
@@ -163,7 +163,7 @@ export function PromptPreviewPanel(_props: PanelProps) {
           {st.loading && <p className="text-(--text-dim) text-sm">{t('promptpreview.buildingPrompt')}</p>}
           {!st.loading && st.msg && !st.resp && <p className="text-(--text-dim) text-sm">{st.msg}</p>}
           {st.resp?.sections.map((s, i) => (
-            <div key={i} className="border border-(--border) rounded-[10px] overflow-hidden">
+            <div key={i} className="shrink-0 border border-(--border) rounded-[10px] overflow-hidden">
               <div className="flex items-center justify-between px-2 py-1 bg-(--card) text-[11px]">
                 <span className="text-(--text) font-medium">{s.title}</span>
                 <span className="text-(--text-dim)">{s.source}</span>
@@ -173,7 +173,7 @@ export function PromptPreviewPanel(_props: PanelProps) {
           ))}
 
           {(st.run.loading || st.run.text || st.run.msg) && (
-            <div className="border border-(--accent) rounded-[10px] overflow-hidden mt-1">
+            <div className="shrink-0 border border-(--accent) rounded-[10px] overflow-hidden mt-1">
               <div className="px-2 py-1 bg-(--card) text-[11px] text-(--accent) flex items-center gap-1"><i className="ri-sparkling-line" /> {t('promptpreview.realOutput')}</div>
               <div className="px-2 py-1.5 text-sm whitespace-pre-wrap">
                 {st.run.loading ? <span className="text-(--text-dim)">{t('promptpreview.running')}</span> : (st.run.text ?? <span className="text-(--text-dim)">{st.run.msg}</span>)}
