@@ -4,6 +4,7 @@ import { BackgroundSetting } from '../shell/BackgroundSetting.js';
 import { socialAdmin } from './social-admin-api.js';
 import {
   DEFAULT_PORTS,
+  type LaunchMode,
   type PortMap,
   type ServiceId,
   type ServiceMeta,
@@ -42,6 +43,10 @@ export function ControlCenterPanel(): ReactNode {
   const [ports, setPorts] = useState<PortMap>(DEFAULT_PORTS);
   const [serveClient, setServeClient] = useState(true);
   const [autoStartSim, setAutoStartSim] = useState(false);
+  const [launchMode, setLaunchMode] = useState<LaunchMode>('dev');
+  const [electronReady, setElectronReady] = useState(true);
+  const [switching, setSwitching] = useState(false);
+  const [switchErr, setSwitchErr] = useState<string | null>(null);
 
   const changePort = (id: ServiceId, value: number) => {
     setPorts((prev) => {
@@ -61,6 +66,21 @@ export function ControlCenterPanel(): ReactNode {
     void window.host.setConfig({ autoStartSimulator: v });
   };
 
+  // 切运行模式（有停服/换 ABI/重起副作用）。开发调试模式 on=dev / off=正常模式。
+  const toggleDevMode = (devOn: boolean) => {
+    const next: LaunchMode = devOn ? 'dev' : 'packaged';
+    if (switching || next === launchMode) return;
+    setSwitching(true);
+    setSwitchErr(null);
+    void (async () => {
+      const r = await window.host.setLaunchMode(next);
+      if (r.ok) setLaunchMode(r.mode);
+      else setSwitchErr(r.reason ?? 'ABI_SWAP_FAILED');
+      setElectronReady(await window.host.packagedReady());
+      setSwitching(false);
+    })();
+  };
+
   useEffect(() => {
     let alive = true;
     void (async () => {
@@ -72,6 +92,9 @@ export function ControlCenterPanel(): ReactNode {
       setPorts(cfg.ports);
       setServeClient(cfg.serveClientFromBackend);
       setAutoStartSim(cfg.autoStartSimulator);
+      setLaunchMode(cfg.launchMode);
+      setElectronReady(await window.host.packagedReady());
+      if (!alive) return;
       const st = await window.host.getStatuses();
       if (!alive) return;
       setStatuses(Object.fromEntries(st.map((s) => [s.id, s])));
@@ -98,9 +121,14 @@ export function ControlCenterPanel(): ReactNode {
           serveClient={serveClient}
           sitePort={sitePort}
           autoStartSim={autoStartSim}
+          launchMode={launchMode}
+          electronReady={electronReady}
+          switching={switching}
+          switchErr={switchErr}
           onPortChange={changePort}
           onToggleServe={toggleServeClient}
           onToggleAutoStartSim={toggleAutoStartSim}
+          onToggleDevMode={toggleDevMode}
         />
       </div>
       {/* 底部：进入前端网站快捷按钮（玩家浏览器打开的社交站页面）。托管开关决定端口。 */}
@@ -127,9 +155,14 @@ function Overview({
   serveClient,
   sitePort,
   autoStartSim,
+  launchMode,
+  electronReady,
+  switching,
+  switchErr,
   onPortChange,
   onToggleServe,
   onToggleAutoStartSim,
+  onToggleDevMode,
 }: {
   services: ServiceMeta[];
   statuses: Record<string, StatusPayload>;
@@ -138,9 +171,14 @@ function Overview({
   serveClient: boolean;
   sitePort: number;
   autoStartSim: boolean;
+  launchMode: LaunchMode;
+  electronReady: boolean;
+  switching: boolean;
+  switchErr: string | null;
   onPortChange: (id: ServiceId, v: number) => void;
   onToggleServe: (v: boolean) => void;
   onToggleAutoStartSim: (v: boolean) => void;
+  onToggleDevMode: (devOn: boolean) => void;
 }) {
   const { t } = useI18n();
   const base = services.find((s) => s.id === 'server');
@@ -178,6 +216,18 @@ function Overview({
         </div>
       </div>
 
+      {/* 运行模式（开发/正常）——全局，影响三个后端的启动方式。放「开发」标记框，常驻可见。 */}
+      <div className="mt-6">
+        <SectionLabel text={t('home.launch.section')} />
+        <LaunchModeFrame
+          launchMode={launchMode}
+          electronReady={electronReady}
+          switching={switching}
+          switchErr={switchErr}
+          onToggleDevMode={onToggleDevMode}
+        />
+      </div>
+
       {/* 编辑器背景图（编辑器全局外观，纯前端、离线可改）。 */}
       <div className="mt-6">
         <SectionLabel text={t('bg.section')} />
@@ -192,6 +242,48 @@ function SectionLabel({ text }: { text: string }) {
     <div className="mb-2.5 flex items-center gap-2 text-[11px] uppercase tracking-wide text-(--text-dim)">
       {text}
       <span className="h-px flex-1 bg-(--border)" />
+    </div>
+  );
+}
+
+/** 运行模式开关（开发/正常）。开发用系统 node 热重载；正常用 Electron 内置 node 跑 bundle（打包正路）。 */
+function LaunchModeFrame({
+  launchMode,
+  electronReady,
+  switching,
+  switchErr,
+  onToggleDevMode,
+}: {
+  launchMode: LaunchMode;
+  electronReady: boolean;
+  switching: boolean;
+  switchErr: string | null;
+  onToggleDevMode: (devOn: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const devOn = launchMode === 'dev';
+  return (
+    <div className="rounded-lg border border-dashed border-(--border-2) p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-(--warn)" style={{ background: 'color-mix(in oklab, var(--warn) 16%, transparent)' }}>
+          {t('home.dev.badge')}
+        </span>
+        <span className="text-xs font-medium">{t('home.launch.devLabel')}</span>
+        <Toggle checked={devOn} onChange={onToggleDevMode} title={t('home.launch.desc')} />
+        <span className="text-[11px] text-(--text-dim)">
+          {switching ? t('home.launch.switching') : devOn ? t('home.launch.currentDev') : t('home.launch.currentPackaged')}
+        </span>
+      </div>
+      {/* 提示行：切换报错 / 缺 Electron 运行文件（只在开发模式且未就绪时提示——正常 App 里恒就绪不显） */}
+      {switchErr === 'MISSING_ELECTRON_BINARY' && (
+        <p className="mt-2 mb-0 text-[11px] text-(--warn)">{t('home.launch.needBinary')}</p>
+      )}
+      {switchErr && switchErr !== 'MISSING_ELECTRON_BINARY' && (
+        <p className="mt-2 mb-0 text-[11px] text-(--crit)">{t('home.launch.switchFailed')}: {switchErr}</p>
+      )}
+      {!switchErr && devOn && !electronReady && (
+        <p className="mt-2 mb-0 text-[11px] text-(--text-dim)">{t('home.launch.needBinary')}</p>
+      )}
     </div>
   );
 }

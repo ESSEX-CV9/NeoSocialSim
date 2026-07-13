@@ -18,6 +18,8 @@
     "dev:simulator": "npm run dev -w simulator",
     "dev:editor": "npm run dev -w editor",
     "dev:lab": "npm run dev -w @socialsim/sim-lab",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "build:services": "node scripts/build-service-bundles.mjs",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build:native:electron": "node scripts/build-native-electron.mjs"
   }
 }

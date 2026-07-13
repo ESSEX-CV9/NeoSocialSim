@@ -1,4 +1,3 @@
-import { spawn, type ChildProcess } from 'node:child_process';
 import net from 'node:net';
 import {
   SERVICES,
@@ -8,21 +7,17 @@ import {
   type LogPayload,
   type PortMap,
 } from './types';
+import type { LaunchStrategy, ManagedChild } from './launch-strategy';
 
-/** 受管服务 → 根 package.json 的 dev 脚本。只跑现有脚本（单一事实源），不自己拼 tsx/vite 命令。
- *  editor 不在受管列表（它就是 App 本身），此表不含 editor。 */
-const DEV_SCRIPTS: Record<'server' | 'client' | 'simulator', string> = {
-  server: 'dev:server',
-  client: 'dev:client',
-  simulator: 'dev:simulator',
-};
+// cleanChildEnv / serviceEnv 已抽到 ./service-env（dev 与 packaged 两策略共用）；
+// 具体「怎么启动一个服务」由注入的 LaunchStrategy 决定（dev=npm 脚本 / packaged=utilityProcess+bundle）。
 
 const LOG_CAP = 1000; // 每服务日志环形缓冲上限（行/块）
 
 interface ServiceState {
   id: ServiceId;
   port: number;
-  child: ChildProcess | null;
+  child: ManagedChild | null;
   status: ServiceStatus;
   external: boolean;
   /** 主动停止标记：避免 kill 触发的 exit 被当成异常退出（crashed）。 */
@@ -34,45 +29,6 @@ interface ServiceState {
 interface Emit {
   status: (p: StatusPayload) => void;
   log: (p: LogPayload) => void;
-}
-
-/**
- * 给受管子进程的环境：从 App（Electron 主进程）环境里洗掉 electron 注入的变量，
- * 让子进程像从干净终端起脚本一样启动。尤其 ELECTRON_RENDERER_URL 若泄漏进子进程会误导它。
- */
-export function cleanChildEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (k.startsWith('ELECTRON_')) continue;
-    env[k] = v;
-  }
-  return env;
-}
-
-/**
- * 按端口配置给某个服务注入环境变量：让它绑对的口、去对的地方找别人。
- * 覆盖的正是各服务 config 里读的那些变量（见 server/simulator/editor 的 config），默认值本就一致。
- * editor 分支供主进程 fork 编辑器后端时复用（虽不受进程管家管，环境注入口径一致）。
- */
-export function serviceEnv(id: ServiceId, ports: PortMap, serveClient = false): NodeJS.ProcessEnv {
-  const api = `http://127.0.0.1:${ports.server}`;
-  const control = `http://127.0.0.1:${ports.simulator}`;
-  const trace = `http://127.0.0.1:${ports.editor}`;
-  const web = `http://localhost:${ports.client}`;
-  switch (id) {
-    case 'server':
-      // serveClient 时让后端静态托管前端网站（打包正路），网站即在 server 端口上。
-      return { PORT: String(ports.server), ...(serveClient ? { SOCIALSIM_SERVE_CLIENT: '1' } : {}) };
-    case 'client':
-      // vite 端口 + /api 代理目标（vite.config 读这两个变量）。
-      return { SOCIALSIM_WEB_PORT: String(ports.client), SOCIALSIM_API_URL: api };
-    case 'simulator':
-      return { SOCIALSIM_CONTROL_PORT: String(ports.simulator), SOCIALSIM_API_URL: api, SOCIALSIM_TRACE_SINK_URL: trace };
-    case 'editor':
-      return { EDITOR_BACKEND_PORT: String(ports.editor), SOCIALSIM_API_URL: api, SOCIALSIM_CONTROL_URL: control, SOCIALSIM_WEB_URL: web };
-    default:
-      return {};
-  }
 }
 
 /** 从最近日志里揪出最可能的报错行，附到"进程退出"提示后面——否则崩溃原因常被请求日志刷屏淹没。 */
@@ -104,28 +60,9 @@ function probePort(port: number, timeoutMs = 400): Promise<boolean> {
   });
 }
 
-/** 杀掉子进程整棵进程树。Windows 走 taskkill /T（shell 起的 npm→node 不是直接子进程，普通 kill 杀不到）。 */
-function killTree(child: ChildProcess): void {
-  const pid = child.pid;
-  if (pid == null) return;
-  if (process.platform === 'win32') {
-    spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
-  } else {
-    // POSIX：spawn 时 detached=true 使子进程自成进程组，-pid 杀整组。
-    try {
-      process.kill(-pid, 'SIGTERM');
-    } catch {
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        /* 已死 */
-      }
-    }
-  }
-}
-
 /**
  * 进程管家：拉起 / 停止 / 重启受管服务（server/client/simulator），跟踪状态、缓冲日志、退出时清理。
+ * 「怎么启动」交给注入的 LaunchStrategy（每次 start 现取，故运行时切模式即生效）。
  * 单实例约束由"启动前探端口"承担——端口已被占用即视为外部运行，不重复起（尤其 simulator，见 memory single-simulator-instance-only）。
  * 端口取自 getPorts()（App 的可编辑配置），每次启动/探活现取，改了端口重启即生效。
  */
@@ -133,9 +70,10 @@ export class ProcessManager {
   private states = new Map<ServiceId, ServiceState>();
 
   constructor(
-    private repoRoot: string,
     private emit: Emit,
     private getPorts: () => PortMap,
+    /** 当前启动策略（dev / packaged）。每次 start 现取，运行时切模式即生效。 */
+    private getStrategy: () => LaunchStrategy,
     /** 后端是否托管前端网站——决定给 server 注入 SOCIALSIM_SERVE_CLIENT，且 startAll 是否顺带起 client(vite)。 */
     private getServeClient: () => boolean = () => false,
   ) {
@@ -177,7 +115,7 @@ export class ProcessManager {
     return new Promise((res) => {
       const done = () => res();
       const timer = setTimeout(done, timeoutMs);
-      child.once('exit', () => {
+      child.onExit(() => {
         clearTimeout(timer);
         setTimeout(done, 300); // 给操作系统释放文件句柄留一点时间
       });
@@ -189,6 +127,13 @@ export class ProcessManager {
     const s = this.states.get(id);
     if (!s) return; // 非受管服务（如 editor）无状态，直接忽略
     if (s.child || s.status === 'starting' || s.status === 'running') return;
+
+    const strategy = this.getStrategy();
+    // 打包（正常）模式下 client 由后端静态托管、无独立进程可跑：视为无操作。
+    if (strategy.mode === 'packaged' && id === 'client') {
+      this.pushLog(s, '[app] 正常模式下前端网站由后端托管，无独立进程。\n');
+      return;
+    }
 
     const ports = this.getPorts();
     s.port = ports[id];
@@ -202,25 +147,22 @@ export class ProcessManager {
     }
     s.external = false;
 
-    const script = DEV_SCRIPTS[id as 'server' | 'client' | 'simulator'];
-    if (!script) return; // 无对应 dev 脚本（不应发生）
-    const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const child = spawn(npm, ['run', script], {
-      cwd: this.repoRoot,
-      // Windows：spawn .cmd 需 shell（新版 Node 安全策略）；windowsHide 压掉 shell 弹出的 cmd 控制台窗口。
-      shell: process.platform === 'win32',
-      windowsHide: true,
-      detached: process.platform !== 'win32',
-      env: { ...cleanChildEnv(), ...serviceEnv(id, ports, this.getServeClient()) },
-    });
+    let child: ManagedChild;
+    try {
+      child = strategy.launch(id, ports, this.getServeClient());
+    } catch (err) {
+      this.pushLog(s, `[app] 启动失败：${(err as Error).message}\n`);
+      this.setStatus(s, 'crashed');
+      return;
+    }
     s.child = child;
     s.stopping = false;
     this.setStatus(s, 'starting');
-    this.pushLog(s, `[app] 启动 ${script}（端口 ${s.port} · pid ${child.pid ?? '?'}）\n`);
+    this.pushLog(s, `[app] 启动 ${id}（${strategy.mode} · 端口 ${s.port} · pid ${child.pid ?? '?'}）\n`);
 
-    child.stdout?.on('data', (d: Buffer) => this.pushLog(s, d.toString()));
-    child.stderr?.on('data', (d: Buffer) => this.pushLog(s, d.toString()));
-    child.on('exit', (code) => {
+    child.onStdout((chunk) => this.pushLog(s, chunk));
+    child.onStderr((chunk) => this.pushLog(s, chunk));
+    child.onExit((code) => {
       if (s.pollTimer) {
         clearInterval(s.pollTimer);
         s.pollTimer = null;
@@ -265,7 +207,7 @@ export class ProcessManager {
       clearInterval(s.pollTimer);
       s.pollTimer = null;
     }
-    killTree(s.child);
+    s.child.kill();
   }
 
   async restart(id: ServiceId): Promise<void> {
@@ -274,7 +216,7 @@ export class ProcessManager {
     if (s.child) {
       // 停 → 等 exit → 再起。用一次性 exit 监听串起来，避免抢在旧进程释放端口前重起。
       await new Promise<void>((res) => {
-        s.child?.once('exit', () => setTimeout(res, 300));
+        s.child?.onExit(() => setTimeout(res, 300));
         this.stop(id);
       });
     }
@@ -290,14 +232,19 @@ export class ProcessManager {
     await Promise.all(rest);
   }
 
-  /** 全部停止（界面按钮 / 退出 App）：杀掉所有拥有的子进程（外部占用的不动）。 */
+  /** 全部停止（界面按钮 / 退出 App / 切运行模式）：杀掉所有拥有的子进程（外部占用的不动）。 */
   stopAll(): void {
     for (const s of this.states.values()) {
       if (s.child) {
         s.stopping = true;
-        killTree(s.child);
+        s.child.kill();
       }
     }
+  }
+
+  /** 等所有拥有的子进程真正退出（切运行模式换 ABI 前用，确保没进程锁着 .node）。 */
+  async stopAllAndWait(timeoutMs = 6000): Promise<void> {
+    await Promise.all([...this.states.keys()].map((id) => this.stopAndWait(id, timeoutMs)));
   }
 
   private setStatus(s: ServiceState, status: ServiceStatus): void {

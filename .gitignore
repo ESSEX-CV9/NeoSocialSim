@@ -17,3 +17,5 @@ image_searcher/
 docs/editor-mockup.html
 docs/memory/
 .limcode/
+# 打包·两份原生模块 ABI 二进制（构建产物，勿入 git；用 npm run build:native:electron 重生）
+editor/native-abi/

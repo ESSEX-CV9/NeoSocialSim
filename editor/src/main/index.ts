@@ -1,10 +1,13 @@
 import { join, resolve, dirname } from 'node:path';
 import { watch, type FSWatcher, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { fork, type ChildProcess, type ForkOptions } from 'node:child_process';
-import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron';
-import { ProcessManager, serviceEnv } from './process-manager';
+import { fork, type ForkOptions } from 'node:child_process';
+import { app, BrowserWindow, ipcMain, Menu, shell, utilityProcess, type UtilityProcess } from 'electron';
+import { ProcessManager } from './process-manager';
+import { serviceEnv } from './service-env';
+import { DevLaunchStrategy, PackagedLaunchStrategy, type LaunchStrategy } from './launch-strategy';
+import { swapNativeAbi, packagedReady } from './native-abi';
 import { ServerAdmin } from './admin';
-import { SERVICES, DEFAULT_PORTS, type ServiceId, type PortMap, type StudioConfig } from './types';
+import { SERVICES, DEFAULT_PORTS, type ServiceId, type PortMap, type StudioConfig, type LaunchMode } from './types';
 
 /**
  * 合并后的 App 主进程（editor 为主干，吸收原 studio 总控）：
@@ -29,22 +32,37 @@ let ports: PortMap = _initialCfg.ports;
 let serveClient: boolean = _initialCfg.serveClient;
 /** 后端起来后是否自动启动模拟器。缺省 false。 */
 let autoStartSim: boolean = _initialCfg.autoStartSimulator;
+/** 后端启动方式：dev=系统 node 跑脚本 / packaged=Electron node 跑 bundle（见 native-abi/launch-strategy）。 */
+let launchMode: LaunchMode = _initialCfg.launchMode;
 let manager: ProcessManager | null = null;
 const admin = new ServerAdmin(() => ports, ADMIN_KEY);
 /** 当前主窗口（activate 时可重建）。IPC 只注册一次、经此引用指向当前窗口，避免重复 handle 抛错。 */
 let mainWin: BrowserWindow | null = null;
 
-let backend: ChildProcess | null = null;
+/** 编辑器后端子进程句柄的归一化封装：dev 走 child_process.fork、packaged 走 utilityProcess.fork，
+ *  两者对 kill / 等退出的调用形态归一，供重启与退出清理统一处理。 */
+interface BackendHandle {
+  kill(): void;
+  onExit(cb: () => void): void;
+}
+let backend: BackendHandle | null = null;
 let backendWatcher: FSWatcher | null = null;
 /** 标记主动重启，避免 kill 触发的 exit 被当成异常退出告警。 */
 let restarting = false;
+
+/** 当前运行模式对应的启动策略（每次 start 现取，切模式即生效）。 */
+function currentStrategy(): LaunchStrategy {
+  return launchMode === 'packaged' ? new PackagedLaunchStrategy(repoRoot) : new DevLaunchStrategy(repoRoot);
+}
 
 function sanitizePort(v: unknown, fallback: number): number {
   const n = Math.floor(Number(v));
   return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : fallback;
 }
 
-function loadConfig(): { ports: PortMap; serveClient: boolean; autoStartSimulator: boolean } {
+function loadConfig(): { ports: PortMap; serveClient: boolean; autoStartSimulator: boolean; launchMode: LaunchMode } {
+  // 缺省运行模式随环境：打包 App 用正常模式；dev 目录（未打包）用开发模式。
+  const defaultMode: LaunchMode = app.isPackaged ? 'packaged' : 'dev';
   try {
     const raw = readFileSync(CONFIG_PATH, 'utf-8').replace(/^﻿/, '');
     const cfg = JSON.parse(raw) as Partial<StudioConfig>;
@@ -58,21 +76,23 @@ function loadConfig(): { ports: PortMap; serveClient: boolean; autoStartSimulato
       },
       serveClient: cfg.serveClientFromBackend !== false, // 缺省 true
       autoStartSimulator: cfg.autoStartSimulator === true, // 缺省 false
+      launchMode: cfg.launchMode === 'packaged' || cfg.launchMode === 'dev' ? cfg.launchMode : defaultMode,
     };
   } catch {
-    return { ports: { ...DEFAULT_PORTS }, serveClient: true, autoStartSimulator: false };
+    return { ports: { ...DEFAULT_PORTS }, serveClient: true, autoStartSimulator: false, launchMode: defaultMode };
   }
 }
 
-/** 落盘完整配置（端口 + 托管开关 + 自动起模拟器）。 */
+/** 当前内存态配置快照（get-config / setConfig 返回 / 落盘统一用）。 */
+function snapshotConfig(): StudioConfig {
+  return { ports, serveClientFromBackend: serveClient, autoStartSimulator: autoStartSim, launchMode };
+}
+
+/** 落盘完整配置（端口 + 托管开关 + 自动起模拟器 + 运行模式）。 */
 function persistConfig(): void {
   try {
     mkdirSync(dirname(CONFIG_PATH), { recursive: true });
-    writeFileSync(
-      CONFIG_PATH,
-      JSON.stringify({ ports, serveClientFromBackend: serveClient, autoStartSimulator: autoStartSim }, null, 2),
-      'utf-8',
-    ); // 无 BOM
+    writeFileSync(CONFIG_PATH, JSON.stringify(snapshotConfig(), null, 2), 'utf-8'); // 无 BOM
   } catch {
     /* 写失败不阻塞运行，内存态已更新 */
   }
@@ -94,13 +114,42 @@ function saveConfig(next: Partial<StudioConfig>): StudioConfig {
     serveChanged = true;
   }
   if (typeof next.autoStartSimulator === 'boolean') autoStartSim = next.autoStartSimulator;
+  // 运行模式变更不走这里（有停服/换 ABI/重启后端的副作用）——经专门的 host:set-launch-mode 处理。
   persistConfig();
   // 托管开关变了 → 重启后端让 SOCIALSIM_SERVE_CLIENT 生效（后端在跑且非外部占用时）。
   if (serveChanged) {
     const st = manager?.statusOf('server');
     if (st && (st.status === 'running' || st.status === 'starting') && !st.external) void manager?.restart('server');
   }
-  return { ports, serveClientFromBackend: serveClient, autoStartSimulator: autoStartSim };
+  return snapshotConfig();
+}
+
+/**
+ * 切换后端运行模式（dev ↔ packaged）。副作用重：先停所有受管服务 + 编辑器后端（释放对 .node 的占用）→
+ * 换对应 ABI 的原生模块 → 用新模式重起编辑器后端 → 重起社交站后端。切正常模式前须有 Electron ABI 预存二进制。
+ */
+async function switchLaunchMode(next: LaunchMode): Promise<{ ok: boolean; mode: LaunchMode; reason?: string }> {
+  if (next !== 'dev' && next !== 'packaged') return { ok: false, mode: launchMode, reason: 'INVALID_MODE' };
+  if (next === launchMode) return { ok: true, mode: launchMode };
+  // 切正常模式需要 Electron ABI 预存二进制 + 服务 bundle（否则 utilityProcess 加载不了 / 找不到 bundle）。
+  if (next === 'packaged' && !packagedReady(repoRoot)) {
+    return { ok: false, mode: launchMode, reason: 'MISSING_ELECTRON_BINARY' };
+  }
+  // 1) 停一切占用 .node 的进程：受管服务 + 编辑器后端。
+  await manager?.stopAllAndWait();
+  await killBackendAndWait();
+  // 2) 换原生模块 ABI。
+  const swap = swapNativeAbi(repoRoot, next);
+  if (!swap.ok) {
+    startBackend(); // 换失败：按旧模式把后端拉回来，别把 App 撂在无后端态
+    return { ok: false, mode: launchMode, reason: swap.reason ?? 'ABI_SWAP_FAILED' };
+  }
+  // 3) 落新模式，按新模式重起后端 + 社交站。
+  launchMode = next;
+  persistConfig();
+  startBackend();
+  void manager?.start('server');
+  return { ok: true, mode: launchMode };
 }
 
 /** 快照/复原/复制前先停模拟器（避开 npc-state.db 占用），操作完若原先在跑则重启。外部占用的模拟器无法停→报错。 */
@@ -116,26 +165,68 @@ async function withSimulatorStopped<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** main 进程 fork 编辑器后端为子进程，并管其生命周期；后端是 renderer 的唯一数据源。 */
+/**
+ * main 进程拉起编辑器后端子进程，并管其生命周期；后端是 renderer 的唯一数据源。
+ * 后端用原生模块 better-sqlite3，其 ABI 须与运行模式匹配（native-abi 已按模式换好 .node）：
+ *   · dev      = child_process.fork + 系统 node（tsx 走系统 node，同一 ABI；支持 fs watch 热重载）。
+ *   · packaged = utilityProcess.fork + Electron 内置 node（跑打包好的 out/main/server.js，同 Electron ABI）。
+ */
 function startBackend(): void {
   const entry = join(__dirname, 'server.js');
-  // 用系统 node（非 Electron 内置 node）拉起后端：编辑器后端用原生模块 better-sqlite3（只读 sim-trace.db），
-  // 须与 server / simulator（tsx 走系统 node）同一 ABI。Electron utilityProcess 的 node ABI 不同，
-  // 加载为系统 node 编译的 .node 会报 NODE_MODULE_VERSION 不匹配、读轨迹永远落空。
-  // 打包（M5-6）时再改为「为 Electron 重建原生模块 + utilityProcess」。
-  const execPath = process.env.npm_node_execpath || process.env.NODE || 'node';
-  backend = fork(entry, [], {
-    execPath,
-    stdio: 'inherit',
+  // 注入当前端口配置：后端据此绑口 + 找社交站/模拟器/网站（改端口后重启后端生效）。
+  const env = { ...process.env, ...serviceEnv('editor', ports) };
+  let onExitCbs: Array<() => void> = [];
+  const wireExit = (on: (e: 'exit', cb: (code: number | null) => void) => void): void => {
+    on('exit', (code) => {
+      if (!restarting) {
+        console.error(`[editor-backend] exited with code ${code}`);
+        backend = null;
+      }
+      const cbs = onExitCbs;
+      onExitCbs = [];
+      cbs.forEach((c) => c());
+    });
+  };
+
+  if (launchMode === 'packaged') {
+    const up = utilityProcess.fork(entry, [], { env, serviceName: 'socialsim-editor-backend' });
+    backend = { kill: () => up.kill(), onExit: (cb) => onExitCbs.push(cb) };
+    wireExit((_e, cb) => up.on('exit', cb));
+  } else {
     // 由 GUI 进程（无控制台）拉起后端时，fork 的 node 在 Windows 会另开一个控制台窗口；windowsHide 压掉。
     // windowsHide 运行时经 fork→spawn 生效，@types/node 的 ForkOptions 未声明，故 cast。
-    windowsHide: true,
-    // 注入当前端口配置：后端据此绑口 + 找社交站/模拟器/网站（改端口后重启后端生效）。
-    env: { ...process.env, ...serviceEnv('editor', ports) },
-  } as ForkOptions);
-  backend.on('exit', (code) => {
-    if (restarting) return; // 主动重启，静默
-    console.error(`[editor-backend] exited with code ${code}`);
+    const execPath = process.env.npm_node_execpath || process.env.NODE || 'node';
+    const child = fork(entry, [], { execPath, stdio: 'inherit', windowsHide: true, env } as ForkOptions);
+    backend = {
+      kill: () => {
+        try {
+          child.kill();
+        } catch {
+          /* 已死 */
+        }
+      },
+      onExit: (cb) => onExitCbs.push(cb),
+    };
+    wireExit((_e, cb) => child.on('exit', cb));
+  }
+}
+
+/** 杀编辑器后端并等它真正退出（切运行模式换 ABI 前用，确保没进程锁着 .node）。 */
+function killBackendAndWait(timeoutMs = 6000): Promise<void> {
+  return new Promise((res) => {
+    if (!backend) return res();
+    const b = backend;
+    restarting = true; // 抑制"异常退出"告警
+    const done = (): void => {
+      restarting = false;
+      res();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    b.onExit(() => {
+      clearTimeout(timer);
+      setTimeout(done, 300); // 给 OS 释放文件句柄留一点时间
+    });
+    b.kill();
     backend = null;
   });
 }
@@ -212,7 +303,6 @@ function registerHostIpc(): void {
   ipcMain.handle('window:is-maximized', () => mainWin?.isMaximized() ?? false);
 
   manager = new ProcessManager(
-    repoRoot,
     {
       status: (p) => {
         mainWin?.webContents.send('host:status-event', p);
@@ -222,6 +312,7 @@ function registerHostIpc(): void {
       log: (p) => mainWin?.webContents.send('host:log-event', p),
     },
     () => ports,
+    () => currentStrategy(),
     () => serveClient,
   );
 
@@ -233,8 +324,11 @@ function registerHostIpc(): void {
   ipcMain.handle('host:restart', (_e, id: ServiceId) => manager?.restart(id));
   ipcMain.handle('host:start-all', () => manager?.startAll());
   ipcMain.handle('host:stop-all', () => manager?.stopAll());
-  ipcMain.handle('host:get-config', (): StudioConfig => ({ ports, serveClientFromBackend: serveClient, autoStartSimulator: autoStartSim }));
+  ipcMain.handle('host:get-config', (): StudioConfig => snapshotConfig());
   ipcMain.handle('host:set-config', (_e, cfg: Partial<StudioConfig>): StudioConfig => saveConfig(cfg ?? {}));
+  // 运行模式（dev ↔ packaged）单独走：有停服/换 ABI/重起后端副作用，且可能因缺 Electron 二进制拒绝。
+  ipcMain.handle('host:set-launch-mode', (_e, mode: LaunchMode) => switchLaunchMode(mode));
+  ipcMain.handle('host:packaged-ready', (): boolean => packagedReady(repoRoot));
 
   // ── 世界管理（调 server /api/admin/worlds*；快照/复原/复制前先停模拟器）──
   ipcMain.handle('host:worlds', () => admin.listWorlds());
@@ -273,6 +367,8 @@ Menu.setApplicationMenu(null); // 隐藏默认应用菜单栏（File/Edit/View�
 void app.whenReady().then(() => {
   // preload 按 EDITOR_BACKEND_PORT 计算后端地址：main 先把当前端口写进环境，窗口创建时 preload 继承到正确值。
   process.env.EDITOR_BACKEND_PORT = String(ports.editor);
+  // 启动前把原生模块 ABI 对齐到配置的运行模式（此刻还没进程占用 .node，可安全换）。
+  swapNativeAbi(repoRoot, launchMode);
   startBackend();
   watchBackendForReload();
   createWindow();

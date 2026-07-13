@@ -4,6 +4,7 @@ import type {
   StatusPayload,
   LogPayload,
   StudioConfig,
+  LaunchMode,
   WorldSummary,
   SnapshotInfo,
   ActiveWorld,
@@ -42,6 +43,8 @@ declare global {
       stopAll: () => Promise<void>;
       getConfig: () => Promise<StudioConfig>;
       setConfig: (cfg: Partial<StudioConfig>) => Promise<StudioConfig>;
+      setLaunchMode: (mode: LaunchMode) => Promise<{ ok: boolean; mode: LaunchMode; reason?: string }>;
+      packagedReady: () => Promise<boolean>;
       listWorlds: () => Promise<WorldSummary[]>;
       activeWorld: () => Promise<ActiveWorld | null>;
       activateWorld: (id: string) => Promise<void>;

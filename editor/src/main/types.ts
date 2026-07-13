@@ -39,7 +39,17 @@ export interface StudioConfig {
   serveClientFromBackend: boolean;
   /** 后端（server）起来后是否自动启动模拟器。缺省=false（尊重"只跑一个模拟器实例"，见 memory）。 */
   autoStartSimulator: boolean;
+  /**
+   * 后端服务的启动方式（M5-6 打包）：
+   *   'dev'      = 系统 node 跑 dev 脚本（tsx 热重载），改代码即时生效，开发用。
+   *   'packaged' = Electron 内置 node（utilityProcess）跑打包好的 bundle，打包 App 的正常运行方式。
+   * 缺省随环境：dev 目录=dev，打包 App=packaged（见 main/index.ts）。切换时先停三服务→换原生模块 ABI→重启。
+   */
+  launchMode: LaunchMode;
 }
+
+/** 运行模式（单一定义源）：dev = 系统 node 跑 dev 脚本；packaged = Electron node 跑 bundle。 */
+export type LaunchMode = 'dev' | 'packaged';
 
 export interface StatusPayload {
   id: ServiceId;

@@ -5,6 +5,7 @@ import type {
   StatusPayload,
   LogPayload,
   StudioConfig,
+  LaunchMode,
   WorldSummary,
   SnapshotInfo,
   ActiveWorld,
@@ -44,6 +45,10 @@ contextBridge.exposeInMainWorld('host', {
   stopAll: (): Promise<void> => ipcRenderer.invoke('host:stop-all'),
   getConfig: (): Promise<StudioConfig> => ipcRenderer.invoke('host:get-config'),
   setConfig: (cfg: Partial<StudioConfig>): Promise<StudioConfig> => ipcRenderer.invoke('host:set-config', cfg),
+  // 运行模式（dev ↔ packaged）：有停服/换 ABI/重起副作用，返回是否成功（缺 Electron 二进制会拒绝）。
+  setLaunchMode: (mode: LaunchMode): Promise<{ ok: boolean; mode: LaunchMode; reason?: string }> =>
+    ipcRenderer.invoke('host:set-launch-mode', mode),
+  packagedReady: (): Promise<boolean> => ipcRenderer.invoke('host:packaged-ready'),
   // 世界管理
   listWorlds: (): Promise<WorldSummary[]> => ipcRenderer.invoke('host:worlds'),
   activeWorld: (): Promise<ActiveWorld | null> => ipcRenderer.invoke('host:active-world'),
