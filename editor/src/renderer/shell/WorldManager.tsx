@@ -130,8 +130,9 @@ function CreateWorldDialog({ onClose, onCreated }: { onClose: () => void; onCrea
   };
 
   return (
-    <div onClick={onClose} className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 pt-16">
-      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-xl border border-(--border) bg-(--surface) shadow-xl text-xs">
+    // 不绑背景点击关闭——建世界要填一堆字段，点空白误触关掉太容易；只用右上角 ✕ / 取消 关。
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 pt-16">
+      <div className="w-full max-w-md rounded-xl border border-(--border) bg-(--surface) shadow-xl text-xs">
         <div className="flex items-center gap-2 px-4 py-2.5 border-b border-(--border)">
           <i className="ri-earth-line text-(--accent)" />
           <span className="font-semibold text-sm">{t('worldmenu.create')}</span>
