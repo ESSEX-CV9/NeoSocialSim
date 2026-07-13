@@ -167,6 +167,18 @@ function parseLine(line: string): ParsedLine {
       /* 非 JSON，按纯文本 */
     }
   }
+  // 自带 [HH:MM:SS] [TAG] 前缀的行（模拟器 logger）：抽时间戳 + 按内容判级，套与 pino 同款样式（时间戳/级别标签/配色）。
+  const tagged = line.match(/^\[(\d{2}:\d{2}:\d{2})\]\s*\[[^\]]*\]\s*([\s\S]*)$/);
+  if (tagged) {
+    const ts = tagged[1]!;
+    const text = tagged[2]!;
+    const err = LEVEL[50]!;
+    const warn = LEVEL[40]!;
+    const info = LEVEL[30]!;
+    if (/(error|fatal|EADDRINUSE|cannot|refused|failed|崩溃|异常)/i.test(text)) return { ts, tag: err.tag, color: err.color, text };
+    if (/(warn|retry|down\?|超时|失败|无法|未就绪)/i.test(text)) return { ts, tag: warn.tag, color: warn.color, text };
+    return { ts, tag: info.tag, color: info.color, text };
+  }
   if (/(error|EADDRINUSE|in use|failed|cannot|refused)/i.test(line)) return { tag: 'ERROR', color: 'var(--crit)', text: line };
   if (/\bwarn/i.test(line)) return { tag: 'WARN', color: 'var(--warn)', text: line };
   return { color: 'var(--text)', text: line };

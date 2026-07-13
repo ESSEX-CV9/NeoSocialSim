@@ -33,6 +33,15 @@ export function useActiveWorld(): ActiveWorldState {
     async function poll(): Promise<void> {
       try {
         const res = await fetch(`${window.editor.backendUrl}/api/worlds/active`);
+        // 409/404 = 后端在、但还没有活动世界（全新装机常态，非错误）：清空世界态、不报错。
+        // 顶栏据此显示"无活动世界"引导，而非吓人的"后端不可达"。真正不可达（如 502）才落 error。
+        if (res.status === 409 || res.status === 404) {
+          if (alive) {
+            anchorRef.current = null;
+            setError(null);
+          }
+          return;
+        }
         if (!res.ok) throw new Error(`backend ${res.status}`);
         const w = (await res.json()) as {
           meta: { id: string; name: string; clock: { scale: number; paused: boolean } };

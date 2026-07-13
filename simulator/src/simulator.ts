@@ -89,6 +89,8 @@ export class Simulator {
   private clock: WorldClock | null = null;
   private running = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** 「无活动世界」提示去重：只在状态变化时提示一次，避免每 tick 刷屏。 */
+  private noWorldWarned = false;
   private tickNumber = 0;
   private lastFlushedWorldId: string | null = null;
   private lastFlushAt: number | null = null;
@@ -271,9 +273,14 @@ export class Simulator {
     try {
       const active = await this.api.getActiveWorld();
       if (!active) {
-        logger.warn('No active world (server down?), will retry');
+        // 全新装机常态：还没建/激活世界。每 tick 都刷会淹没日志——只在状态变化时提示一次。
+        if (!this.noWorldWarned) {
+          logger.warn('No active world yet — waiting. Create/activate a world in the editor (or start the backend if it is down).');
+          this.noWorldWarned = true;
+        }
         return;
       }
+      this.noWorldWarned = false;
 
       this.clock = {
         anchorSimMs: active.meta.clock.simTimeMs,

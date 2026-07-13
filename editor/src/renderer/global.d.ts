@@ -45,6 +45,8 @@ declare global {
       setConfig: (cfg: Partial<StudioConfig>) => Promise<StudioConfig>;
       setLaunchMode: (mode: LaunchMode) => Promise<{ ok: boolean; mode: LaunchMode; reason?: string }>;
       packagedReady: () => Promise<boolean>;
+      restartBackend: () => Promise<void>;
+      killOrphans: () => Promise<{ killed: number }>;
       listWorlds: () => Promise<WorldSummary[]>;
       activeWorld: () => Promise<ActiveWorld | null>;
       activateWorld: (id: string) => Promise<void>;

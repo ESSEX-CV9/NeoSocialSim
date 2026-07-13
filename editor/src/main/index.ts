@@ -1,6 +1,6 @@
 import { join, dirname } from 'node:path';
 import { watch, type FSWatcher, readFileSync, writeFileSync, mkdirSync, existsSync, cpSync } from 'node:fs';
-import { fork, type ForkOptions } from 'node:child_process';
+import { fork, execFileSync, type ForkOptions } from 'node:child_process';
 import { app, BrowserWindow, ipcMain, Menu, shell, utilityProcess, type UtilityProcess } from 'electron';
 import { ProcessManager } from './process-manager';
 import { serviceEnv } from './service-env';
@@ -177,6 +177,44 @@ function ensureDataDir(): void {
   } catch (err) {
     console.error('[app] 初始化数据目录失败:', err);
   }
+}
+
+/** 杀掉仍监听指定端口的进程（孤儿/外部占用）。仅 Windows（netstat/taskkill）。返回杀掉的进程数（不含本进程）。 */
+function killPortOccupants(portList: number[]): number {
+  if (process.platform !== 'win32') return 0;
+  const targets = new Set(portList);
+  const pids = new Set<number>();
+  try {
+    const out = execFileSync('netstat', ['-ano'], { encoding: 'utf-8', windowsHide: true });
+    for (const line of out.split('\n')) {
+      const m = line.match(/^\s*TCP\s+\S+:(\d+)\s+\S+\s+LISTENING\s+(\d+)/i);
+      if (m && targets.has(Number(m[1]))) {
+        const pid = Number(m[2]);
+        if (pid && pid !== process.pid) pids.add(pid);
+      }
+    }
+  } catch {
+    /* netstat 不可用 */
+  }
+  let killed = 0;
+  for (const pid of pids) {
+    try {
+      execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
+      killed++;
+    } catch {
+      /* 已死/无权限 */
+    }
+  }
+  return killed;
+}
+
+/** 「强杀孤儿」：先干净停自己拥有的（含编辑器后端）→ 杀仍占服务端口的孤儿/外部进程 → 把编辑器后端拉回来。 */
+async function killOrphans(): Promise<{ killed: number }> {
+  await manager?.stopAllAndWait();
+  await killBackendAndWait();
+  const killed = killPortOccupants([ports.server, ports.client, ports.simulator, ports.editor]);
+  startBackend(); // 编辑器后端是 renderer 数据源，清完必须拉回来
+  return { killed };
 }
 
 /** 快照/复原/复制前先停模拟器（避开 npc-state.db 占用），操作完若原先在跑则重启。外部占用的模拟器无法停→报错。 */
@@ -359,6 +397,13 @@ function registerHostIpc(): void {
   // 运行模式（dev ↔ packaged）单独走：有停服/换 ABI/重起后端副作用，且可能因缺 Electron 二进制拒绝。
   ipcMain.handle('host:set-launch-mode', (_e, mode: LaunchMode) => switchLaunchMode(mode));
   ipcMain.handle('host:packaged-ready', (): boolean => packagedReady(roots.nativeRoot));
+  // 修复编辑器后端 = 强制重启它（renderer 数据源卡住时用）。
+  ipcMain.handle('host:restart-backend', async () => {
+    await killBackendAndWait();
+    startBackend();
+  });
+  // 强杀孤儿 = 停自己拥有的 + 杀占服务端口的孤儿/外部进程 + 拉回编辑器后端。
+  ipcMain.handle('host:kill-orphans', () => killOrphans());
 
   // ── 世界管理（调 server /api/admin/worlds*；快照/复原/复制前先停模拟器）──
   ipcMain.handle('host:worlds', () => admin.listWorlds());

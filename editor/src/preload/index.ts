@@ -49,6 +49,9 @@ contextBridge.exposeInMainWorld('host', {
   setLaunchMode: (mode: LaunchMode): Promise<{ ok: boolean; mode: LaunchMode; reason?: string }> =>
     ipcRenderer.invoke('host:set-launch-mode', mode),
   packagedReady: (): Promise<boolean> => ipcRenderer.invoke('host:packaged-ready'),
+  // 修复编辑器后端（强制重启）+ 强杀孤儿/占端口进程。
+  restartBackend: (): Promise<void> => ipcRenderer.invoke('host:restart-backend'),
+  killOrphans: (): Promise<{ killed: number }> => ipcRenderer.invoke('host:kill-orphans'),
   // 世界管理
   listWorlds: (): Promise<WorldSummary[]> => ipcRenderer.invoke('host:worlds'),
   activeWorld: (): Promise<ActiveWorld | null> => ipcRenderer.invoke('host:active-world'),
