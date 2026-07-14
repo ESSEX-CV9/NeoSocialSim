@@ -75,7 +75,7 @@ renameSync(join(out, 'electron.exe'), join(out, 'SocialSim Studio.exe'));
 rmSync(join(res, 'default_app.asar'), { force: true }); // 换成我们自己的 resources/app
 
 console.log('写入 exe 图标（rcedit）…');
-const { default: rcedit } = await import('rcedit');
+const { rcedit } = await import('rcedit');
 await rcedit(join(out, 'SocialSim Studio.exe'), { icon: resolve(root, 'editor/build/icon.ico') });
 
 console.log('放入 editor 产物（resources/app）…');
