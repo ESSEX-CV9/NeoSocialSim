@@ -946,7 +946,8 @@ export function TimelinePanel(_props: PanelProps) {
         <div className="flex flex-1 min-h-0">
           {/* 左：账号维度=轨道管理面板；剧情维度=图例说明 */}
           {dim === 'story' ? (
-            <div className="shrink-0 flex flex-col overflow-hidden border-r border-(--border) bg-(--card)" style={{ width: ROSTER_W }}>
+            // 整列一个滚动容器：排剧情/自动导演/轨道在同一滚动流里，面板矮时整列滚、内容不截不溢。
+            <div className="shrink-0 flex flex-col overflow-y-auto border-r border-(--border) bg-(--card)" style={{ width: ROSTER_W }}>
               {/* 左栏只放能操作的（排剧情/自动导演/轨道勾选）；图例挪画布顶部横条，长解释沉 Info 栏悬停。 */}
               <div className="px-3 py-2 flex flex-col gap-2 min-w-0 text-[11px] text-(--text-dim) shrink-0 border-b border-(--border)">
                 <div className="text-xs font-semibold text-(--text)">{t('timeline.story')}</div>
@@ -967,7 +968,7 @@ export function TimelinePanel(_props: PanelProps) {
                   {t('timeline.selectAll')}
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto">
+              <div>
                 {sLanes.filter((l) => l !== NARRATIVE_LANE).map((l) => (
                   <LaneRow key={l} handle={l} name={nameOf(l)} on={isLaneOn(l)} onToggle={() => toggleLane(l)} />
                 ))}

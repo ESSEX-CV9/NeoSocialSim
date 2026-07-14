@@ -395,6 +395,8 @@ export function AutoDirectorSection() {
     humanPost: t('timeline.story.gm.trigger.humanPost'),
   };
   const [enabled, setEnabled] = useState(false);
+  // 披露折叠：常态只占一行（标题+开关），点标题展开方针/上限/状态；打开开关自动展开。
+  const [open, setOpen] = useState(false);
   const [guidance, setGuidance] = useState('');
   const [savedGuidance, setSavedGuidance] = useState('');
   const [status, setStatus] = useState<GmStatusResponse | null>(null);
@@ -459,6 +461,7 @@ export function AutoDirectorSection() {
         if (r.ok) {
           const j = (await r.json()) as { enabled?: boolean; standingGuidance?: string };
           setEnabled(j.enabled === true);
+          if (j.enabled === true) setOpen(true);
           setGuidance(j.standingGuidance ?? '');
           setSavedGuidance(j.standingGuidance ?? '');
         }
@@ -497,66 +500,80 @@ export function AutoDirectorSection() {
   return (
     <div className="border-t border-(--border) pt-2 mt-1 flex flex-col gap-1.5">
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="text-xs font-semibold text-(--text)">{t('timeline.story.gm.title')}</span>
+        <button
+          onClick={() => setOpen((v) => !v)}
+          className="flex items-center gap-1 text-xs font-semibold text-(--text) cursor-pointer"
+          title={t('timeline.story.gm.expandTitle')}
+        >
+          <i className={open ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} />
+          {t('timeline.story.gm.title')}
+        </button>
         <Toggle
           checked={enabled}
-          onChange={(v) => void save({ enabled: v })}
+          onChange={(v) => {
+            if (v) setOpen(true);
+            void save({ enabled: v });
+          }}
           disabled={busy}
           title={t('timeline.story.gm.toggleInfo')}
           className="ml-auto"
         />
       </div>
-      <label className="block">
-        <div className="mb-0.5">{t('timeline.story.gm.standingLabel')}</div>
-        <textarea
-          className="ui-input w-full h-16 resize-y text-[11px]"
-          value={guidance}
-          onChange={(e) => setGuidance(e.target.value)}
-          placeholder={t('timeline.story.gm.standingPh')}
-          title={t('timeline.story.gm.standingInfo')}
-          spellCheck={false}
-          disabled={busy}
-        />
-      </label>
-      {dirty && (
-        <Button variant="primary" size="sm" className="self-start" onClick={() => void save({})} disabled={busy}>
-          {t('timeline.story.gm.saveStanding')}
-        </Button>
-      )}
       {err && <p className="text-(--crit)">{err}</p>}
-      <label className="flex items-center gap-1.5 flex-wrap" {...infoOn(t('timeline.story.gm.dailyCapInfo'))}>
-        <span className="text-(--text-dim)">{t('timeline.story.gm.dailyCapLabel')}</span>
-        <input
-          type="number"
-          min={0}
-          className="ui-input w-16 text-[11px]"
-          value={dailyCap}
-          onChange={(e) => setDailyCap(e.target.value)}
-          onBlur={() => void saveCap()}
-          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-          disabled={savingCap}
-          title={t('timeline.story.gm.dailyCapInfo')}
-        />
-        <span className="text-(--text-dim)">{t('timeline.story.gm.dailyCapUnit')}</span>
-      </label>
-      {offline ? (
-        <p className="leading-relaxed">{t('timeline.story.gm.offline')}</p>
-      ) : status ? (
-        <div className="leading-relaxed">
-          <div>{t('timeline.story.gm.todayRunsLabel')} <span className="text-(--text)">{status.todayRuns}</span>/{status.dailyMaxRuns} {t('timeline.story.gm.timesUnit')}</div>
-          {status.lastAutoRun ? (
-            <div title={status.lastAutoRun.summary}>
-              {t('timeline.story.gm.lastAutoLabel')}{formatSimTime(status.lastAutoRun.atSim)} ({TRIGGER_LABEL[status.lastAutoRun.trigger] ?? status.lastAutoRun.trigger})
-              <span className="block truncate text-(--text)">{status.lastAutoRun.summary}</span>
+      {open && (
+        <>
+          <label className="block">
+            <div className="mb-0.5">{t('timeline.story.gm.standingLabel')}</div>
+            <textarea
+              className="ui-input w-full h-16 resize-y text-[11px]"
+              value={guidance}
+              onChange={(e) => setGuidance(e.target.value)}
+              placeholder={t('timeline.story.gm.standingPh')}
+              title={t('timeline.story.gm.standingInfo')}
+              spellCheck={false}
+              disabled={busy}
+            />
+          </label>
+          {dirty && (
+            <Button variant="primary" size="sm" className="self-start" onClick={() => void save({})} disabled={busy}>
+              {t('timeline.story.gm.saveStanding')}
+            </Button>
+          )}
+          <label className="flex items-center gap-1.5 flex-wrap" {...infoOn(t('timeline.story.gm.dailyCapInfo'))}>
+            <span className="text-(--text-dim)">{t('timeline.story.gm.dailyCapLabel')}</span>
+            <input
+              type="number"
+              min={0}
+              className="ui-input w-16 text-[11px]"
+              value={dailyCap}
+              onChange={(e) => setDailyCap(e.target.value)}
+              onBlur={() => void saveCap()}
+              onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+              disabled={savingCap}
+              title={t('timeline.story.gm.dailyCapInfo')}
+            />
+            <span className="text-(--text-dim)">{t('timeline.story.gm.dailyCapUnit')}</span>
+          </label>
+          {offline ? (
+            <p className="leading-relaxed">{t('timeline.story.gm.offline')}</p>
+          ) : status ? (
+            <div className="leading-relaxed">
+              <div>{t('timeline.story.gm.todayRunsLabel')} <span className="text-(--text)">{status.todayRuns}</span>/{status.dailyMaxRuns} {t('timeline.story.gm.timesUnit')}</div>
+              {status.lastAutoRun ? (
+                <div title={status.lastAutoRun.summary}>
+                  {t('timeline.story.gm.lastAutoLabel')}{formatSimTime(status.lastAutoRun.atSim)} ({TRIGGER_LABEL[status.lastAutoRun.trigger] ?? status.lastAutoRun.trigger})
+                  <span className="block truncate text-(--text)">{status.lastAutoRun.summary}</span>
+                </div>
+              ) : (
+                <div>{t('timeline.story.gm.neverRun')}</div>
+              )}
+              {status.enabled && status.nextCadenceAtSim !== null && (
+                <div>{t('timeline.story.gm.nextCadenceLabel')}{formatSimTime(status.nextCadenceAtSim)}{t('timeline.story.gm.nextCadenceNote')}</div>
+              )}
             </div>
-          ) : (
-            <div>{t('timeline.story.gm.neverRun')}</div>
-          )}
-          {status.enabled && status.nextCadenceAtSim !== null && (
-            <div>{t('timeline.story.gm.nextCadenceLabel')}{formatSimTime(status.nextCadenceAtSim)}{t('timeline.story.gm.nextCadenceNote')}</div>
-          )}
-        </div>
-      ) : null}
+          ) : null}
+        </>
+      )}
     </div>
   );
 }
