@@ -14,6 +14,7 @@ import {
   type StatusPayload,
   type WorldSummary,
 } from '../../main/types.js';
+import type { UpdateUiState } from '../../main/updater.js';
 
 /**
  * 控制中心面板（原 studio 总览/世界/设置并入编辑器主页）：
@@ -236,6 +237,12 @@ function Overview({
         </div>
       </div>
 
+      {/* 版本与更新（Velopack + GitHub Releases，见 docs/m5-app-update.md；dev/裸 dist-app 下只显示版本）。 */}
+      <div className="mt-6">
+        <SectionLabel text={t('home.update.section')} />
+        <UpdateCard />
+      </div>
+
       {/* 编辑器背景图（编辑器全局外观，纯前端、离线可改）。 */}
       <div className="mt-6">
         <SectionLabel text={t('bg.section')} />
@@ -297,6 +304,110 @@ function LaunchModeFrame({
 }
 
 /** 维护卡：修复编辑器后端（强制重启）+ 强杀孤儿/占端口进程。独立于运行模式。 */
+/** 版本与更新卡（Velopack + GitHub Releases，docs/m5-app-update.md）：查新版 → 看说明并下载（优先差量）→ 重启并更新。 */
+function UpdateCard() {
+  const { t } = useI18n();
+  const [st, setSt] = useState<UpdateUiState | null>(null);
+  const [checkedOnce, setCheckedOnce] = useState(false);
+  const [autoCheck, setAutoCheck] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    void window.host.updateState().then((s) => {
+      if (alive && s) setSt(s);
+    });
+    void window.host.getConfig().then((c) => {
+      if (alive) setAutoCheck(c.autoCheckUpdates !== false);
+    });
+    const off = window.host.onUpdateEvent(setSt);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, []);
+
+  const btn =
+    'rounded-md px-2.5 py-1.5 text-xs border border-(--border) bg-(--surface) disabled:opacity-50 cursor-pointer transition-colors hover:border-(--accent) hover:text-(--accent)';
+
+  return (
+    <div className="rounded-lg border border-(--border) bg-(--card) p-3 text-xs">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <span className="font-semibold">{t('home.update.current', { v: st?.currentVersion ?? '…' })}</span>
+        {st && !st.supported && <span className="text-(--text-dim)">{t('home.update.unsupported')}</span>}
+        {st?.supported && (
+          <button
+            onClick={() => {
+              setCheckedOnce(true);
+              void window.host.updateCheck().then((s) => s && setSt(s));
+            }}
+            disabled={st.checking || st.downloading}
+            className={btn}
+            {...infoOn(t('home.update.check.info'))}
+          >
+            <i className="ri-refresh-line mr-1" />
+            {st.checking ? t('home.update.checking') : t('home.update.check')}
+          </button>
+        )}
+        {st?.supported && (
+          <label className="ml-auto flex items-center gap-1.5 text-(--text-dim)" {...infoOn(t('home.update.autoCheck.info'))}>
+            {t('home.update.autoCheck')}
+            <Toggle
+              checked={autoCheck}
+              onChange={(v) => {
+                setAutoCheck(v);
+                void window.host.setConfig({ autoCheckUpdates: v });
+              }}
+            />
+          </label>
+        )}
+      </div>
+      {st?.error && <p className="mt-2 mb-0 text-(--crit)">{st.error}</p>}
+      {st?.supported && !st.error && checkedOnce && !st.checking && !st.available && (
+        <p className="mt-2 mb-0 text-(--good)">{t('home.update.upToDate')}</p>
+      )}
+      {st?.available && (
+        <div
+          className="mt-2.5 rounded-md border border-(--accent) p-2.5"
+          style={{ background: 'color-mix(in oklab, var(--accent) 10%, transparent)' }}
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="font-semibold">{t('home.update.available', { v: st.available.version })}</span>
+            {!st.downloaded ? (
+              <button
+                onClick={() => void window.host.updateDownload()}
+                disabled={st.downloading}
+                className={btn}
+                {...infoOn(t('home.update.download.info'))}
+              >
+                <i className="ri-download-2-line mr-1" />
+                {st.downloading ? t('home.update.downloading', { p: st.progress }) : t('home.update.download')}
+              </button>
+            ) : (
+              <button
+                onClick={() => void window.host.updateApply()}
+                className="rounded-md px-2.5 py-1.5 text-xs font-semibold text-(--accent-ink) cursor-pointer transition-transform hover:-translate-y-0.5"
+                style={{ background: 'var(--grad-accent)' }}
+                {...infoOn(t('home.update.restart.info'))}
+              >
+                <i className="ri-restart-line mr-1" />
+                {t('home.update.restart')}
+              </button>
+            )}
+          </div>
+          {st.downloading && (
+            <div className="mt-2 h-1.5 rounded-full bg-(--border) overflow-hidden">
+              <div className="h-full rounded-full transition-[width]" style={{ width: `${st.progress}%`, background: 'var(--grad-accent)' }} />
+            </div>
+          )}
+          {st.available.notes && (
+            <div className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap text-(--text-dim) leading-relaxed">{st.available.notes}</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MaintenanceCard() {
   const { t } = useI18n();
   const [busy, setBusy] = useState<null | 'backend' | 'orphans'>(null);

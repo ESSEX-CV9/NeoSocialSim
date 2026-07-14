@@ -1,5 +1,6 @@
 import { app } from 'electron';
-import { join, dirname, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, dirname, basename, resolve } from 'node:path';
 
 /**
  * App 的根目录解析（M5-6 打包·步骤 3）。dev 与打包两套布局，所有服务的数据/资源路径经此单点得出。
@@ -27,8 +28,16 @@ export interface AppRoots {
 
 export function resolveRoots(): AppRoots {
   if (app.isPackaged) {
-    const appDir = dirname(app.getPath('exe')); // win-unpacked/（便携根）
-    const res = process.resourcesPath; // resources/（extraResources 落点）
+    // Velopack 布局：真 exe 在 <root>/current/ 里、root 有 Update.exe，更新时 current 整体替换——
+    // 可写数据必须放 root 层（跨更新保留，见 docs/m5-app-update.md §3）。非 Velopack 的裸 dist-app
+    // （直接跑组装产物）保持 exe 同级。
+    const exeDir = dirname(app.getPath('exe'));
+    const veloRoot =
+      basename(exeDir).toLowerCase() === 'current' && existsSync(join(exeDir, '..', 'Update.exe'))
+        ? resolve(exeDir, '..')
+        : null;
+    const appDir = veloRoot ?? exeDir; // 便携根（放 data 的文件夹）
+    const res = process.resourcesPath; // resources/（程序文件，随 current 一起被更新替换）
     const dataDir = join(appDir, 'data');
     return {
       appDir,

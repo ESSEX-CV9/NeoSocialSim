@@ -9,6 +9,7 @@ import type {
   SnapshotInfo,
   ActiveWorld,
 } from '../main/types';
+import type { UpdateUiState } from '../main/updater';
 
 export {};
 
@@ -47,6 +48,11 @@ declare global {
       packagedReady: () => Promise<boolean>;
       restartBackend: () => Promise<void>;
       killOrphans: () => Promise<{ killed: number }>;
+      updateState: () => Promise<UpdateUiState | undefined>;
+      updateCheck: () => Promise<UpdateUiState | undefined>;
+      updateDownload: () => Promise<UpdateUiState | undefined>;
+      updateApply: () => Promise<boolean>;
+      onUpdateEvent: (cb: (s: UpdateUiState) => void) => () => void;
       listWorlds: () => Promise<WorldSummary[]>;
       activeWorld: () => Promise<ActiveWorld | null>;
       activateWorld: (id: string) => Promise<void>;

@@ -10,6 +10,7 @@ import type {
   SnapshotInfo,
   ActiveWorld,
 } from '../main/types';
+import type { UpdateUiState } from '../main/updater';
 
 const EDITOR_BACKEND_PORT = Number(process.env.EDITOR_BACKEND_PORT ?? 5176);
 
@@ -52,6 +53,16 @@ contextBridge.exposeInMainWorld('host', {
   // 修复编辑器后端（强制重启）+ 强杀孤儿/占端口进程。
   restartBackend: (): Promise<void> => ipcRenderer.invoke('host:restart-backend'),
   killOrphans: (): Promise<{ killed: number }> => ipcRenderer.invoke('host:kill-orphans'),
+  // App 自更新（Velopack + GitHub Releases）：查/下载/重启并应用 + 状态流。
+  updateState: (): Promise<UpdateUiState | undefined> => ipcRenderer.invoke('host:update-state'),
+  updateCheck: (): Promise<UpdateUiState | undefined> => ipcRenderer.invoke('host:update-check'),
+  updateDownload: (): Promise<UpdateUiState | undefined> => ipcRenderer.invoke('host:update-download'),
+  updateApply: (): Promise<boolean> => ipcRenderer.invoke('host:update-apply'),
+  onUpdateEvent: (cb: (s: UpdateUiState) => void): (() => void) => {
+    const handler = (_e: unknown, s: UpdateUiState): void => cb(s);
+    ipcRenderer.on('host:update-event', handler);
+    return () => ipcRenderer.off('host:update-event', handler);
+  },
   // 世界管理
   listWorlds: (): Promise<WorldSummary[]> => ipcRenderer.invoke('host:worlds'),
   activeWorld: (): Promise<ActiveWorld | null> => ipcRenderer.invoke('host:active-world'),

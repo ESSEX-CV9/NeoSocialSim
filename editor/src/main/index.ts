@@ -2,12 +2,14 @@ import { join, dirname } from 'node:path';
 import { watch, type FSWatcher, readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, appendFileSync } from 'node:fs';
 import { fork, execFileSync, type ForkOptions } from 'node:child_process';
 import { app, BrowserWindow, ipcMain, Menu, shell, utilityProcess, type UtilityProcess } from 'electron';
+import { VelopackApp } from 'velopack';
 import { ProcessManager } from './process-manager';
 import { serviceEnv } from './service-env';
 import { DevLaunchStrategy, PackagedLaunchStrategy, type LaunchStrategy } from './launch-strategy';
 import { swapNativeAbi, packagedReady } from './native-abi';
 import { resolveRoots } from './paths';
 import { ServerAdmin } from './admin';
+import { Updater } from './updater';
 import { SERVICES, DEFAULT_PORTS, type ServiceId, type PortMap, type StudioConfig, type LaunchMode } from './types';
 
 /**
@@ -18,6 +20,10 @@ import { SERVICES, DEFAULT_PORTS, type ServiceId, type PortMap, type StudioConfi
  *  ④ 窗口控制 + openExternal。
  *  数据读写一律走编辑器后端（renderer fetch），主进程只放"非主进程干不了"的事。
  */
+
+// Velopack 生命周期钩子：必须是主进程最先执行的逻辑（处理 --veloapp-* 安装/更新钩子参数，
+// 命中时进程在此直接退出；非打包/非 Velopack 环境是 no-op）。见 docs/m5-app-update.md。
+VelopackApp.build().run();
 
 const BASELINE = 'baseline';
 
@@ -35,7 +41,10 @@ let serveClient: boolean = _initialCfg.serveClient;
 let autoStartSim: boolean = _initialCfg.autoStartSimulator;
 /** 后端启动方式：dev=系统 node 跑脚本 / packaged=Electron node 跑 bundle（见 native-abi/launch-strategy）。 */
 let launchMode: LaunchMode = _initialCfg.launchMode;
+/** 启动时自动检查更新（只提示不自动下）。缺省开。 */
+let autoCheckUpdates: boolean = _initialCfg.autoCheckUpdates;
 let manager: ProcessManager | null = null;
+let updater: Updater | null = null;
 const admin = new ServerAdmin(() => ports, ADMIN_KEY);
 /** 当前主窗口（activate 时可重建）。IPC 只注册一次、经此引用指向当前窗口，避免重复 handle 抛错。 */
 let mainWin: BrowserWindow | null = null;
@@ -71,7 +80,7 @@ function sanitizePort(v: unknown, fallback: number): number {
   return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : fallback;
 }
 
-function loadConfig(): { ports: PortMap; serveClient: boolean; autoStartSimulator: boolean; launchMode: LaunchMode } {
+function loadConfig(): { ports: PortMap; serveClient: boolean; autoStartSimulator: boolean; autoCheckUpdates: boolean; launchMode: LaunchMode } {
   // 缺省运行模式随环境：打包 App 用正常模式；dev 目录（未打包）用开发模式。
   const defaultMode: LaunchMode = app.isPackaged ? 'packaged' : 'dev';
   try {
@@ -87,16 +96,17 @@ function loadConfig(): { ports: PortMap; serveClient: boolean; autoStartSimulato
       },
       serveClient: cfg.serveClientFromBackend !== false, // 缺省 true
       autoStartSimulator: cfg.autoStartSimulator !== false, // 缺省 true（端口探活防重启第二实例）
+      autoCheckUpdates: cfg.autoCheckUpdates !== false, // 缺省 true（只提示不自动下）
       launchMode: cfg.launchMode === 'packaged' || cfg.launchMode === 'dev' ? cfg.launchMode : defaultMode,
     };
   } catch {
-    return { ports: { ...DEFAULT_PORTS }, serveClient: true, autoStartSimulator: true, launchMode: defaultMode };
+    return { ports: { ...DEFAULT_PORTS }, serveClient: true, autoStartSimulator: true, autoCheckUpdates: true, launchMode: defaultMode };
   }
 }
 
 /** 当前内存态配置快照（get-config / setConfig 返回 / 落盘统一用）。 */
 function snapshotConfig(): StudioConfig {
-  return { ports, serveClientFromBackend: serveClient, autoStartSimulator: autoStartSim, launchMode };
+  return { ports, serveClientFromBackend: serveClient, autoStartSimulator: autoStartSim, autoCheckUpdates, launchMode };
 }
 
 /** 落盘完整配置（端口 + 托管开关 + 自动起模拟器 + 运行模式）。 */
@@ -125,6 +135,7 @@ function saveConfig(next: Partial<StudioConfig>): StudioConfig {
     serveChanged = true;
   }
   if (typeof next.autoStartSimulator === 'boolean') autoStartSim = next.autoStartSimulator;
+  if (typeof next.autoCheckUpdates === 'boolean') autoCheckUpdates = next.autoCheckUpdates;
   // 运行模式变更不走这里（有停服/换 ABI/重启后端的副作用）——经专门的 host:set-launch-mode 处理。
   persistConfig();
   // 托管开关变了 → 重启后端让 SOCIALSIM_SERVE_CLIENT 生效（后端在跑且非外部占用时）。
@@ -170,9 +181,9 @@ async function switchLaunchMode(next: LaunchMode): Promise<{ ok: boolean; mode: 
 function ensureDataDir(): void {
   try {
     mkdirSync(roots.dataDir, { recursive: true });
-    if (roots.seedDir && existsSync(roots.seedDir) && !existsSync(join(roots.dataDir, 'global-config'))) {
-      cpSync(roots.seedDir, roots.dataDir, { recursive: true });
-      console.log('[app] 首次运行：已铺初始数据到', roots.dataDir);
+    // 种子逐文件补缺：目标文件不存在才拷——新版本新增的默认配置老用户能拿到，用户改过的文件永不覆盖。
+    if (roots.seedDir && existsSync(roots.seedDir)) {
+      cpSync(roots.seedDir, roots.dataDir, { recursive: true, force: false, errorOnExist: false });
     }
   } catch (err) {
     console.error('[app] 初始化数据目录失败:', err);
@@ -424,6 +435,21 @@ function registerHostIpc(): void {
   // 强杀孤儿 = 停自己拥有的 + 杀占服务端口的孤儿/外部进程 + 拉回编辑器后端。
   ipcMain.handle('host:kill-orphans', () => killOrphans());
 
+  // ── App 自更新（Velopack + GitHub Releases，见 docs/m5-app-update.md）──
+  updater = new Updater((s) => sendToRenderer('host:update-event', s));
+  ipcMain.handle('host:update-state', () => updater?.getState());
+  ipcMain.handle('host:update-check', () => updater?.check());
+  ipcMain.handle('host:update-download', () => updater?.download());
+  ipcMain.handle('host:update-apply', async () => {
+    if (!updater) return false;
+    // 先优雅停全部受管服务与编辑器后端（免得 SQLite 写一半被 Update.exe 强杀），再排队更新并退出。
+    await manager?.stopAllAndWait();
+    await killBackendAndWait();
+    const ok = updater.applyAndQuit();
+    if (ok) app.quit();
+    return ok;
+  });
+
   // ── 世界管理（调 server /api/admin/worlds*；快照/复原/复制前先停模拟器）──
   ipcMain.handle('host:worlds', () => admin.listWorlds());
   ipcMain.handle('host:active-world', () => admin.activeWorld());
@@ -472,6 +498,8 @@ void app.whenReady().then(() => {
   // 后端服务器（社交站 :3000）自动启动——编辑器一切数据依赖它，不起等于不可用（用户要求：必须自动起）。
   // 端口已被外部占用（作者自己在终端起了）则探活即视为运行、不重复起。client/simulator 仍手动。
   void manager?.start('server');
+  // 启动时自动检查更新（设置项缺省开；只提示不自动下载；dev/裸 dist-app 下 updater 不支持即 no-op）。
+  if (autoCheckUpdates) void updater?.check();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

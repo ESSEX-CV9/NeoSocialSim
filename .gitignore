@@ -25,3 +25,6 @@ editor/native-abi/
 
 # 便携版打包产物
 dist-app/
+
+# Velopack 发布产物
+dist-release/

@@ -22,6 +22,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build:native:electron": "node scripts/build-native-electron.mjs",
     "build:portable": "node scripts/build-portable.mjs",
-    "build:app": "npm run build:services && npm run build -w client && npm run build -w @socialsim/editor && node scripts/build-portable.mjs"
+    "build:app": "npm run build:services && npm run build -w client && npm run build -w @socialsim/editor && node scripts/build-portable.mjs",
+    "release:pack": "node scripts/build-release.mjs"
   }
 }

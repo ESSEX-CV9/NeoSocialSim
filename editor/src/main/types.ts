@@ -39,6 +39,8 @@ export interface StudioConfig {
   serveClientFromBackend: boolean;
   /** 后端（server）起来后是否自动启动模拟器。缺省=true（起服务顺带跑起模拟器；端口探活防止起第二实例，见 memory single-simulator-instance-only）。 */
   autoStartSimulator: boolean;
+  /** 启动时自动检查更新（只提示、不自动下载）。缺省=true。 */
+  autoCheckUpdates: boolean;
   /**
    * 后端服务的启动方式（M5-6 打包）：
    *   'dev'      = 系统 node 跑 dev 脚本（tsx 热重载），改代码即时生效，开发用。
