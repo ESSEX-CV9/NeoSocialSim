@@ -125,10 +125,10 @@ body {
   border: 1px solid var(--border);
   border-radius: 12px;
   overflow: hidden;
-  /* 面板表面不透明度固定（--glass-alpha）；磨砂模糊半径由顶栏"面板磨砂"拉杆调（--glass-blur）。 */
+  /* 面板表面不透明度固定（--glass-alpha）；磨砂模糊半径由顶栏"面板磨砂"拉杆调（--glass-blur）。
+     禁手写 -webkit-backdrop-filter（lightningcss 会合并成只剩前缀版、Chromium 不认，打包后磨砂全灭）。 */
   background: color-mix(in srgb, var(--surface) calc(var(--glass-alpha) * 100%), transparent);
   backdrop-filter: blur(var(--glass-blur)) saturate(1.3);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.3);
 }
 .dockview-theme-socialsim .dv-resize-container {
   border-radius: 12px;
