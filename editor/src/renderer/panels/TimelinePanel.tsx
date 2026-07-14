@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { PanelProps } from './types.js';
 import type { PostView, InteractionEvent, UserSummary, NarrativeEvent, ScheduledPost } from '@socialsim/shared';
 import { useSelectedBlock, setSelectedBlock, setSelectedStory } from '../state/selection.js';
+import { infoOn } from '../state/info-store.js';
 import { ACTION_COLOR, formatSimTime } from './trace-meta.js';
 import { Avatar } from './Avatar.js';
 import { CheckGlyph, Checkbox, Segmented, useI18n } from '@socialsim/ui';
@@ -945,8 +946,9 @@ export function TimelinePanel(_props: PanelProps) {
         <div className="flex flex-1 min-h-0">
           {/* 左：账号维度=轨道管理面板；剧情维度=图例说明 */}
           {dim === 'story' ? (
-            <div className="shrink-0 flex flex-col border-r border-(--border) bg-(--card)" style={{ width: ROSTER_W }}>
-              <div className="px-3 py-2 flex flex-col gap-2 text-[11px] text-(--text-dim) shrink-0 border-b border-(--border)">
+            <div className="shrink-0 flex flex-col overflow-hidden border-r border-(--border) bg-(--card)" style={{ width: ROSTER_W }}>
+              {/* 左栏只放能操作的（排剧情/自动导演/轨道勾选）；图例挪画布顶部横条，长解释沉 Info 栏悬停。 */}
+              <div className="px-3 py-2 flex flex-col gap-2 min-w-0 text-[11px] text-(--text-dim) shrink-0 border-b border-(--border)">
                 <div className="text-xs font-semibold text-(--text)">{t('timeline.story')}</div>
                 <button
                   onClick={() => setStoryRunOpen(true)}
@@ -956,12 +958,6 @@ export function TimelinePanel(_props: PanelProps) {
                   <i className="ri-clapperboard-line mr-1" />{t('timeline.runStory')}
                 </button>
                 <AutoDirectorSection />
-                <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#3a2f14', border: '1px solid var(--warn)' }} />{t('timeline.legend.narrative.pre')} <i className="ri-sparkling-line" /> {t('timeline.legend.narrative.post')}</div>
-                <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#173a5c', border: '1px solid var(--accent)' }} />{t('timeline.legend.lifelineActive')}</div>
-                <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2c2340', border: '1px solid #7e6bd6' }} />{t('timeline.legend.lifelinePrivate')}</div>
-                <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ background: '#2b2f35' }} />{t('timeline.legend.archived')}</div>
-                <div><span className="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style={{ border: '1px dashed var(--accent)' }} />{t('timeline.legend.intent')}</div>
-                <p className="leading-relaxed">{t('timeline.legend.hint')}</p>
               </div>
               {/* 角色轨道（有生活线的角色）——剧情模式也能勾选显隐账号，旁白轨道恒显。#4 */}
               <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-(--border) text-xs font-semibold text-(--text-dim) shrink-0">
@@ -1041,6 +1037,16 @@ export function TimelinePanel(_props: PanelProps) {
             </div>
           ) : (
           <div className="flex-1 flex flex-col min-w-0">
+          {/* 剧情模式图例条：色块 + 短标签横排在画布顶部（全宽、窄了换行），悬停在底部 Info 栏看完整解释。 */}
+          {dim === 'story' && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 shrink-0 border-b border-(--border) bg-(--card) text-[11px] text-(--text-dim)">
+              <LegendChip swatch={{ background: '#3a2f14', border: '1px solid var(--warn)' }} label={t('timeline.legend.narrative.short')} icon="ri-sparkling-line" info={t('timeline.legend.narrative.info')} />
+              <LegendChip swatch={{ background: '#173a5c', border: '1px solid var(--accent)' }} label={t('timeline.legend.lifeline.short')} info={t('timeline.legend.lifeline.info')} />
+              <LegendChip swatch={{ background: '#2c2340', border: '1px solid #7e6bd6' }} label={t('timeline.legend.private.short')} info={t('timeline.legend.private.info')} />
+              <LegendChip swatch={{ background: '#2b2f35' }} label={t('timeline.legend.archived.short')} info={t('timeline.legend.archived.info')} />
+              <LegendChip swatch={{ border: '1px dashed var(--accent)' }} label={t('timeline.legend.intent.short')} info={t('timeline.legend.intent.info')} />
+            </div>
+          )}
           {/* 横向用自定义滚动条（下方）：隐藏原生横向条，纵向保留原生 */}
           <div ref={tlRef} onScroll={onScroll} className="tl-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
             <div className="flex" style={{ width: LABEL_W + trackWidth, minHeight: '100%' }}>
@@ -1241,6 +1247,17 @@ export function TimelinePanel(_props: PanelProps) {
         />
       )}
     </div>
+  );
+}
+
+/** 剧情模式图例项：色块 + 短标签，悬停在底部 Info 栏显示完整解释（长文不占轨道空间）。 */
+function LegendChip({ swatch, label, info, icon }: { swatch: CSSProperties; label: string; info: string; icon?: string }) {
+  return (
+    <span {...infoOn(info)} className="flex items-center gap-1.5 cursor-default whitespace-nowrap">
+      <span className="inline-block w-3 h-3 rounded-sm shrink-0" style={swatch} />
+      {label}
+      {icon && <i className={icon} />}
+    </span>
   );
 }
 
