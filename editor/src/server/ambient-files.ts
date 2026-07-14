@@ -1,12 +1,22 @@
 /**
- * 氛围人口册文件读取 + 锚点声明文件读写（docs/m5-ambient-population.md）。
+ * 氛围人口册文件读取 + 锚点声明文件读写（docs/m5-ambient-population.md）+ 氛围号名单读写
+ * （docs/m5-ambient-name-lists.md）。
  * 分工：`ambient-roster.json` 是模拟器单写的运行数据——编辑器只读它展示（改条目走模拟器控制口）；
- * `ambient-anchors.json` 是作者配置（世界该有的常驻面孔声明）——编辑器直接读写，模拟器开世界/
- * 收到「同步锚点」时按它实体化入册。
+ * `ambient-anchors.json` 与 `ambient-name-lists.json` 是作者配置——编辑器直接读写，模拟器
+ * 开世界/同步锚点/现造氛围号时按它们实体化。
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { AmbientActivity, AmbientAnchorDef, AmbientAnchorsFile, AmbientEntryView } from '@socialsim/shared';
+import type {
+  AmbientActivity,
+  AmbientAnchorDef,
+  AmbientAnchorsFile,
+  AmbientEntryView,
+  AmbientNameListDef,
+  AmbientNameListsFile,
+  AmbientNameListsReadResponse,
+  AmbientNameRow,
+} from '@socialsim/shared';
 import { AMBIENT_ACTIVITIES, HANDLE_REGEX, looksLikeBotHandle } from '@socialsim/shared';
 
 function rosterPath(dataDir: string, worldId: string): string {
@@ -14,6 +24,9 @@ function rosterPath(dataDir: string, worldId: string): string {
 }
 function anchorsPath(dataDir: string, worldId: string): string {
   return join(dataDir, 'worlds', worldId, 'ambient-anchors.json');
+}
+function nameListsPath(dataDir: string, worldId: string): string {
+  return join(dataDir, 'worlds', worldId, 'ambient-name-lists.json');
 }
 
 async function readJson<T>(file: string, fallback: T): Promise<T> {
@@ -109,4 +122,104 @@ export async function writeAmbientAnchors(dataDir: string, worldId: string, anch
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, JSON.stringify(doc, null, 2), 'utf-8');
   return readAmbientAnchors(dataDir, worldId);
+}
+
+/** 名字行清洗：d/a 必填裁空白，extra 只留字符串值。 */
+function cleanNameRow(n: Record<string, unknown>): AmbientNameRow | null {
+  const d = typeof n?.d === 'string' ? n.d.trim() : '';
+  const a = typeof n?.a === 'string' ? n.a.trim() : '';
+  if (!d || !a) return null;
+  const extra: Record<string, string> = {};
+  if (n.extra && typeof n.extra === 'object') {
+    for (const [k, v] of Object.entries(n.extra as Record<string, unknown>)) {
+      if (k.trim() && typeof v === 'string') extra[k.trim()] = v;
+    }
+  }
+  return { d, a, ...(Object.keys(extra).length ? { extra } : {}) };
+}
+
+/** 读氛围号名单（作者配置）+ 每份名单已消耗名字数（来自名册消耗账本，运行数据）。无文件返回空。 */
+export async function readAmbientNameLists(dataDir: string, worldId: string): Promise<AmbientNameListsReadResponse> {
+  const parsed = await readJson<{ useGrammarFallback?: unknown; lists?: Array<Record<string, unknown>> }>(
+    nameListsPath(dataDir, worldId),
+    {},
+  );
+  const lists: AmbientNameListDef[] = [];
+  for (const l of parsed.lists ?? []) {
+    if (typeof l?.id !== 'string' || !l.id.trim() || typeof l.label !== 'string' || typeof l.sketchTemplate !== 'string') continue;
+    lists.push({
+      id: l.id.trim(),
+      label: l.label,
+      sketchTemplate: l.sketchTemplate,
+      ...(typeof l.weight === 'number' && l.weight > 0 ? { weight: l.weight } : {}),
+      ...(Array.isArray(l.factions) ? { factions: (l.factions as unknown[]).filter((x): x is string => typeof x === 'string' && !!x.trim()) } : {}),
+      ...(typeof l.language === 'string' && l.language.trim() ? { language: l.language.trim() } : {}),
+      ...(typeof l.activity === 'string' && (AMBIENT_ACTIVITIES as readonly string[]).includes(l.activity)
+        ? { activity: l.activity as AmbientActivity }
+        : {}),
+      ...(typeof l.displayNameTemplate === 'string' && l.displayNameTemplate.trim() ? { displayNameTemplate: l.displayNameTemplate } : {}),
+      ...(Array.isArray(l.handleTemplates) && l.handleTemplates.length
+        ? { handleTemplates: (l.handleTemplates as unknown[]).filter((x): x is string => typeof x === 'string' && !!x.trim()) }
+        : {}),
+      ...(Array.isArray(l.avatarKeywords) && l.avatarKeywords.length
+        ? { avatarKeywords: (l.avatarKeywords as unknown[]).filter((x): x is string => typeof x === 'string' && !!x.trim()) }
+        : {}),
+      names: Array.isArray(l.names)
+        ? (l.names as Array<Record<string, unknown>>).map(cleanNameRow).filter((n): n is AmbientNameRow => n !== null)
+        : [],
+    });
+  }
+  // 消耗账本在名册文件（模拟器单写）——这里只读出条数给面板显示「已登场/剩余」。
+  const roster = await readJson<{ listConsumed?: Record<string, unknown> }>(rosterPath(dataDir, worldId), {});
+  const consumed: Record<string, number> = {};
+  for (const [k, v] of Object.entries(roster.listConsumed ?? {})) consumed[k] = Array.isArray(v) ? v.length : 0;
+  return { useGrammarFallback: parsed.useGrammarFallback === true, lists, consumed };
+}
+
+/** 校验并写氛围号名单（整文件替换，无 BOM 落盘）。返回写后的读回结果。 */
+export async function writeAmbientNameLists(
+  dataDir: string,
+  worldId: string,
+  input: AmbientNameListsFile,
+): Promise<AmbientNameListsReadResponse> {
+  const seenIds = new Set<string>();
+  const lists: AmbientNameListDef[] = [];
+  for (const l of input.lists ?? []) {
+    if (!l.id?.trim() || !l.label?.trim() || !l.sketchTemplate?.trim()) throw new Error('每份名单的 id/label/sketchTemplate 必填');
+    const id = l.id.trim();
+    if (seenIds.has(id)) throw new Error(`名单 id 重复：${id}`);
+    seenIds.add(id);
+    const names: AmbientNameRow[] = [];
+    const seenA = new Set<string>();
+    for (const n of l.names ?? []) {
+      const row = cleanNameRow(n as unknown as Record<string, unknown>);
+      if (!row) throw new Error(`名单「${l.label}」有名字行缺显示写法或英文拼法`);
+      const key = row.a.toLowerCase();
+      if (seenA.has(key)) throw new Error(`名单「${l.label}」名字重复：${row.a}`);
+      seenA.add(key);
+      names.push(row);
+    }
+    if (!names.length) throw new Error(`名单「${l.label}」名字表为空`);
+    lists.push({
+      id,
+      label: l.label.trim(),
+      sketchTemplate: l.sketchTemplate.trim(),
+      ...(typeof l.weight === 'number' && l.weight > 0 ? { weight: l.weight } : {}),
+      ...(l.factions?.length ? { factions: l.factions.map((f) => f.trim()).filter(Boolean) } : {}),
+      ...(l.language?.trim() ? { language: l.language.trim() } : {}),
+      ...(l.activity !== undefined ? { activity: l.activity } : {}),
+      ...(l.displayNameTemplate?.trim() ? { displayNameTemplate: l.displayNameTemplate.trim() } : {}),
+      ...(l.handleTemplates?.length ? { handleTemplates: l.handleTemplates.map((t) => t.trim()).filter(Boolean) } : {}),
+      ...(l.avatarKeywords?.length ? { avatarKeywords: l.avatarKeywords.map((k) => k.trim()).filter(Boolean) } : {}),
+      names,
+    });
+  }
+  const doc: AmbientNameListsFile = {
+    ...(input.useGrammarFallback === true ? { useGrammarFallback: true } : {}),
+    lists,
+  };
+  const file = nameListsPath(dataDir, worldId);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, JSON.stringify(doc, null, 2), 'utf-8');
+  return readAmbientNameLists(dataDir, worldId);
 }

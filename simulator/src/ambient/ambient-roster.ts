@@ -7,6 +7,8 @@ import type {
   AmbientAnchorsFile,
   AmbientEntryUpdateRequest,
   AmbientEntryView,
+  AmbientPremintRequest,
+  AmbientPremintResponse,
   AmbientSyncAnchorsResponse,
   InventoryStance,
 } from '@socialsim/shared';
@@ -16,6 +18,9 @@ import type { TopicInfo } from '../systems/sm/topic-registry.js';
 import type { AmbientEntry, AmbientRosterFile } from './types.js';
 import { AmbientGenerator } from './ambient-generator.js';
 import { loadIdentity } from './identity/word-banks.js';
+import type { WordBanks } from './identity/types.js';
+import { drawFromLists, loadNameLists, remainingIn } from './name-lists.js';
+import type { AmbientNameListsFile } from '@socialsim/shared';
 import { assignAvatar } from './avatar.js';
 import { req } from '../systems/sm/util.js';
 import { logger } from '../logger.js';
@@ -23,6 +28,8 @@ import { logger } from '../logger.js';
 /**
  * 氛围人口册（docs/m5-ambient-population.md）：管驱动账号之外的两层人口——
  * 锚点氛围号（作者 ambient-anchors.json 声明的常驻面孔，开世界/同步时实体化入册）与长尾氛围号（生成的路人）。
+ * 长尾现造有两条货源（docs/m5-ambient-name-lists.md）：氛围号名单（作者声明的有限名字表，抽走不放回、
+ * 产出带素描与派系）优先，无名单/名单抽干开了回落开关才走身份语法随机拼装。
  *
  * 防"总是这几张脸"规则（设计 §三）：
  *  ① 一条串同号至多一次——靠调用方传入的 threadUsed 名单排除；
@@ -43,6 +50,12 @@ export class AmbientRoster {
   private generator: AmbientGenerator | null = null;
   /** 世界无指定内容语言时的回落（取自身份语法 defaultLanguage）。 */
   private defaultLanguage = 'zh';
+  /** 已占用 handle 集（名单抽取与语法生成器共享，两条货源互不撞名）。 */
+  private taken = new Set<string>();
+  /** 身份词库（名单 handle 模板的 {num}/{alpha} 尾用）。 */
+  private identityBanks: WordBanks = {};
+  /** 氛围号名单消耗账本（名单 id → 已抽走的名字英文拼法小写；随名册落盘，重启不重抽）。 */
+  private listConsumed: Record<string, string[]> = {};
   private dirty = false;
 
   constructor(
@@ -61,10 +74,14 @@ export class AmbientRoster {
 
   /** 读名册文件 + 按锚点声明同步 + 逐号重登拿 token + 备好生成器。返回成功登录数。 */
   async loadAndLogin(): Promise<number> {
-    this.entries = this.readRoster();
+    const roster = this.readRoster();
+    this.entries = roster.entries;
+    this.listConsumed = roster.listConsumed;
     const identity = loadIdentity(this.dataDir, this.worldId);
     this.defaultLanguage = identity.grammar.defaultLanguage;
-    this.generator = new AmbientGenerator(this.api, this.adminToken, identity, this.entries.map((e) => e.handle));
+    this.identityBanks = identity.banks;
+    this.taken = new Set(this.entries.map((e) => e.handle.toLowerCase()));
+    this.generator = new AmbientGenerator(this.api, this.adminToken, identity, this.taken);
     await this.syncAnchorsInternal(false); // 锚点声明先入册（新锚点在下面统一登录）
     let ok = 0;
     for (const e of this.entries) {
@@ -139,6 +156,7 @@ export class AmbientRoster {
           history: [],
         };
         this.entries.push(entry);
+        this.taken.add(entry.handle.toLowerCase());
         this.dirty = true;
         created++;
         if (loginNew) {
@@ -217,6 +235,25 @@ export class AmbientRoster {
     return this.entries.find((e) => e.handle.toLowerCase() === key);
   }
 
+  /**
+   * 从指定名单预铸若干氛围号（docs/m5-ambient-name-lists.md §4.3，控制口）：循环现造（建号+登录+头像+入册），
+   * 名字不够造到抽干为止，created 少于 count 不算错。语言由名单自己说了算。
+   */
+  async premint(req: AmbientPremintRequest): Promise<AmbientPremintResponse> {
+    const file = loadNameLists(this.dataDir, this.worldId);
+    const list = file?.lists.find((l) => l.id === req?.listId);
+    if (!file || !list) return { ok: false, created: 0, remaining: 0, error: `没有这份名单（${req?.listId ?? '?'}）` };
+    const count = Math.min(Math.max(Math.floor(req.count ?? 1), 1), 200);
+    let created = 0;
+    for (let i = 0; i < count; i++) {
+      const entry = await this.mintFromLists(file, Math.random, list.language ?? this.defaultLanguage, list.id);
+      if (!entry) break;
+      created++;
+    }
+    this.persist();
+    return { ok: true, created, remaining: remainingIn(file, list.id, this.listConsumed) };
+  }
+
   /** 名单里没素描的号被批量调用顺手补写后回灌入册（设计 m5-ambient-population.md §六 懒补）。已有素描不覆盖。 */
   backfillSketch(handle: string, sketch: string): void {
     const entry = this.findByHandle(handle);
@@ -225,11 +262,15 @@ export class AmbientRoster {
     this.dirty = true;
   }
 
-  /** 现造一个带素描的新号（补货"宁造新人不硬塞旧嘴"/戏剧当事人专属号）。成功返回条目（已登录可发）。 */
+  /**
+   * 现造一个带素描的新号（补货"宁造新人不硬塞旧嘴"/戏剧当事人专属号）。成功返回条目（已登录可发）。
+   * 名单货源的号已带模板素描（名单给的组织/派系身份保底），LLM 写的场景人设接在后面；语法货源照旧整替。
+   */
   async mintWithSketch(sketch: string, language: string | undefined, rng: () => number): Promise<AmbientEntry | null> {
     const entry = await this.mintOne(rng, language ?? this.defaultLanguage);
     if (!entry) return null;
-    if (sketch.trim()) entry.sketch = sketch.trim();
+    const extra = sketch.trim();
+    if (extra) entry.sketch = entry.sketch ? `${entry.sketch.replace(/[。.\s]+$/, '')}。${extra}` : extra;
     this.dirty = true;
     return entry;
   }
@@ -270,6 +311,7 @@ export class AmbientRoster {
       style: e.style,
       ...(e.sketch !== undefined ? { sketch: e.sketch } : {}),
       anchor: e.anchor === true,
+      ...(e.list !== undefined ? { list: e.list } : {}),
       ...(e.activity !== undefined ? { activity: e.activity } : {}),
       usedCount: e.usedCount,
       lastUsedAtSim: e.lastUsedAtSim,
@@ -296,8 +338,92 @@ export class AmbientRoster {
     return { ok: true };
   }
 
-  /** 现造一个新号并登录 + 挂头像（失败回落默认头像不阻塞）。按目标语言造。成功登记进名册返回条目，否则 null。 */
+  /**
+   * 现造一个新号并登录 + 挂头像（失败回落默认头像不阻塞）。按目标语言造。成功登记进名册返回条目，否则 null。
+   * 货源（docs/m5-ambient-name-lists.md §4.1）：有名单先走名单（有限人口、名字不放回）；
+   * 名单抽干/该语言无名单时按 useGrammarFallback 决定回落身份语法还是不再造（缺省不造，宁缺毋滥）；
+   * 无名单文件 = 走身份语法，行为与既有一致。声明文件现读，编辑器存盘即生效。
+   */
   private async mintOne(rng: () => number, language: string): Promise<AmbientEntry | null> {
+    const lists = loadNameLists(this.dataDir, this.worldId);
+    if (lists?.lists.length) {
+      const entry = await this.mintFromLists(lists, rng, language);
+      if (entry) return entry;
+      if (!lists.useGrammarFallback) return null;
+    }
+    return this.mintFromGrammar(rng, language);
+  }
+
+  /** 名单货源：抽名字 → 建号（撞名重抽）→ 记消耗账本 → 登录 + 头像 → 入册（带素描/派系/名单标记）。 */
+  private async mintFromLists(
+    file: AmbientNameListsFile,
+    rng: () => number,
+    language: string,
+    listId?: string,
+  ): Promise<AmbientEntry | null> {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const draw = drawFromLists({
+        file,
+        banks: this.identityBanks,
+        defaultLanguage: this.defaultLanguage,
+        language,
+        consumed: this.listConsumed,
+        taken: this.taken,
+        rng,
+        ...(listId !== undefined ? { listId } : {}),
+      });
+      if (!draw) return null;
+      let userId: string;
+      try {
+        const created = await this.api.adminCreateUser(this.adminToken, { handle: draw.handle, displayName: draw.displayName });
+        userId = String(created.id);
+      } catch (err) {
+        // 409 撞站上已有号等：handle 已进 taken，重抽会换一个；名字未消耗
+        logger.warn(`名单氛围号建号失败（@${draw.handle}，重试）：${String(err)}`);
+        continue;
+      }
+      // 建号成功即记消耗（登录失败也不重抽这个名字，防止同名造出第二个号）。
+      this.listConsumed[draw.listId] = [...(this.listConsumed[draw.listId] ?? []), draw.nameKey];
+      this.dirty = true;
+      let token: string;
+      try {
+        const login = await this.api.adminLoginAs(this.adminToken, Number(userId));
+        token = login.token;
+      } catch (err) {
+        logger.warn(`新氛围号登录失败（@${draw.handle}）：${String(err)}`);
+        return null;
+      }
+      try {
+        await assignAvatar(this.api, token, this.dataDir, this.worldId, rng, draw.language, draw.avatarKeywords);
+      } catch {
+        /* 头像失败回落默认，无所谓 */
+      }
+      const entry: AmbientEntry = {
+        userId,
+        handle: draw.handle,
+        displayName: draw.displayName,
+        language: draw.language,
+        style: 'list',
+        sketch: draw.sketch,
+        list: draw.listId,
+        ...(draw.activity !== undefined ? { activity: draw.activity } : {}),
+        usedCount: 0,
+        lastUsedAtSim: 0,
+        pro: [...draw.factions],
+        anti: [],
+        history: [],
+      };
+      this.entries.push(entry);
+      this.tokens.set(entry.userId, token);
+      this.posters.set(entry.userId, buildPoster(entry, token));
+      logger.info(`🆕 名单氛围号入册 @${entry.handle}（${entry.displayName}，名单 ${draw.listId}）`);
+      return entry;
+    }
+    return null;
+  }
+
+  /** 语法货源（既有路径）：身份组装器随机拼装现实人口。 */
+  private async mintFromGrammar(rng: () => number, language: string): Promise<AmbientEntry | null> {
     if (!this.generator) return null;
     const skin = await this.generator.mint(rng, language);
     if (!skin) return null;
@@ -310,7 +436,7 @@ export class AmbientRoster {
       return null;
     }
     try {
-      await assignAvatar(this.api, token, this.dataDir, rng, skin.language);
+      await assignAvatar(this.api, token, this.dataDir, this.worldId, rng, skin.language);
     } catch {
       /* 头像失败回落默认，无所谓 */
     }
@@ -340,7 +466,7 @@ export class AmbientRoster {
     try {
       const dir = path.join(this.dataDir, 'worlds', this.worldId);
       fs.mkdirSync(dir, { recursive: true });
-      const file: AmbientRosterFile = { entries: this.entries };
+      const file: AmbientRosterFile = { entries: this.entries, listConsumed: this.listConsumed };
       fs.writeFileSync(path.join(dir, 'ambient-roster.json'), JSON.stringify(file, null, 2), 'utf-8');
     } catch (err) {
       logger.error(`氛围号名册落盘失败：${String(err)}`);
@@ -351,14 +477,18 @@ export class AmbientRoster {
     return this.entries.length;
   }
 
-  private readRoster(): AmbientEntry[] {
+  private readRoster(): { entries: AmbientEntry[]; listConsumed: Record<string, string[]> } {
     try {
       let text = fs.readFileSync(path.join(this.dataDir, 'worlds', this.worldId, 'ambient-roster.json'), 'utf-8');
       if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
       const parsed = JSON.parse(text) as AmbientRosterFile;
-      return Array.isArray(parsed?.entries) ? parsed.entries : [];
+      return {
+        entries: Array.isArray(parsed?.entries) ? parsed.entries : [],
+        // 老文件无消耗账本键 = 空（向后兼容零迁移）。
+        listConsumed: parsed?.listConsumed && typeof parsed.listConsumed === 'object' ? parsed.listConsumed : {},
+      };
     } catch {
-      return [];
+      return { entries: [], listConsumed: {} };
     }
   }
 

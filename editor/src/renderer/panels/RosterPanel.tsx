@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, Chip, IconButton, Segmented, useI18n } from '@socialsim/ui';
+import { Button, Checkbox, Chip, IconButton, Segmented, useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
-import type { AmbientActivity, AmbientAnchorDef, AmbientEntryView } from '@socialsim/shared';
+import type {
+  AmbientActivity,
+  AmbientAnchorDef,
+  AmbientEntryView,
+  AmbientNameListDef,
+  AmbientNameListsReadResponse,
+  AmbientNameRow,
+} from '@socialsim/shared';
 import { formatSimTime } from './trace-meta.js';
 
 /**
  * 人口册面板（docs/m5-ambient-population.md）：世界的氛围人口——锚点氛围号（作者声明的常驻面孔）
- * 与长尾氛围号（生成的路人）。上区管锚点声明（作者配置，直写 ambient-anchors.json，可一键同步实体化）；
+ * 与长尾氛围号（生成的路人）。上区管锚点声明（作者配置，直写 ambient-anchors.json，可一键同步实体化）
+ * 与氛围号名单（docs/m5-ambient-name-lists.md：有限名字表 + 人设模板 + 派系，现造抽名不放回，可预铸）；
  * 下区看全部条目（皮 + 人设素描 + 露脸记账 + 发言摘录），人设素描与活跃档就地可改
  * （经模拟器控制口写名册，单写者原则；模拟器没跑时只读并提示）。
  * 已按重构重建表现层：设计系统组件 + 令牌 + 全 i18n；数据逻辑复用。
@@ -26,6 +34,7 @@ export function RosterPanel(_props: PanelProps) {
   const backend = window.editor.backendUrl;
   const [entries, setEntries] = useState<AmbientEntryView[]>([]);
   const [anchors, setAnchors] = useState<AmbientAnchorDef[]>([]);
+  const [nameLists, setNameLists] = useState<AmbientNameListsReadResponse | null>(null);
   const [layer, setLayer] = useState<Layer>('all');
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -36,13 +45,15 @@ export function RosterPanel(_props: PanelProps) {
     let alive = true;
     async function poll(): Promise<void> {
       try {
-        const [r1, r2] = await Promise.all([
+        const [r1, r2, r3] = await Promise.all([
           fetch(`${backend}/api/ambient/roster`),
           fetch(`${backend}/api/ambient/anchors`),
+          fetch(`${backend}/api/ambient/name-lists`),
         ]);
         if (!r1.ok) throw new Error(`backend ${r1.status}`);
         const roster = (await r1.json()) as { entries: AmbientEntryView[] };
         const anc = r2.ok ? ((await r2.json()) as { anchors: AmbientAnchorDef[] }) : { anchors: [] };
+        const lists = r3.ok ? ((await r3.json()) as AmbientNameListsReadResponse) : null;
         // 模拟器在不在跑决定条目可不可改：探一次控制口代理（404/503 即离线）。
         const probe = await fetch(`${backend}/api/ambient/update`, {
           method: 'POST',
@@ -52,6 +63,7 @@ export function RosterPanel(_props: PanelProps) {
         if (alive) {
           setEntries(roster.entries);
           setAnchors(anc.anchors);
+          if (lists) setNameLists(lists);
           setSimOnline(probe.status !== 503);
           setError(null);
         }
@@ -108,6 +120,7 @@ export function RosterPanel(_props: PanelProps) {
 
       <div className="flex-1 min-h-0 overflow-y-auto">
         <AnchorsSection backend={backend} anchors={anchors} simOnline={simOnline} onChanged={reload} />
+        <NameListsSection backend={backend} data={nameLists} simOnline={simOnline} onChanged={reload} />
         <div className="px-3 py-1.5 border-b border-(--border) text-(--text-dim) bg-(--glass-2) backdrop-blur-md">
           {t('roster.entries.count', { n: shown.length })}
         </div>
@@ -278,6 +291,256 @@ function AnchorsSection({ backend, anchors, simOnline, onChanged }: { backend: s
   );
 }
 
+/** 名单卡的可编辑草稿（数组与名字表用文本形态编辑，存盘时解析）。 */
+interface ListDraft {
+  id: string;
+  label: string;
+  weight: string;
+  factions: string;
+  language: string;
+  activity: '' | AmbientActivity;
+  sketchTemplate: string;
+  displayNameTemplate: string;
+  handleTemplates: string;
+  avatarKeywords: string;
+  namesText: string;
+}
+
+function toListDraft(l: AmbientNameListDef): ListDraft {
+  return {
+    id: l.id,
+    label: l.label,
+    weight: l.weight !== undefined ? String(l.weight) : '',
+    factions: (l.factions ?? []).join(', '),
+    language: l.language ?? '',
+    activity: l.activity ?? '',
+    sketchTemplate: l.sketchTemplate,
+    displayNameTemplate: l.displayNameTemplate ?? '',
+    handleTemplates: (l.handleTemplates ?? []).join(', '),
+    avatarKeywords: (l.avatarKeywords ?? []).join(', '),
+    namesText: (l.names ?? [])
+      .map((n) => [n.d, n.a, ...Object.entries(n.extra ?? {}).map(([k, v]) => `${k}=${v}`)].join(','))
+      .join('\n'),
+  };
+}
+
+/** 名字表文本 → 行：每行 `显示名,英文拼法[,键=值…]`（中英逗号都认）。 */
+function parseNamesText(text: string): AmbientNameRow[] {
+  return text
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const parts = line.split(/[,，]/).map((s) => s.trim());
+      const extra: Record<string, string> = {};
+      for (const p of parts.slice(2)) {
+        const eq = p.indexOf('=');
+        if (eq > 0) extra[p.slice(0, eq).trim()] = p.slice(eq + 1).trim();
+      }
+      return { d: parts[0] ?? '', a: parts[1] ?? '', ...(Object.keys(extra).length ? { extra } : {}) };
+    });
+}
+
+function fromListDraft(d: ListDraft): AmbientNameListDef {
+  const csv = (s: string) => s.split(/[,，]/).map((x) => x.trim()).filter(Boolean);
+  const weight = Number(d.weight);
+  return {
+    id: d.id.trim(),
+    label: d.label.trim(),
+    sketchTemplate: d.sketchTemplate,
+    ...(d.weight.trim() && Number.isFinite(weight) && weight > 0 ? { weight } : {}),
+    ...(csv(d.factions).length ? { factions: csv(d.factions) } : {}),
+    ...(d.language.trim() ? { language: d.language.trim() } : {}),
+    ...(d.activity ? { activity: d.activity } : {}),
+    ...(d.displayNameTemplate.trim() ? { displayNameTemplate: d.displayNameTemplate.trim() } : {}),
+    ...(csv(d.handleTemplates).length ? { handleTemplates: csv(d.handleTemplates) } : {}),
+    ...(csv(d.avatarKeywords).length ? { avatarKeywords: csv(d.avatarKeywords) } : {}),
+    names: parseNamesText(d.namesText),
+  };
+}
+
+/**
+ * 氛围号名单区（docs/m5-ambient-name-lists.md）：一批同类角色的名字表 + 共用人设模板/派系/头像关键词。
+ * 现造抽名不放回、抽干停产（可开关回落随机路人）；预铸按钮走控制口（要模拟器在跑）。
+ */
+function NameListsSection({
+  backend,
+  data,
+  simOnline,
+  onChanged,
+}: {
+  backend: string;
+  data: AmbientNameListsReadResponse | null;
+  simOnline: boolean;
+  onChanged: () => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(true);
+  const [draft, setDraft] = useState<{ fallback: boolean; lists: ListDraft[] } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [premintCounts, setPremintCounts] = useState<Record<string, string>>({});
+  const [premintBusy, setPremintBusy] = useState<string | null>(null);
+  const [premintMsg, setPremintMsg] = useState<Record<string, string>>({});
+
+  const fallback = draft?.fallback ?? data?.useGrammarFallback ?? false;
+  const lists = draft?.lists ?? (data?.lists ?? []).map(toListDraft);
+  const dirty = draft !== null;
+
+  function beginEdit(mutate: (cur: { fallback: boolean; lists: ListDraft[] }) => { fallback: boolean; lists: ListDraft[] }): void {
+    setDraft((cur) => mutate(cur ?? { fallback, lists: lists.map((l) => ({ ...l })) }));
+  }
+  function editList(i: number, patch: Partial<ListDraft>): void {
+    beginEdit((cur) => ({ ...cur, lists: cur.lists.map((l, j) => (j === i ? { ...l, ...patch } : l)) }));
+  }
+
+  async function save(): Promise<void> {
+    setSaving(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const r = await fetch(`${backend}/api/ambient/name-lists`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ useGrammarFallback: fallback, lists: lists.map(fromListDraft) }),
+      });
+      if (!r.ok) {
+        const j = (await r.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(j?.error ?? `backend ${r.status}`);
+      }
+      setDraft(null);
+      setMsg(t('roster.lists.saved'));
+      onChanged();
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function premint(listId: string): Promise<void> {
+    const count = Math.max(1, Math.floor(Number(premintCounts[listId] ?? '10') || 10));
+    setPremintBusy(listId);
+    setErr(null);
+    try {
+      const r = await fetch(`${backend}/api/ambient/premint`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ listId, count }),
+      });
+      const j = (await r.json()) as { ok?: boolean; created?: number; remaining?: number; error?: string };
+      if (!r.ok || !j.ok) throw new Error(r.status === 503 ? t('roster.simNotRunning') : j.error ?? `backend ${r.status}`);
+      setPremintMsg((m) => ({ ...m, [listId]: t('roster.lists.premintDone', { created: j.created ?? 0, remaining: j.remaining ?? 0 }) }));
+      onChanged();
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setPremintBusy(null);
+    }
+  }
+
+  return (
+    <div className="border-b border-(--border)">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 bg-(--glass-2) backdrop-blur-md">
+        <button onClick={() => setOpen((v) => !v)} className="text-(--text-dim) hover:text-(--text) cursor-pointer">
+          <i className={open ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'} />
+        </button>
+        <span className="font-semibold">{t('roster.lists.title')}</span>
+        <span className="text-(--text-dim)">{t('roster.lists.subtitle', { n: lists.length })}</span>
+        <label className="flex items-center gap-1.5 text-(--text-dim)" title={t('roster.lists.fallbackTitle')}>
+          <Checkbox checked={fallback} onChange={(v) => beginEdit((cur) => ({ ...cur, fallback: v }))} />
+          {t('roster.lists.fallback')}
+        </label>
+        <div className="ml-auto flex items-center gap-1.5">
+          {msg && <span className="text-(--good)">{msg}</span>}
+          {err && <span className="text-(--crit)">{err}</span>}
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="ri-add-line"
+            onClick={() =>
+              beginEdit((cur) => ({
+                ...cur,
+                lists: [
+                  ...cur.lists,
+                  { id: '', label: '', weight: '', factions: '', language: '', activity: '', sketchTemplate: '', displayNameTemplate: '', handleTemplates: '', avatarKeywords: '', namesText: '' },
+                ],
+              }))
+            }
+          >
+            {t('roster.lists.add')}
+          </Button>
+          <Button size="sm" variant={dirty ? 'primary' : 'ghost'} onClick={() => void save()} disabled={!dirty || saving}>
+            {saving ? t('roster.lists.saving') : t('roster.lists.save')}
+          </Button>
+        </div>
+      </div>
+      {open && lists.length === 0 && <p className="px-3 py-2 text-(--text-dim)">{t('roster.lists.empty')}</p>}
+      {open &&
+        lists.map((l, i) => {
+          const total = l.namesText.split(/\r?\n/).filter((s) => s.trim()).length;
+          const used = data?.consumed[l.id] ?? 0;
+          return (
+            <div key={i} className="px-3 py-2 border-t border-(--border) space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input value={l.label} onChange={(e) => editList(i, { label: e.target.value })} placeholder={t('roster.lists.field.label')} className="ui-input w-28 font-semibold" />
+                <input value={l.id} onChange={(e) => editList(i, { id: e.target.value })} placeholder={t('roster.lists.field.id')} title={t('roster.lists.field.idTitle')} className="ui-input w-24 font-mono" />
+                <input value={l.weight} onChange={(e) => editList(i, { weight: e.target.value })} placeholder={t('roster.lists.field.weight')} title={t('roster.lists.field.weightTitle')} className="ui-input w-14" />
+                <input value={l.factions} onChange={(e) => editList(i, { factions: e.target.value })} placeholder={t('roster.lists.field.factions')} title={t('roster.lists.field.factionsTitle')} className="ui-input w-32" />
+                <input value={l.language} onChange={(e) => editList(i, { language: e.target.value })} placeholder={t('roster.field.language')} title={t('roster.field.languageTitle')} className="ui-input w-14" />
+                <select value={l.activity} onChange={(e) => editList(i, { activity: e.target.value as '' | AmbientActivity })} className="ui-input cursor-pointer">
+                  {ACTIVITY_VALUES.map((v) => (
+                    <option key={v} value={v}>{activityLabel(t, v)}</option>
+                  ))}
+                </select>
+                <span className="text-(--text-dim) tabular-nums">{t('roster.lists.progress', { used, left: Math.max(0, total - used) })}</span>
+                <IconButton
+                  icon="ri-delete-bin-line"
+                  onClick={() => beginEdit((cur) => ({ ...cur, lists: cur.lists.filter((_, j) => j !== i) }))}
+                  title={t('roster.lists.deleteTitle')}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input value={l.sketchTemplate} onChange={(e) => editList(i, { sketchTemplate: e.target.value })} placeholder={t('roster.lists.field.sketch')} title={t('roster.lists.field.sketchTitle')} className="ui-input flex-1 min-w-48" />
+                <input value={l.displayNameTemplate} onChange={(e) => editList(i, { displayNameTemplate: e.target.value })} placeholder={t('roster.lists.field.displayName')} title={t('roster.lists.field.displayNameTitle')} className="ui-input w-32" />
+                <input value={l.handleTemplates} onChange={(e) => editList(i, { handleTemplates: e.target.value })} placeholder={t('roster.lists.field.handles')} title={t('roster.lists.field.handlesTitle')} className="ui-input w-36 font-mono" />
+                <input value={l.avatarKeywords} onChange={(e) => editList(i, { avatarKeywords: e.target.value })} placeholder={t('roster.lists.field.avatar')} title={t('roster.lists.field.avatarTitle')} className="ui-input w-40" />
+              </div>
+              <textarea
+                value={l.namesText}
+                onChange={(e) => editList(i, { namesText: e.target.value })}
+                placeholder={t('roster.lists.namesPh')}
+                title={t('roster.lists.namesTitle', { n: total })}
+                rows={Math.min(8, Math.max(3, total + 1))}
+                className="ui-input w-full font-mono leading-relaxed"
+              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  value={premintCounts[l.id] ?? '10'}
+                  onChange={(e) => setPremintCounts((m) => ({ ...m, [l.id]: e.target.value }))}
+                  className="ui-input w-14 tabular-nums"
+                  title={t('roster.lists.premintCountTitle')}
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon="ri-user-add-line"
+                  onClick={() => void premint(l.id)}
+                  disabled={!simOnline || dirty || premintBusy !== null || !l.id.trim()}
+                  title={dirty ? t('roster.lists.premintNeedSave') : simOnline ? t('roster.lists.premintTitle') : t('roster.simNotRunning')}
+                >
+                  {premintBusy === l.id ? t('roster.lists.preminting') : t('roster.lists.premint')}
+                </Button>
+                {premintMsg[l.id] && <span className="text-(--good)">{premintMsg[l.id]}</span>}
+              </div>
+            </div>
+          );
+        })}
+    </div>
+  );
+}
+
 /** 人口册条目行：皮 + 记账 + 就地编辑（sketch/activity 经控制口）。 */
 function EntryRow({ entry, backend, simOnline, onChanged }: { entry: AmbientEntryView; backend: string; simOnline: boolean; onChanged: () => void }) {
   const { t } = useI18n();
@@ -320,6 +583,7 @@ function EntryRow({ entry, backend, simOnline, onChanged }: { entry: AmbientEntr
         <span className="font-semibold">{entry.displayName}</span>
         <span className="text-(--text-dim)">@{entry.handle}</span>
         {entry.anchor && <span className="px-1 rounded text-[10px] border border-(--accent) text-(--accent)">{t('roster.badge.anchor')}</span>}
+        {entry.list && <span className="px-1 rounded text-[10px] border border-(--border-2) text-(--text-dim)" title={t('roster.badge.listTitle')}>{entry.list}</span>}
         {entry.language && <Chip tone="neutral">{entry.language}</Chip>}
         <select
           value={entry.activity ?? ''}

@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import fastifySwagger from '@fastify/swagger';
 import fastifySwaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
-import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride, NarrativeEvent, ConcernEntry, AmbientAnchorDef, ScheduledPost, AuraConfig, PlayerProfile } from '@socialsim/shared';
+import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride, NarrativeEvent, ConcernEntry, AmbientAnchorDef, AmbientNameListsFile, ScheduledPost, AuraConfig, PlayerProfile } from '@socialsim/shared';
 import { readLlmPolicy, writeLlmPolicy } from './llm-policy-files.js';
 import { readAgentPrompts, writeAgentPrompts, type AgentPromptLayer } from './agent-prompts-files.js';
 import { aggregateTimeline } from './timeline-aggregator.js';
@@ -19,7 +19,7 @@ import { readScheduled, writeScheduled } from './scheduled-files.js';
 import { readFactions, writeFactions, type FactionRivals } from './faction-files.js';
 import { readTuning, writeTuning } from './tuning-files.js';
 import { UsageReader } from './usage-reader.js';
-import { readAmbientAnchors, readAmbientRoster, writeAmbientAnchors } from './ambient-files.js';
+import { readAmbientAnchors, readAmbientNameLists, readAmbientRoster, writeAmbientAnchors, writeAmbientNameLists } from './ambient-files.js';
 import { listTopicDossiers, writeTopicDossier, deleteTopicDossier } from './topic-files.js';
 import {
   readPools,
@@ -1384,6 +1384,41 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     '/api/ambient/sync-anchors',
     { schema: { tags: ['ambient'], summary: '按锚点声明同步人口册（新声明建号入册、已有条目回灌；经模拟器控制口）', operationId: 'syncAmbientAnchors' } },
     (req, reply) => proxySim('/ambient/sync-anchors', req.body, reply),
+  );
+
+  // --- 氛围号名单（docs/m5-ambient-name-lists.md）：声明读写 + 预铸代理 ---
+
+  app.get(
+    '/api/ambient/name-lists',
+    { schema: { tags: ['ambient'], summary: '读氛围号名单（ambient-name-lists.json，作者配置）+ 每份名单已消耗名字数', operationId: 'getAmbientNameLists' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readAmbientNameLists(DATA_DIR, id);
+    },
+  );
+
+  app.put<{ Body: AmbientNameListsFile }>(
+    '/api/ambient/name-lists',
+    { schema: { tags: ['ambient'], summary: '写氛围号名单（整文件替换；模拟器现造时现读，存盘即生效）', operationId: 'putAmbientNameLists' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      try {
+        return await writeAmbientNameLists(DATA_DIR, id, {
+          ...(req.body?.useGrammarFallback !== undefined ? { useGrammarFallback: req.body.useGrammarFallback } : {}),
+          lists: req.body?.lists ?? [],
+        });
+      } catch (err) {
+        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+  );
+
+  app.post<{ Body: unknown }>(
+    '/api/ambient/premint',
+    { schema: { tags: ['ambient'], summary: '从指定名单预铸若干氛围号（建号+登录+头像+入册；经模拟器控制口，需模拟器在跑）', operationId: 'premintAmbient' } },
+    (req, reply) => proxySim('/ambient/premint', req.body, reply),
   );
 
   // --- 话题（docs/m5-topic-dossier.md）：档案 = 世界文件夹直读写；一时话题运行行 = 代理社交站 admin topics ---

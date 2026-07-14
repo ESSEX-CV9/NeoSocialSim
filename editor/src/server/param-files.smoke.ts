@@ -8,6 +8,7 @@ import { readLlmPolicy, writeLlmPolicy } from './llm-policy-files.js';
 import { readGmFile, writeGmFile } from './gm-files.js';
 import { readAuraFile, writeAuraFile } from './aura-files.js';
 import { readPlayerFile, writePlayerFile, listPlayerHandles } from './player-files.js';
+import { readAmbientNameLists, writeAmbientNameLists } from './ambient-files.js';
 
 /**
  * 编辑器后端文件层冒烟（纯本地）：参数注册表读写 + 服务端三道闸校验 + 关系档读写
@@ -129,6 +130,35 @@ async function run(): Promise<void> {
   const handles = await listPlayerHandles(dataDir, WORLD);
   ok(handles.includes('realwu'), '列出有档案的玩家 handle（归一化小写）');
   ok((await readPlayerFile(dataDir, WORLD, 'realwu')).facts?.[0]?.visibility === 'common', '读回层级正确');
+
+  // ---- 氛围号名单（ambient-name-lists.json，docs/m5-ambient-name-lists.md）----
+  const nl0 = await readAmbientNameLists(dataDir, WORLD);
+  ok(nl0.lists.length === 0 && nl0.useGrammarFallback === false, '无名单文件 → 空表、回落缺省关');
+  const nl1 = await writeAmbientNameLists(dataDir, WORLD, {
+    lists: [{
+      id: 'troupe_a', label: ' 青叶剧团 ', factions: ['北团'],
+      sketchTemplate: ' {名字}（{编号}号），青叶剧团驻场演员 ',
+      names: [{ d: '安娜', a: 'anna', extra: { 编号: '01' } }, { d: '贝拉', a: 'bella' }],
+    }],
+  });
+  ok(nl1.lists[0]?.label === '青叶剧团' && nl1.lists[0]?.names.length === 2 && nl1.lists[0]?.names[0]?.extra?.['编号'] === '01', '写名单：裁空白、名字行含 extra 往返一致');
+  ok(nl1.consumed['troupe_a'] === undefined || nl1.consumed['troupe_a'] === 0, '消耗数来自名册账本（无名册 = 无消耗）');
+  await throws(() => writeAmbientNameLists(dataDir, WORLD, { lists: [{ id: 'x', label: 'X', sketchTemplate: 's', names: [] }] }), '名字表为空', '拒绝空名字表');
+  await throws(
+    () => writeAmbientNameLists(dataDir, WORLD, { lists: [{ id: 'x', label: 'X', sketchTemplate: 's', names: [{ d: 'A', a: 'a1' }, { d: 'B', a: 'A1' }] }] }),
+    '名字重复',
+    '拒绝名单内英文拼法重复（大小写不敏感）',
+  );
+  await throws(
+    () => writeAmbientNameLists(dataDir, WORLD, {
+      lists: [
+        { id: 'dup', label: 'X', sketchTemplate: 's', names: [{ d: 'A', a: 'a1' }] },
+        { id: 'dup', label: 'Y', sketchTemplate: 's', names: [{ d: 'B', a: 'b1' }] },
+      ],
+    }),
+    'id 重复',
+    '拒绝名单 id 重复',
+  );
 }
 
 run()

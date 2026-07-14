@@ -22,6 +22,8 @@ export interface AmbientEntryView {
   sketch?: string;
   /** 锚点层标记：作者声明的常驻面孔（防露脸规则对它放宽）。 */
   anchor: boolean;
+  /** 来源氛围号名单 id（从名单抽名字产出的号带此标记，观测用）。 */
+  list?: string;
   activity?: AmbientActivity;
   /** 露脸记账。 */
   usedCount: number;
@@ -65,6 +67,74 @@ export interface AmbientAnchorDef {
 
 export interface AmbientAnchorsFile {
   anchors: AmbientAnchorDef[];
+}
+
+/**
+ * 氛围号名单（docs/m5-ambient-name-lists.md）：有限人口的声明式产出。一份名单 = 一批同类角色的
+ * 名字表 + 共用的人设模板/派系/头像关键词。引擎现造氛围号时从名单抽名字、抽走即划掉不再重复，
+ * 产出的号天生带人设和立场。名单抽干即停产（可开关回落身份语法）。
+ * 作者写在 `data/worlds/<id>/ambient-name-lists.json`（编辑器直接读写，模拟器现造时现读）。
+ */
+export interface AmbientNameRow {
+  /** 显示写法（昵称/人设模板的 {名字} 槽），如「安娜」。 */
+  d: string;
+  /** 英文拼法（ASCII，@ID 的 {seed} 槽），如 anna。消耗账本按它记。 */
+  a: string;
+  /** 附加字段（键值对，三个模板可用 {键} 取用），如 { "编号": "01" }。 */
+  extra?: Record<string, string>;
+}
+
+export interface AmbientNameListDef {
+  /** 稳定标识（消耗账本挂它；改 label 不丢进度）。 */
+  id: string;
+  /** 面板显示名，如「青叶剧团」。 */
+  label: string;
+  /** 多份名单并存时的出场权重；缺省 1。 */
+  weight?: number;
+  /** 产出的号预填进立场账本 pro 的派系词（与话题受众词同一套）。缺省空 = 白纸路人。 */
+  factions?: string[];
+  /** 这批号的内容语言代码；缺省 = 世界默认语言。现造按目标语言过滤名单。 */
+  language?: string;
+  /** 活跃档；缺省不限。 */
+  activity?: AmbientActivity;
+  /** 一句话人设模板。槽位 = {名字}（名字行显示写法）+ 名字行 extra 的任意键。 */
+  sketchTemplate: string;
+  /** 昵称模板；缺省 "{名字}"。槽位同 sketchTemplate。 */
+  displayNameTemplate?: string;
+  /** @ID 模板集；缺省 ["{seed}"]。槽位 = {seed}（英文拼法）+ extra 键 + 词库 {num}/{alpha} 尾。 */
+  handleTemplates?: string[];
+  /** 头像搜图关键词；缺省回落 世界级 avatar-keywords.json > 全局。 */
+  avatarKeywords?: string[];
+  /** 名字表（抽走即划掉，不放回）。 */
+  names: AmbientNameRow[];
+}
+
+export interface AmbientNameListsFile {
+  /** 名单全部抽干后是否回落身份语法随机拼装。缺省 false = 不再造（宁缺毋滥）。 */
+  useGrammarFallback?: boolean;
+  lists: AmbientNameListDef[];
+}
+
+/** 编辑器读名单：声明文件 + 每份名单已消耗名字数（来自名册消耗账本，运行数据）。 */
+export interface AmbientNameListsReadResponse {
+  useGrammarFallback: boolean;
+  lists: AmbientNameListDef[];
+  /** 名单 id → 已消耗名字数。 */
+  consumed: Record<string, number>;
+}
+
+/** 控制口：从指定名单预铸若干氛围号（建号+登录+头像+入册）。名字不够造到抽干为止，created 少于 count 不算错。 */
+export interface AmbientPremintRequest {
+  listId: string;
+  count: number;
+}
+
+export interface AmbientPremintResponse {
+  ok: boolean;
+  created: number;
+  /** 该名单剩余未消耗名字数。 */
+  remaining: number;
+  error?: string;
 }
 
 /** 控制口：按锚点声明文件同步人口册（新声明建号入册、已有条目回灌 sketch/activity）。 */

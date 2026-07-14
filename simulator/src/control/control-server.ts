@@ -2,6 +2,8 @@ import http from 'node:http';
 import {
   type AgentPromptSchema,
   type AmbientEntryUpdateRequest,
+  type AmbientPremintRequest,
+  type AmbientPremintResponse,
   type AmbientRosterListResponse,
   type AmbientSyncAnchorsResponse,
   type GmStatusResponse,
@@ -78,6 +80,8 @@ export interface ControlDeps {
   updateAmbient?(req: AmbientEntryUpdateRequest): { ok: boolean; error?: string };
   /** 按 ambient-anchors.json 同步锚点层（编辑器存盘后点「同步」立即实体化）。 */
   syncAmbientAnchors?(): Promise<AmbientSyncAnchorsResponse>;
+  /** 从氛围号名单预铸若干号（docs/m5-ambient-name-lists.md §4.3；建号+登录+头像+入册，名字不够造到抽干为止）。 */
+  premintAmbient?(req: AmbientPremintRequest): Promise<AmbientPremintResponse>;
 }
 
 export function startControlServer(port: number, deps: ControlDeps): http.Server {
@@ -191,7 +195,15 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, deps:
     sendJson(res, 200, deps.agentPromptsSchema ? deps.agentPromptsSchema() : { agents: [] });
     return;
   }
-  // 人口册：/ambient/sync-anchors 与 /ambient/update 在 /ambient/list 之外各自独立前缀，无吞并。
+  // 人口册：/ambient/* 各自独立前缀，无吞并。
+  if (req.method === 'POST' && url.startsWith('/ambient/premint')) {
+    const body = (await readJson(req)) as AmbientPremintRequest;
+    const r: AmbientPremintResponse = deps.premintAmbient
+      ? await deps.premintAmbient(body)
+      : { ok: false, created: 0, remaining: 0, error: '不支持' };
+    sendJson(res, r.ok ? 200 : 400, r);
+    return;
+  }
   if (req.method === 'POST' && url.startsWith('/ambient/sync-anchors')) {
     const r: AmbientSyncAnchorsResponse = deps.syncAmbientAnchors
       ? await deps.syncAmbientAnchors()

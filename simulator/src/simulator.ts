@@ -228,6 +228,8 @@ export class Simulator {
       updateAmbient: (req) => (this.ambientRoster ? this.ambientRoster.updateEntry(req) : { ok: false, error: '世界会话未就绪' }),
       syncAmbientAnchors: async () =>
         this.ambientRoster ? this.ambientRoster.syncAnchors() : { ok: false, created: 0, updated: 0, error: '世界会话未就绪' },
+      premintAmbient: async (req) =>
+        this.ambientRoster ? this.ambientRoster.premint(req) : { ok: false, created: 0, remaining: 0, error: '世界会话未就绪' },
     });
     this.scheduleNext();
   }

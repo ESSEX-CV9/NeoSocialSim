@@ -20,6 +20,8 @@ export interface AmbientEntry {
   sketch?: string;
   /** 锚点层标记（作者声明的常驻面孔）。缺省按 false（长尾）。 */
   anchor?: boolean;
+  /** 来源氛围号名单 id（从名单抽名字产出的号带此标记，观测用；docs/m5-ambient-name-lists.md）。 */
+  list?: string;
   /** 活跃档（挑说话人名单时校验时段合理性）。缺省 = 全天。 */
   activity?: AmbientActivity;
   /** 累计发帖次数（低曝光优先的主排序键 + 观测）。 */
@@ -36,4 +38,6 @@ export interface AmbientEntry {
 
 export interface AmbientRosterFile {
   entries: AmbientEntry[];
+  /** 氛围号名单消耗账本：名单 id → 已抽走的名字（英文拼法小写）。重启不重抽；老文件无此键按空。 */
+  listConsumed?: Record<string, string[]>;
 }

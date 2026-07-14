@@ -26,6 +26,7 @@
     "smoke:consume": "tsx src/systems/inventory-consume.smoke.ts",
     "smoke:identity": "tsx src/ambient/identity/identity.smoke.ts",
     "smoke:roster": "tsx src/ambient/roster.smoke.ts",
+    "smoke:namelists": "tsx src/ambient/name-lists.smoke.ts",
     "smoke:counts": "tsx src/systems/counts.smoke.ts",
     "smoke:cascade": "tsx src/systems/cascade.smoke.ts",
     "smoke:ownerpub": "tsx src/systems/ambient-owner-publisher.smoke.ts",

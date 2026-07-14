@@ -18,16 +18,13 @@ export interface AmbientSkin {
  * 建号撞名（409）就换个身份重试。头像与登录不在这里（名册登录一次后顺手挂头像，省一次 login-as）。
  */
 export class AmbientGenerator {
-  private taken: Set<string>;
-
+  /** 已占用 handle 集（名册持有、与名单抽取共享，两条货源互不撞名）。 */
   constructor(
     private api: ApiClient,
     private adminToken: string,
     private identity: LoadedIdentity,
-    seedHandles: string[],
-  ) {
-    this.taken = new Set(seedHandles.map((h) => h.toLowerCase()));
-  }
+    private taken: Set<string>,
+  ) {}
 
   /** 造一个新号：按目标语言生成身份 → 建站号（撞名重试）。成功返回皮，失败返回 null。 */
   async mint(rng: () => number, language: string): Promise<AmbientSkin | null> {
