@@ -105,7 +105,8 @@ function CreateWorldDialog({ onClose, onCreated }: { onClose: () => void; onCrea
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const idValid = /^[a-z0-9][a-z0-9-]*$/.test(id);
+  // 与服务端 WORLD_ID_PATTERN 同规则（server/src/core/world/world-manager.ts）：2–50 字符。
+  const idValid = /^[a-z0-9][a-z0-9-]{1,49}$/.test(id);
   const canCreate = idValid && name.trim().length > 0 && !busy;
 
   const submit = async (): Promise<void> => {
@@ -142,6 +143,7 @@ function CreateWorldDialog({ onClose, onCreated }: { onClose: () => void; onCrea
           <label className="flex flex-col gap-1">
             <span className="text-(--text-dim)">{t('worldmenu.field.id')}</span>
             <input value={id} onChange={(e) => setId(e.target.value)} placeholder="tide" spellCheck={false} className={`ui-input w-full font-mono ${id && !idValid ? 'border-(--crit)' : ''}`} />
+            {id && !idValid && <span className="text-(--crit) text-[11px]">{t('worldmenu.field.id.invalid')}</span>}
           </label>
           <label className="flex flex-col gap-1">
             <span className="text-(--text-dim)">{t('worldmenu.field.name')}</span>
