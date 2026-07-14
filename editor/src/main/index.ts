@@ -1,5 +1,5 @@
 import { join, dirname } from 'node:path';
-import { watch, type FSWatcher, readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, appendFileSync } from 'node:fs';
+import { watch, type FSWatcher, readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, appendFileSync, renameSync, rmSync } from 'node:fs';
 import { fork, execFileSync, type ForkOptions } from 'node:child_process';
 import { app, BrowserWindow, ipcMain, Menu, shell, utilityProcess, type UtilityProcess } from 'electron';
 import { VelopackApp } from 'velopack';
@@ -24,7 +24,33 @@ import { SERVICES, DEFAULT_PORTS, type ServiceId, type PortMap, type StudioConfi
 
 // Velopack 生命周期钩子：必须是主进程最先执行的逻辑（处理 --veloapp-* 安装/更新钩子参数，
 // 命中时进程在此直接退出；非打包/非 Velopack 环境是 no-op）。见 docs/m5-app-update.md。
-VelopackApp.build().run();
+VelopackApp.build()
+  .onBeforeUninstallFastCallback(() => {
+    // 卸载保数据：卸载器删除安装目录前，把 data/（世界与配置）整体搬到用户文档目录。
+    // 同卷 rename 瞬时完成；跨卷（文档目录被重定向时）退回拷贝+删除（FastCallback 有 30s 限时）。
+    try {
+      const r = resolveRoots();
+      if (!existsSync(r.dataDir)) return;
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      let docs: string;
+      try {
+        docs = app.getPath('documents');
+      } catch {
+        docs = join(app.getPath('home'), 'Documents');
+      }
+      const dest = join(docs, 'SocialSim Studio', `data-uninstall-backup-${stamp}`);
+      mkdirSync(dirname(dest), { recursive: true });
+      try {
+        renameSync(r.dataDir, dest);
+      } catch {
+        cpSync(r.dataDir, dest, { recursive: true });
+        rmSync(r.dataDir, { recursive: true, force: true });
+      }
+    } catch {
+      /* 备份失败不阻塞卸载 */
+    }
+  })
+  .run();
 
 const BASELINE = 'baseline';
 
@@ -348,6 +374,7 @@ function createWindow(): BrowserWindow {
     height: 810, // 宽高比 16:9（宽 1440 → 高 810）
     title: 'SocialSim Studio',
     backgroundColor: '#0f0f0f',
+    icon: join(__dirname, '../../build/icon.ico'), // 窗口/任务栏图标（dev 与打包都指到 editor 包内 build/）
     frame: false, // 无边框：自绘标题栏（renderer 顶栏兼作拖动区 + 窗口按钮）
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

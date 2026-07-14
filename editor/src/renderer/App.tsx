@@ -11,6 +11,7 @@ import { loadShellLayout, resetWorkspaceLayout, hasWorkspaceOverride, useShellSt
 import { applyEditorBackground } from './state/editor-bg.js';
 import { infoOn } from './state/info-store.js';
 import { workspaceById } from './workspaces/workspaces.js';
+import logoUrl from './assets/logo.png';
 
 /**
  * 编辑器外壳：顶栏 + 左竖 rail 工作区导航 + 面板区（dockview，自由停靠）+ 底部状态条含 Info 栏。
@@ -66,12 +67,7 @@ export function App() {
       {/* 顶栏 = 自绘标题栏（无边框窗口）：整条为拖动区，交互控件标 app-no-drag。玻璃质感透出画布。 */}
       <header className="app-drag flex items-center gap-3 pl-3 h-12 shrink-0 bg-(--glass-2) border-b border-(--border) glass-blur">
         <span className="flex items-center gap-2 font-semibold tracking-tight">
-          <span
-            className="w-[22px] h-[22px] rounded-[7px] grid place-items-center text-(--accent-ink)"
-            style={{ background: 'var(--grad-accent)', boxShadow: '0 2px 8px color-mix(in oklab, var(--accent) 45%, transparent)' }}
-          >
-            <i className="ri-node-tree text-[13px]" />
-          </span>
+          <img src={logoUrl} alt="" className="w-[22px] h-[22px] shrink-0" draggable={false} />
           {t('shell.brand')} <span className="text-(--text-dim) font-medium">{t('shell.brandSuffix')}</span>
         </span>
         {/* 左上角只读世界信息（切换/新建在总览的世界管理面板）。 */}

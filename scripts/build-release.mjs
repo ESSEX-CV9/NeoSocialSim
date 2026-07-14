@@ -43,6 +43,7 @@ vpk([
   '--packVersion', version,
   '--packDir', packDir,
   '--mainExe', 'SocialSim Studio.exe',
+  '--icon', resolve(root, 'editor/build/icon.ico'), // Setup.exe 与快捷方式图标
   '--outputDir', outDir,
 ]);
 

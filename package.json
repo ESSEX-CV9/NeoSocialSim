@@ -24,5 +24,9 @@
     "build:portable": "node scripts/build-portable.mjs",
     "build:app": "npm run build:services && npm run build -w client && npm run build -w @socialsim/editor && node scripts/build-portable.mjs",
     "release:pack": "node scripts/build-release.mjs"
+  },
+  "devDependencies": {
+    "png-to-ico": "^3.0.2",
+    "rcedit": "^5.0.2"
   }
 }
