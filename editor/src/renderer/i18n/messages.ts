@@ -83,7 +83,7 @@ export const messages: Messages = {
     "bg.hint": "给编辑器设一张背景图。",
     "worldmenu.activateFail": "激活失败 {status}",
     "worldmenu.field.id": "世界 id（英文小写、数字、连字符；文件夹名）",
-    "worldmenu.field.id.invalid": "id 格式不对：只能用英文小写字母、数字、连字符（-），以字母或数字开头，2–50 个字符",
+    "worldmenu.field.id.invalid": "id 格式错误：只能用英文小写字母、数字、连字符（-），以字母或数字开头，2–50 个字符",
     "worldmenu.field.name": "名称",
     "worldmenu.field.name.ph": "潮汐",
     "worldmenu.field.desc": "简介（可选）",
