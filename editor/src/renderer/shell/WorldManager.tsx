@@ -22,6 +22,10 @@ export function WorldManager() {
   const [worlds, setWorlds] = useState<WorldRow[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<WorldRow | null>(null);
+  /** 正在导入/导出（'__import' 或世界 id）。 */
+  const [transferBusy, setTransferBusy] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<{ id: string; path: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -41,6 +45,44 @@ export function WorldManager() {
     void loadWorlds();
   }, [loadWorlds]);
 
+  /** 导入 .world 世界包（path=null 弹选择框；newId=冲突后改名重试）。 */
+  const runImport = async (path: string | null, newId: string | null = null): Promise<void> => {
+    setTransferBusy('__import');
+    setErr(null);
+    setNotice(null);
+    try {
+      const r = await window.host.worldImport(path, newId);
+      if ('conflict' in r && r.conflict) {
+        setConflict({ id: r.id, path: r.path });
+        return;
+      }
+      if ('error' in r) {
+        setErr(r.error);
+        return;
+      }
+      if ('ok' in r && r.ok) {
+        setNotice(t('worldmenu.import.done', { id: r.id }));
+        void loadWorlds();
+      }
+    } finally {
+      setTransferBusy(null);
+    }
+  };
+
+  /** 导出为 .world 世界包（活动世界会先停模拟器做一致性快照）。 */
+  const runExport = async (id: string): Promise<void> => {
+    setTransferBusy(id);
+    setErr(null);
+    setNotice(null);
+    try {
+      const r = await window.host.worldExport(id);
+      if ('error' in r) setErr(r.error);
+      else if ('ok' in r && r.ok) setNotice(t('worldmenu.export.done', { path: r.path }));
+    } finally {
+      setTransferBusy(null);
+    }
+  };
+
   const activate = async (id: string): Promise<void> => {
     setBusy(id);
     try {
@@ -54,14 +96,29 @@ export function WorldManager() {
   };
 
   return (
-    <div className="rounded-xl border border-(--border) bg-(--surface) p-3 mb-4">
-      <div className="flex items-center gap-2 mb-2">
+    // 面板整体是 .world 拖放目标：把世界包文件拖进来即导入。
+    <div
+      className="rounded-xl border border-(--border) bg-(--surface) p-3 mb-4"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        const f = e.dataTransfer.files?.[0];
+        if (!f || !/\.(world|zip)$/i.test(f.name)) return;
+        const p = window.editor.getPathForFile(f);
+        if (p) void runImport(p);
+      }}
+    >
+      <div className="flex flex-wrap items-center gap-2 mb-2">
         <i className="ri-earth-line text-(--accent)" />
         <span className="text-sm font-semibold">{t('worldmenu.manage.title')}</span>
         <Button size="sm" icon="ri-refresh-line" className="ml-auto" onClick={() => void loadWorlds()} {...infoOn(t('worldmenu.refresh.info'))}>{t('worldmenu.refresh')}</Button>
+        <Button size="sm" icon="ri-folder-received-line" disabled={transferBusy === '__import'} onClick={() => void runImport(null)} {...infoOn(t('worldmenu.import.info'))}>
+          {transferBusy === '__import' ? t('worldmenu.import.busy') : t('worldmenu.import')}
+        </Button>
         <Button variant="primary" size="sm" icon="ri-add-line" onClick={() => setCreating(true)} {...infoOn(t('worldmenu.create.info'))}>{t('worldmenu.create')}</Button>
       </div>
       {err && <p className="text-(--crit) text-xs mb-2">{err}</p>}
+      {notice && <p className="text-(--good) text-xs mb-2 break-all">{notice}</p>}
       {worlds === null ? (
         <p className="text-(--text-dim) text-xs py-2">{t('worldmenu.loading')}</p>
       ) : worlds.length === 0 ? (
@@ -80,6 +137,7 @@ export function WorldManager() {
                 {active ? (
                   <>
                     <span className="text-(--good) text-[10px] shrink-0">{t('worldmenu.active')}</span>
+                    <Button size="sm" icon="ri-file-zip-line" disabled={transferBusy === w.id} onClick={() => void runExport(w.id)} {...infoOn(t('worldmenu.export.info'))} />
                     {/* 活动世界不给删：禁用态吃不到 hover（pointer-events:none），说明挂外层 span 上 */}
                     <span {...infoOn(t('worldmenu.delete.activeInfo'))}>
                       <Button variant="danger" size="sm" icon="ri-delete-bin-line" disabled />
@@ -90,6 +148,7 @@ export function WorldManager() {
                     <Button size="sm" icon="ri-play-line" disabled={busy === w.id} onClick={() => void activate(w.id)} {...infoOn(t('worldmenu.activate.info'))}>
                       {t('worldmenu.activate')}
                     </Button>
+                    <Button size="sm" icon="ri-file-zip-line" disabled={transferBusy === w.id} onClick={() => void runExport(w.id)} {...infoOn(t('worldmenu.export.info'))} />
                     <Button variant="danger" size="sm" icon="ri-delete-bin-line" onClick={() => setDeleting(w)} {...infoOn(t('worldmenu.delete.info'))} />
                   </>
                 )}
@@ -100,6 +159,46 @@ export function WorldManager() {
       )}
       {creating && <CreateWorldDialog onClose={() => setCreating(false)} onCreated={() => { setCreating(false); void loadWorlds(); }} />}
       {deleting && <DeleteWorldDialog world={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); void loadWorlds(); }} />}
+      {conflict && (
+        <ImportConflictDialog
+          id={conflict.id}
+          onCancel={() => setConflict(null)}
+          onConfirm={(newId) => {
+            const p = conflict.path;
+            setConflict(null);
+            void runImport(p, newId);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** 导入 id 冲突对话框：本地已有同名世界，输入一个新 id 作为副本导入。 */
+function ImportConflictDialog({ id, onCancel, onConfirm }: { id: string; onCancel: () => void; onConfirm: (newId: string) => void }) {
+  const { t } = useI18n();
+  const [newId, setNewId] = useState(`${id}-2`);
+  const valid = /^[a-z0-9][a-z0-9-]{1,49}$/.test(newId);
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 pt-16">
+      <div className="w-full max-w-md rounded-xl border border-(--border) bg-(--surface) shadow-xl text-xs">
+        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-(--border)">
+          <i className="ri-folder-received-line text-(--accent)" />
+          <span className="font-semibold text-sm">{t('worldmenu.import.conflict.title')}</span>
+          <button onClick={onCancel} className="ml-auto text-(--text-dim) hover:text-(--text) cursor-pointer"><i className="ri-close-line text-base" /></button>
+        </div>
+        <div className="px-4 py-3 flex flex-col gap-2.5">
+          <p className="m-0 leading-relaxed">{t('worldmenu.import.conflict.msg', { id })}</p>
+          <input value={newId} onChange={(e) => setNewId(e.target.value)} spellCheck={false} className={`ui-input w-full font-mono ${newId && !valid ? 'border-(--crit)' : ''}`} />
+          {newId && !valid && <p className="m-0 text-(--crit)">{t('worldmenu.field.id.invalid')}</p>}
+        </div>
+        <div className="flex items-center gap-2 px-4 py-2.5 border-t border-(--border)">
+          <Button size="sm" className="ml-auto" onClick={onCancel}>{t('worldmenu.cancel')}</Button>
+          <Button variant="primary" size="sm" onClick={() => onConfirm(newId.trim())} disabled={!valid}>
+            {t('worldmenu.import.conflict.confirm')}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

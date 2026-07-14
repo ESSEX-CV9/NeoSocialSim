@@ -1,3 +1,4 @@
+import { WORLD_DB_SCHEMA_VERSION } from '@socialsim/shared';
 import type { WorldDb } from './database.js';
 
 interface Migration {
@@ -394,6 +395,12 @@ const migrations: Migration[] = [
 ];
 
 export function migrate(db: WorldDb): void {
+  // 与 shared 常量保持一致（编辑器 .world 导入的版本闸依赖它）：加新 migration 时同步改 WORLD_DB_SCHEMA_VERSION。
+  if (migrations[migrations.length - 1]!.version !== WORLD_DB_SCHEMA_VERSION) {
+    throw new Error(
+      `migrations 最新版本(${migrations[migrations.length - 1]!.version}) 与 shared.WORLD_DB_SCHEMA_VERSION(${WORLD_DB_SCHEMA_VERSION}) 不一致`,
+    );
+  }
   const current = db.pragma('user_version', { simple: true }) as number;
   const pending = migrations
     .filter((m) => m.version > current)

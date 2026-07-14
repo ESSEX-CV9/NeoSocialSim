@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
   ServiceId,
   ServiceMeta,
@@ -31,6 +31,8 @@ const win = {
 contextBridge.exposeInMainWorld('editor', {
   backendUrl: `http://127.0.0.1:${EDITOR_BACKEND_PORT}`,
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('open-external', url),
+  /** 拖拽文件取真实路径（Electron 32 起 File.path 移除，须经 webUtils）。 */
+  getPathForFile: (file: File): string => webUtils.getPathForFile(file),
   win,
 });
 
@@ -63,6 +65,12 @@ contextBridge.exposeInMainWorld('host', {
     ipcRenderer.on('host:update-event', handler);
     return () => ipcRenderer.off('host:update-event', handler);
   },
+  updateVersions: (): Promise<UpdateUiState | undefined> => ipcRenderer.invoke('host:update-versions'),
+  updateSwitch: (version: string): Promise<boolean> => ipcRenderer.invoke('host:update-switch', version),
+  // 世界导入/导出（.world 世界包）。
+  worldExport: (id: string): Promise<unknown> => ipcRenderer.invoke('host:world-export', id),
+  worldImport: (filePath: string | null, newId: string | null): Promise<unknown> =>
+    ipcRenderer.invoke('host:world-import', filePath, newId),
   // 世界管理
   listWorlds: (): Promise<WorldSummary[]> => ipcRenderer.invoke('host:worlds'),
   activeWorld: (): Promise<ActiveWorld | null> => ipcRenderer.invoke('host:active-world'),

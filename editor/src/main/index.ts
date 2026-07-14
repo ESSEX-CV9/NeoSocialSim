@@ -10,6 +10,7 @@ import { swapNativeAbi, packagedReady } from './native-abi';
 import { resolveRoots } from './paths';
 import { ServerAdmin } from './admin';
 import { Updater } from './updater';
+import { exportWorld, importWorld, type TransferDeps } from './world-transfer';
 import { SERVICES, DEFAULT_PORTS, type ServiceId, type PortMap, type StudioConfig, type LaunchMode } from './types';
 
 /**
@@ -436,7 +437,7 @@ function registerHostIpc(): void {
   ipcMain.handle('host:kill-orphans', () => killOrphans());
 
   // ── App 自更新（Velopack + GitHub Releases，见 docs/m5-app-update.md）──
-  updater = new Updater((s) => sendToRenderer('host:update-event', s));
+  updater = new Updater(app.isPackaged ? roots.appDir : null, (s) => sendToRenderer('host:update-event', s));
   ipcMain.handle('host:update-state', () => updater?.getState());
   ipcMain.handle('host:update-check', () => updater?.check());
   ipcMain.handle('host:update-download', () => updater?.download());
@@ -446,6 +447,18 @@ function registerHostIpc(): void {
     await manager?.stopAllAndWait();
     await killBackendAndWait();
     const ok = updater.applyAndQuit();
+    if (ok) app.quit();
+    return ok;
+  });
+  // 常驻版本列表 + 切换到任意版本（升降级都下全量包；数据库不随程序降级，切旧版前建议快照）。
+  ipcMain.handle('host:update-versions', () => updater?.listVersions());
+  ipcMain.handle('host:update-switch', async (_e, version: string) => {
+    if (!updater) return false;
+    const pkg = await updater.downloadVersion(String(version));
+    if (!pkg) return false;
+    await manager?.stopAllAndWait();
+    await killBackendAndWait();
+    const ok = updater.applyPackageAndQuit(pkg);
     if (ok) app.quit();
     return ok;
   });
@@ -474,6 +487,19 @@ function registerHostIpc(): void {
   );
   ipcMain.handle('host:baseline-restore', (_e, id: string) =>
     withSimulatorStopped(() => admin.restoreSnapshot(id, BASELINE)),
+  );
+
+  // ── 世界导入/导出（.world 世界包，见 world-transfer.ts）──
+  const transferDeps: TransferDeps = {
+    dataDir: roots.dataDir,
+    activeWorldId: async () => (await admin.activeWorld())?.id ?? null,
+    createSnapshot: (name, desc) => admin.createSnapshot(name, desc),
+    deleteSnapshot: (id, name) => admin.deleteSnapshot(id, name),
+    withSimulatorStopped: (fn) => withSimulatorStopped(fn),
+  };
+  ipcMain.handle('host:world-export', (_e, id: string) => exportWorld(transferDeps, String(id), mainWin));
+  ipcMain.handle('host:world-import', (_e, filePath: string | null, newId: string | null) =>
+    importWorld(transferDeps, filePath ?? null, newId ?? null, mainWin),
   );
 }
 

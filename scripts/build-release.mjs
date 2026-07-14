@@ -5,7 +5,7 @@
 // 发布：GitHub 上建 Release（tag v<版本>），把 dist-release/ 里的资产全部拖上去。
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,6 +25,8 @@ if (existsSync(resolve(packDir, 'data'))) {
   process.exit(1);
 }
 
+// 输出目录每次清空重建：残留同版本旧产物会让 vpk 拒绝重打；差量基底靠下面的 download github 现拉。
+rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
 const vpk = (args) => execFileSync('vpk', args, { stdio: 'inherit', cwd: root });
 

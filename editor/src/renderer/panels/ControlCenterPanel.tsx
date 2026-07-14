@@ -219,7 +219,21 @@ function Overview({
         </div>
       </div>
 
-      {/* 运行模式 与 维护 两卡片左右并排（窄到放不下才上下堆）——与「基础服务/依赖后端」同一逻辑。 */}
+      {/* 版本与更新 与 外观 两卡片左右并排（窄到放不下才上下堆）——与「基础服务/依赖后端」同一逻辑。 */}
+      <div className="mt-6 flex flex-wrap gap-x-6 gap-y-5">
+        <div className="min-w-[260px] flex-1">
+          {/* 版本与更新（Velopack + GitHub Releases，见 docs/m5-app-update.md；dev/裸 dist-app 下只显示版本）。 */}
+          <SectionLabel text={t('home.update.section')} />
+          <UpdateCard />
+        </div>
+        <div className="min-w-[260px] flex-1">
+          {/* 编辑器背景图（编辑器全局外观，纯前端、离线可改）。 */}
+          <SectionLabel text={t('bg.section')} />
+          <BackgroundSetting />
+        </div>
+      </div>
+
+      {/* 运行模式 与 维护（开发/排障向，沉底）。 */}
       <div className="mt-6 flex flex-wrap gap-x-6 gap-y-5">
         <div className="min-w-[260px] flex-1">
           <SectionLabel text={t('home.launch.section')} />
@@ -235,18 +249,6 @@ function Overview({
           <SectionLabel text={t('home.maint.section')} />
           <MaintenanceCard />
         </div>
-      </div>
-
-      {/* 版本与更新（Velopack + GitHub Releases，见 docs/m5-app-update.md；dev/裸 dist-app 下只显示版本）。 */}
-      <div className="mt-6">
-        <SectionLabel text={t('home.update.section')} />
-        <UpdateCard />
-      </div>
-
-      {/* 编辑器背景图（编辑器全局外观，纯前端、离线可改）。 */}
-      <div className="mt-6">
-        <SectionLabel text={t('bg.section')} />
-        <BackgroundSetting />
       </div>
     </div>
   );
@@ -318,6 +320,9 @@ function UpdateCard() {
     });
     void window.host.getConfig().then((c) => {
       if (alive) setAutoCheck(c.autoCheckUpdates !== false);
+    });
+    void window.host.updateVersions().then((s) => {
+      if (alive && s) setSt(s);
     });
     const off = window.host.onUpdateEvent(setSt);
     return () => {
@@ -404,6 +409,47 @@ function UpdateCard() {
           )}
         </div>
       )}
+
+      {/* 常驻版本列表：GitHub 全部 release，任选一版切换（升降级都下全量包）。 */}
+      <div className="mt-3">
+        <div className="mb-1.5 flex items-center gap-2 text-[11px] text-(--text-dim)">
+          {t('home.update.versions')}
+          <button
+            onClick={() => void window.host.updateVersions().then((s) => s && setSt(s))}
+            className="cursor-pointer hover:text-(--accent)"
+            {...infoOn(t('home.update.versions.refresh.info'))}
+          >
+            <i className="ri-refresh-line" />
+          </button>
+        </div>
+        {st?.versionsError && <p className="m-0 text-(--crit)">{st.versionsError}</p>}
+        {st && st.versions === null && !st.versionsError && <p className="m-0 text-(--text-dim)">{t('home.update.versions.loading')}</p>}
+        {st?.versions?.length === 0 && <p className="m-0 text-(--text-dim)">{t('home.update.versions.empty')}</p>}
+        {!!st?.versions?.length && (
+          <div className="max-h-44 overflow-y-auto rounded-md border border-(--border)">
+            {st.versions.map((v) => (
+              <div key={v.tag} className="flex items-center gap-2 px-2.5 py-1.5 border-b border-(--border) last:border-b-0">
+                <span className="font-semibold">v{v.version}</span>
+                <span className="text-(--text-dim) text-[11px]">{v.publishedAt.slice(0, 10)}</span>
+                {v.current ? (
+                  <span className="ml-auto text-(--good) text-[11px]">{t('home.update.versions.current')}</span>
+                ) : st.switching?.version === v.version ? (
+                  <span className="ml-auto text-(--warn) text-[11px]">{t('home.update.downloading', { p: st.switching.progress })}</span>
+                ) : (
+                  <button
+                    onClick={() => void window.host.updateSwitch(v.version)}
+                    disabled={!st.supported || !v.packageUrl || !!st.switching || st.downloading}
+                    className="ml-auto rounded px-2 py-0.5 text-[11px] border border-(--border) bg-(--surface) disabled:opacity-50 cursor-pointer transition-colors hover:border-(--accent) hover:text-(--accent)"
+                    {...infoOn(t('home.update.switch.info'))}
+                  >
+                    {t('home.update.switch')}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

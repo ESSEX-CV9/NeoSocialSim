@@ -10,6 +10,7 @@ import type {
   ActiveWorld,
 } from '../main/types';
 import type { UpdateUiState } from '../main/updater';
+import type { ExportResult, ImportResult } from '../main/world-transfer';
 
 export {};
 
@@ -23,6 +24,8 @@ declare global {
       backendUrl: string;
       /** 在系统默认浏览器打开外部 URL（真人「进去玩」 / 打开网站）。 */
       openExternal: (url: string) => Promise<void>;
+      /** 拖拽文件取真实路径（.world 导入拖放用）。 */
+      getPathForFile: (file: File) => string;
       /** 自绘标题栏窗口控制（无边框窗口）。 */
       win: {
         minimize: () => void;
@@ -53,6 +56,10 @@ declare global {
       updateDownload: () => Promise<UpdateUiState | undefined>;
       updateApply: () => Promise<boolean>;
       onUpdateEvent: (cb: (s: UpdateUiState) => void) => () => void;
+      updateVersions: () => Promise<UpdateUiState | undefined>;
+      updateSwitch: (version: string) => Promise<boolean>;
+      worldExport: (id: string) => Promise<ExportResult>;
+      worldImport: (filePath: string | null, newId: string | null) => Promise<ImportResult>;
       listWorlds: () => Promise<WorldSummary[]>;
       activeWorld: () => Promise<ActiveWorld | null>;
       activateWorld: (id: string) => Promise<void>;

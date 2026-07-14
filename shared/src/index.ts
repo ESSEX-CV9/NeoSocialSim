@@ -24,3 +24,7 @@ export * from './types/scheduled.js';
 export * from './types/history.js';
 export * from './handle-guard.js';
 export * from './calendar.js';
+
+/** world.db 当前 schema 版本（PRAGMA user_version 口径）。server 的 migrate() 启动断言与此一致；
+ *  编辑器导入 .world 包时以此做版本闸（包内 db 比 App 新 → 拒绝导入并提示升级 App）。 */
+export const WORLD_DB_SCHEMA_VERSION = 19;
