@@ -503,14 +503,26 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     },
   );
 
-  /** 取活动世界 id；无则回 502。供下列各布局合并端点统一前置。 */
+  /** 活动世界卫兵：没有活动世界回 409、社交站不可达回 502，**就地发送响应**。
+   *  必须在这里真的 send——此前只设状态不发送，调用方 `return reply` 让 Fastify 以为响应已自行处理，
+   *  请求永远挂起；面板的轮询会不断累积挂死请求、吃满浏览器对本主机的连接池，拖死后续一切请求
+   *  （打包版"零世界"首跑全暴露：总览卡加载、建世界卡创建中）。 */
   async function requireWorld(reply: FastifyReply): Promise<string | null> {
-    const id = await activeWorldId();
-    if (!id) {
-      reply.status(502);
+    try {
+      const res = await fetch(`${SOCIAL_API}/api/admin/worlds/active`);
+      if (res.ok) {
+        const w = (await res.json()) as { meta?: { id?: string } };
+        if (w.meta?.id) return w.meta.id;
+      } else if (res.status !== 409 && res.status !== 404) {
+        void reply.status(502).send({ error: `social API ${res.status}` });
+        return null;
+      }
+      void reply.status(409).send({ error: 'no active world' });
+      return null;
+    } catch {
+      void reply.status(502).send({ error: 'social server unreachable' });
       return null;
     }
-    return id;
   }
 
   // 合并写一条命名布局（按 name 替换或追加）——不触碰 presets/last/其它命名布局。
@@ -519,7 +531,7 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     { schema: { tags: ['layouts'], summary: '保存/更新一条命名布局（合并）', operationId: 'saveNamedLayout' } },
     async (req, reply) => {
       const id = await requireWorld(reply);
-      if (!id) return { error: 'no active world' };
+      if (!id) return reply;
       const name = req.body?.name;
       if (typeof name !== 'string' || !name.trim()) {
         reply.status(400);
@@ -545,7 +557,7 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     { schema: { tags: ['layouts'], summary: '删除一条命名布局（合并）', operationId: 'deleteNamedLayout' } },
     async (req, reply) => {
       const id = await requireWorld(reply);
-      if (!id) return { error: 'no active world' };
+      if (!id) return reply;
       const name = req.body?.name;
       if (typeof name !== 'string') {
         reply.status(400);
@@ -571,7 +583,7 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     { schema: { tags: ['layouts'], summary: '保存某预设的自定义布局（合并）', operationId: 'savePresetLayout' } },
     async (req, reply) => {
       const id = await requireWorld(reply);
-      if (!id) return { error: 'no active world' };
+      if (!id) return reply;
       const presetId = req.body?.id;
       if (typeof presetId !== 'string' || !presetId) {
         reply.status(400);
@@ -597,7 +609,7 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     { schema: { tags: ['layouts'], summary: '保存当前(last)布局与活动布局描述（合并）', operationId: 'saveLastLayout' } },
     async (req, reply) => {
       const id = await requireWorld(reply);
-      if (!id) return { error: 'no active world' };
+      if (!id) return reply;
       try {
         return await lockLayouts(async () => {
           const doc = await readLayouts(id);
@@ -1773,7 +1785,7 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     { schema: { tags: ['npc'], summary: '读 NPC RP 文档（character / fewshot）', operationId: 'getNpcDoc' } },
     async (req, reply) => {
       const id = await requireWorld(reply);
-      if (!id) return { error: 'no active world' };
+      if (!id) return reply;
       if (!isNpcDoc(req.params.doc)) {
         reply.status(400);
         return { error: 'bad doc' };
@@ -1791,7 +1803,7 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     { schema: { tags: ['npc'], summary: '写 NPC RP 文档（character / fewshot）', operationId: 'putNpcDoc' } },
     async (req, reply) => {
       const id = await requireWorld(reply);
-      if (!id) return { error: 'no active world' };
+      if (!id) return reply;
       if (!isNpcDoc(req.params.doc)) {
         reply.status(400);
         return { error: 'bad doc' };
@@ -1811,7 +1823,7 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     { schema: { tags: ['npc'], summary: '读 NPC 例帖库（结构化行；json 优先、旧 yaml 回落）', operationId: 'getNpcFewshot' } },
     async (req, reply) => {
       const id = await requireWorld(reply);
-      if (!id) return { error: 'no active world' };
+      if (!id) return reply;
       try {
         return { rows: await readNpcFewshot(DATA_DIR, id, req.params.handle) };
       } catch (e) {
@@ -1825,7 +1837,7 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     { schema: { tags: ['npc'], summary: '写 NPC 例帖库（fewshot.json）', operationId: 'putNpcFewshot' } },
     async (req, reply) => {
       const id = await requireWorld(reply);
-      if (!id) return { error: 'no active world' };
+      if (!id) return reply;
       if (!Array.isArray(req.body?.rows)) {
         reply.status(400);
         return { error: 'rows 须为数组' };
@@ -1844,7 +1856,7 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     { schema: { tags: ['npc'], summary: '读 NPC 自定义宏表', operationId: 'getNpcMacros' } },
     async (req, reply) => {
       const id = await requireWorld(reply);
-      if (!id) return { error: 'no active world' };
+      if (!id) return reply;
       try {
         return { macros: await readNpcMacros(DATA_DIR, id, req.params.handle) };
       } catch (e) {
@@ -1858,7 +1870,7 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     { schema: { tags: ['npc'], summary: '写 NPC 自定义宏表', operationId: 'putNpcMacros' } },
     async (req, reply) => {
       const id = await requireWorld(reply);
-      if (!id) return { error: 'no active world' };
+      if (!id) return reply;
       try {
         await writeNpcMacros(DATA_DIR, id, req.params.handle, req.body?.macros ?? {});
         return { ok: true };

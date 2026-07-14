@@ -149,9 +149,10 @@ export function App() {
               </span>
             </>
           ) : (
+            // 三态与顶栏一致：真连不上才报「未连接」；后端在、只是没有活动世界时如实说「未打开世界」。
             <span className="flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--warn)' }} />
-              {t('shell.backendDown')}
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: world.error ? 'var(--warn)' : 'var(--text-faint)' }} />
+              {world.error ? t('shell.backendDown') : t('shell.noWorld')}
             </span>
           )}
           <span className="flex items-center gap-1.5">
