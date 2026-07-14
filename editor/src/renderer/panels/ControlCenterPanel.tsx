@@ -113,8 +113,8 @@ export function ControlCenterPanel(): ReactNode {
   const sitePort = serveClient ? ports.server : ports.client;
 
   return (
-    <div className="h-full flex flex-col min-h-0 text-(--text)">
-      <div className="min-h-0 flex-1 overflow-auto">
+    <div className="relative h-full flex flex-col min-h-0 text-(--text)">
+      <div className="min-h-0 flex-1 overflow-auto pb-12">
         <Overview
           services={services}
           statuses={statuses}
@@ -133,8 +133,9 @@ export function ControlCenterPanel(): ReactNode {
           onToggleDevMode={toggleDevMode}
         />
       </div>
-      {/* 底部：进入前端网站快捷按钮（玩家浏览器打开的社交站页面）。托管开关决定端口。 */}
-      <div className="flex items-center gap-2 px-4 h-12 shrink-0 border-t border-(--border) bg-(--glass-2)">
+      {/* 底部：进入前端网站快捷按钮（玩家浏览器打开的社交站页面）。托管开关决定端口。
+          悬浮盖在滚动区末端 + 磨砂半透（内容从栏后穿过，提示下面还有内容；滚动区 pb-12 兜住最后一块）。 */}
+      <div className="glass-blur absolute bottom-0 left-0 right-0 flex items-center gap-2 px-4 h-12 border-t border-(--border) bg-(--glass-2)">
         <button
           onClick={() => void window.editor.openExternal(`http://localhost:${sitePort}`)}
           className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-(--accent-ink) cursor-pointer transition-transform hover:-translate-y-0.5"

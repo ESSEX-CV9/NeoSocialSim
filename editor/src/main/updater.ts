@@ -111,6 +111,8 @@ export class Updater {
   async check(): Promise<UpdateUiState> {
     if (!this.um || this.state.checking || this.state.downloading) return this.state;
     this.set({ checking: true, error: null });
+    // 检查更新顺带刷新常驻版本列表（并发拉，结果经 emit 推给面板；错误走自己的 versionsError 通道）。
+    void this.listVersions();
     try {
       const info = await this.um.checkForUpdatesAsync();
       this.info = info;
