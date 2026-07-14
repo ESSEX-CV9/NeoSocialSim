@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button, Checkbox, useI18n } from '@socialsim/ui';
 import { useActiveWorld } from '../hooks/useActiveWorld.js';
 import { refreshWorldPresence } from '../state/world-presence.js';
+import { infoOn } from '../state/info-store.js';
 
 /**
  * 世界管理面板件（总览内）：列全部世界可切换（激活），底部「新建世界」开创建对话框。
@@ -20,6 +21,7 @@ export function WorldManager() {
   const activeId = useActiveWorld().id;
   const [worlds, setWorlds] = useState<WorldRow[] | null>(null);
   const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<WorldRow | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -56,8 +58,8 @@ export function WorldManager() {
       <div className="flex items-center gap-2 mb-2">
         <i className="ri-earth-line text-(--accent)" />
         <span className="text-sm font-semibold">{t('worldmenu.manage.title')}</span>
-        <Button size="sm" icon="ri-refresh-line" className="ml-auto" onClick={() => void loadWorlds()}>{t('worldmenu.refresh')}</Button>
-        <Button variant="primary" size="sm" icon="ri-add-line" onClick={() => setCreating(true)}>{t('worldmenu.create')}</Button>
+        <Button size="sm" icon="ri-refresh-line" className="ml-auto" onClick={() => void loadWorlds()} {...infoOn(t('worldmenu.refresh.info'))}>{t('worldmenu.refresh')}</Button>
+        <Button variant="primary" size="sm" icon="ri-add-line" onClick={() => setCreating(true)} {...infoOn(t('worldmenu.create.info'))}>{t('worldmenu.create')}</Button>
       </div>
       {err && <p className="text-(--crit) text-xs mb-2">{err}</p>}
       {worlds === null ? (
@@ -76,11 +78,20 @@ export function WorldManager() {
                   <div className="text-(--text-dim) truncate">{w.name}</div>
                 </div>
                 {active ? (
-                  <span className="text-(--good) text-[10px] shrink-0">{t('worldmenu.active')}</span>
+                  <>
+                    <span className="text-(--good) text-[10px] shrink-0">{t('worldmenu.active')}</span>
+                    {/* 活动世界不给删：禁用态吃不到 hover（pointer-events:none），说明挂外层 span 上 */}
+                    <span {...infoOn(t('worldmenu.delete.activeInfo'))}>
+                      <Button variant="danger" size="sm" icon="ri-delete-bin-line" disabled />
+                    </span>
+                  </>
                 ) : (
-                  <Button size="sm" icon="ri-play-line" disabled={busy === w.id} onClick={() => void activate(w.id)}>
-                    {t('worldmenu.activate')}
-                  </Button>
+                  <>
+                    <Button size="sm" icon="ri-play-line" disabled={busy === w.id} onClick={() => void activate(w.id)} {...infoOn(t('worldmenu.activate.info'))}>
+                      {t('worldmenu.activate')}
+                    </Button>
+                    <Button variant="danger" size="sm" icon="ri-delete-bin-line" onClick={() => setDeleting(w)} {...infoOn(t('worldmenu.delete.info'))} />
+                  </>
                 )}
               </div>
             );
@@ -88,6 +99,60 @@ export function WorldManager() {
         </div>
       )}
       {creating && <CreateWorldDialog onClose={() => setCreating(false)} onCreated={() => { setCreating(false); void loadWorlds(); }} />}
+      {deleting && <DeleteWorldDialog world={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); void loadWorlds(); }} />}
+    </div>
+  );
+}
+
+/** 删除世界确认对话框：整个世界文件夹不可恢复地删除，要求输入世界 id 才允许确认（GitHub 删仓库式）。 */
+function DeleteWorldDialog({ world, onClose, onDeleted }: { world: WorldRow; onClose: () => void; onDeleted: () => void }) {
+  const { t } = useI18n();
+  const backend = window.editor.backendUrl;
+  const [typed, setTyped] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const match = typed.trim() === world.id;
+
+  const submit = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      const r = await fetch(`${backend}/api/worlds/${encodeURIComponent(world.id)}`, { method: 'DELETE' });
+      if (!r.ok) {
+        const j = (await r.json().catch(() => ({}))) as { error?: string };
+        setErr(j.error ?? t('worldmenu.delete.fail', { status: r.status }));
+        return;
+      }
+      onDeleted();
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 pt-16">
+      <div className="w-full max-w-md rounded-xl border border-(--border) bg-(--surface) shadow-xl text-xs">
+        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-(--border)">
+          <i className="ri-delete-bin-line text-(--crit)" />
+          <span className="font-semibold text-sm">{t('worldmenu.delete.title')}</span>
+          <button onClick={onClose} className="ml-auto text-(--text-dim) hover:text-(--text) cursor-pointer"><i className="ri-close-line text-base" /></button>
+        </div>
+        <div className="px-4 py-3 flex flex-col gap-2.5">
+          <p className="m-0 leading-relaxed">{t('worldmenu.delete.warn', { name: world.name || world.id })}</p>
+          <label className="flex flex-col gap-1">
+            <span className="text-(--text-dim)">{t('worldmenu.delete.typeToConfirm', { id: world.id })}</span>
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={world.id} spellCheck={false} className="ui-input w-full font-mono" />
+          </label>
+          {err && <p className="m-0 text-(--crit)">{err}</p>}
+        </div>
+        <div className="flex items-center gap-2 px-4 py-2.5 border-t border-(--border)">
+          <Button size="sm" className="ml-auto" onClick={onClose}>{t('worldmenu.cancel')}</Button>
+          <Button variant="danger" size="sm" onClick={() => void submit()} disabled={!match || busy}>
+            {busy ? t('worldmenu.delete.busy') : t('worldmenu.delete.confirm')}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

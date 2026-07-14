@@ -135,7 +135,7 @@ function CheckRow({ c }: { c: Check }) {
         <div className="text-(--text-dim) text-xs mt-0.5">{hint}</div>
       </div>
       {!c.done && c.go && (
-        <Button variant="primary" size="sm" className="shrink-0" onClick={() => setWorkspace(c.go!)}>
+        <Button variant="primary" size="sm" className="shrink-0" onClick={() => setWorkspace(c.go!)} {...infoOn(t('overview.go.info'))}>
           {t('overview.go')}
         </Button>
       )}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useI18n, Toggle } from '@socialsim/ui';
 import { BackgroundSetting } from '../shell/BackgroundSetting.js';
+import { infoOn } from '../state/info-store.js';
 import { socialAdmin } from './social-admin-api.js';
 import {
   DEFAULT_PORTS,
@@ -135,8 +136,9 @@ export function ControlCenterPanel(): ReactNode {
       <div className="flex items-center gap-2 px-4 h-12 shrink-0 border-t border-(--border) bg-(--glass-2)">
         <button
           onClick={() => void window.editor.openExternal(`http://localhost:${sitePort}`)}
-          className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-(--accent-ink)"
+          className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-(--accent-ink) cursor-pointer transition-transform hover:-translate-y-0.5"
           style={{ background: 'var(--grad-accent)' }}
+          {...infoOn(t('home.openSite.info'))}
         >
           <i className="ri-global-line" /> {t('home.openSite')} ↗
         </button>
@@ -274,7 +276,7 @@ function LaunchModeFrame({
         <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-(--warn)" style={{ background: 'color-mix(in oklab, var(--warn) 16%, transparent)' }}>
           {t('home.dev.badge')}
         </span>
-        <span className="text-xs font-medium">{t('home.launch.devLabel')}</span>
+        <span className="text-xs font-medium" {...infoOn(t('home.launch.desc'))}>{t('home.launch.devLabel')}</span>
         <Toggle checked={devOn} onChange={onToggleDevMode} title={t('home.launch.desc')} />
         <span className="text-[11px] text-(--text-dim)">
           {switching ? t('home.launch.switching') : devOn ? t('home.launch.currentDev') : t('home.launch.currentPackaged')}
@@ -324,7 +326,8 @@ function MaintenanceCard() {
           onClick={repairBackend}
           disabled={busy !== null}
           title={t('home.launch.fixBackend.desc')}
-          className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs border border-(--border) bg-(--surface) disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs border border-(--border) bg-(--surface) disabled:opacity-50 cursor-pointer transition-colors hover:border-(--accent) hover:text-(--accent)"
+          {...infoOn(t('home.launch.fixBackend.desc'))}
         >
           <i className="ri-refresh-line" /> {t('home.launch.fixBackend')}
         </button>
@@ -332,7 +335,8 @@ function MaintenanceCard() {
           onClick={nukeOrphans}
           disabled={busy !== null}
           title={t('home.launch.killOrphans.desc')}
-          className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs border border-(--border) bg-(--surface) text-(--crit) disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs border border-(--border) bg-(--surface) text-(--crit) disabled:opacity-50 cursor-pointer transition-colors hover:border-(--crit)"
+          {...infoOn(t('home.launch.killOrphans.desc'))}
         >
           <i className="ri-skull-2-line" /> {t('home.launch.killOrphans')}
         </button>
@@ -393,10 +397,10 @@ function HealthStrip({ total, running, sitePort }: { total: number; running: num
         </div>
       </div>
       <div className="ml-auto flex gap-2">
-        <button onClick={() => void window.host.startAll()} className="rounded-lg px-3 py-1.5 text-xs border border-(--border) bg-(--card)">
+        <button onClick={() => void window.host.startAll()} className="rounded-lg px-3 py-1.5 text-xs border border-(--border) bg-(--card) cursor-pointer transition-colors hover:border-(--accent) hover:text-(--accent)" {...infoOn(t('home.startAll.info'))}>
           ▶ {t('home.startAll')}
         </button>
-        <button onClick={() => void window.host.stopAll()} className="rounded-lg px-3 py-1.5 text-xs border border-(--border)">
+        <button onClick={() => void window.host.stopAll()} className="rounded-lg px-3 py-1.5 text-xs border border-(--border) cursor-pointer transition-colors hover:border-(--accent) hover:text-(--accent)" {...infoOn(t('home.stopAll.info'))}>
           ■ {t('home.stopAll')}
         </button>
       </div>
@@ -483,6 +487,7 @@ function ServiceCard({
         <div
           className="ml-[18px] mt-2.5 inline-flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-(--border-2) px-2.5 py-1.5"
           title={t('home.dev.hostDesc')}
+          {...infoOn(t('home.dev.hostDesc'))}
         >
           <span className="rounded px-1 py-px text-[9px] font-semibold uppercase tracking-wide text-(--warn) border border-(--warn)/50">
             {t('home.dev.badge')}
@@ -497,6 +502,7 @@ function ServiceCard({
         <div
           className="ml-[18px] mt-2.5 inline-flex flex-wrap items-center gap-2 rounded-lg border border-(--border) px-2.5 py-1.5"
           title={t('home.sim.autoStart.desc')}
+          {...infoOn(t('home.sim.autoStart.desc'))}
         >
           <span className="text-[11px] text-(--text-dim)">{t('home.sim.autoStart')}</span>
           <Toggle checked={!!autoStart} onChange={(v) => onToggleAutoStart(v)} title={t('home.sim.autoStart.desc')} />
@@ -514,14 +520,11 @@ function MiniBtn({ label, disabled, accent, danger, onClick }: { label: string; 
     <button
       disabled={disabled}
       onClick={onClick}
-      className="rounded-[7px] px-[9px] py-1 text-[11px]"
-      style={{
-        border: '1px solid var(--border)',
-        background: disabled ? 'transparent' : 'var(--card)',
-        color: disabled ? 'var(--text-dim)' : accent ? 'var(--good)' : danger ? 'var(--text)' : 'var(--text)',
-        opacity: disabled ? 0.45 : 1,
-        cursor: disabled ? 'default' : 'pointer',
-      }}
+      className={`rounded-[7px] px-[9px] py-1 text-[11px] border transition-colors ${
+        disabled
+          ? 'border-(--border) bg-transparent text-(--text-dim) opacity-45'
+          : `cursor-pointer border-(--border) bg-(--card) hover:border-(--accent) ${accent ? 'text-(--good)' : danger ? 'text-(--text) hover:text-(--crit)' : 'text-(--text) hover:text-(--accent)'}`
+      }`}
     >
       {label}
     </button>
@@ -570,14 +573,13 @@ function ConfirmMiniBtn({ label, disabled, onConfirm }: { label: string; disable
           onConfirm();
         } else setArmed(true);
       }}
-      className="rounded-[7px] px-[9px] py-1 text-[11px]"
-      style={{
-        border: `1px solid ${armed ? 'var(--crit)' : 'var(--border)'}`,
-        background: disabled ? 'transparent' : armed ? 'rgba(244,33,46,.12)' : 'var(--card)',
-        color: disabled ? 'var(--text-dim)' : armed ? 'var(--crit)' : 'var(--text)',
-        opacity: disabled ? 0.45 : 1,
-        cursor: disabled ? 'default' : 'pointer',
-      }}
+      className={`rounded-[7px] px-[9px] py-1 text-[11px] border transition-colors ${
+        disabled
+          ? 'border-(--border) bg-transparent text-(--text-dim) opacity-45'
+          : armed
+            ? 'cursor-pointer border-(--crit) bg-[rgba(244,33,46,.12)] text-(--crit)'
+            : 'cursor-pointer border-(--border) bg-(--card) text-(--text) hover:border-(--crit) hover:text-(--crit)'
+      }`}
     >
       {armed ? t('home.common.confirm') : label}
     </button>
@@ -629,7 +631,7 @@ export function WorldsView() {
     <div className="p-6">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="text-lg font-semibold">{t('home.worlds.title')}</h2>
-        <button onClick={() => void refresh()} className="rounded-md px-2 py-0.5 text-[11px] border border-(--border) text-(--text-dim)">
+        <button onClick={() => void refresh()} className="rounded-md px-2 py-0.5 text-[11px] border border-(--border) text-(--text-dim) cursor-pointer transition-colors hover:border-(--accent) hover:text-(--accent)">
           {t('home.worlds.refresh')}
         </button>
         {busy && <span className="text-xs text-(--warn)">{t('home.worlds.busy')}</span>}
@@ -732,7 +734,7 @@ export function SettingsView() {
           <button
             key={tb.id}
             onClick={() => setTab(tb.id)}
-            className="rounded-lg px-3 py-1.5 text-xs"
+            className="rounded-lg px-3 py-1.5 text-xs cursor-pointer"
             style={{ background: tab === tb.id ? 'var(--elev)' : 'transparent', border: `1px solid ${tab === tb.id ? 'var(--border-2)' : 'var(--border)'}`, color: tab === tb.id ? 'var(--text)' : 'var(--text-dim)' }}
           >
             {t(tb.key)}
@@ -1180,7 +1182,7 @@ function VideoSettings() {
                     : `${t('home.video.biliFailed')}：${bili.message ?? ''}`}
             </div>
           )}
-          <button onClick={() => setBiliManual((v) => !v)} className="self-start text-xs text-(--text-dim)">
+          <button onClick={() => setBiliManual((v) => !v)} className="self-start text-xs text-(--text-dim) cursor-pointer hover:text-(--text) hover:underline underline-offset-2">
             {t('home.video.biliManualToggle')}
           </button>
           {biliManual && (

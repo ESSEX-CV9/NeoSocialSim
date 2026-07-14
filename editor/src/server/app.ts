@@ -325,6 +325,11 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     { schema: { tags: ['world'], summary: '激活世界（代理 admin）', operationId: 'activateWorld' } },
     (req, reply) => adminFetch(`/api/admin/worlds/${encodeURIComponent(req.params.id)}/activate`, { method: 'POST' }, reply),
   );
+  app.delete<{ Params: { id: string } }>(
+    '/api/worlds/:id',
+    { schema: { tags: ['world'], summary: '删除世界（代理 admin；仅限非活动世界，删整个世界文件夹）', operationId: 'deleteWorld' } },
+    (req, reply) => adminFetch(`/api/admin/worlds/${encodeURIComponent(req.params.id)}`, { method: 'DELETE' }, reply),
+  );
 
   app.get(
     '/api/simulator/status',
