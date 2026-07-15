@@ -154,11 +154,13 @@ export function buildStatusUserMessage(
     const def = view.get(o.param);
     const zh = def?.displayName ?? o.param;
     const hint = def?.updateHint ? `; when to update: ${def.updateHint}` : '';
-    // 文本卡行：现值 + set 候选值 + 作者更新规则（docs/m5-enum-params.md §5）。
+    // 文本卡行：现值 + set 候选值 + 作者更新规则（docs/m5-enum-params.md §5）。无候选值 = 开放文本。
     if (o.setValues) {
       const curV = entity.vars[o.param] ?? def?.enumDefault ?? '';
-      const pool = o.freeText ? `${o.setValues.join('/')} (free text also allowed)` : o.setValues.join('/');
-      return `- ${zh} (${o.param}): current "${curV}"; set one of: ${pool}${hint}`;
+      const pool = o.setValues.length
+        ? (o.freeText ? `${o.setValues.join('/')} (free text also allowed)` : o.setValues.join('/'))
+        : 'free text';
+      return `- ${zh} (${o.param}): current "${curV}"; set ${o.setValues.length ? 'one of' : 'to'}: ${pool}${hint}`;
     }
     // 数值卡行：现值 + 档位闭集 + 作者更新规则（docs/m5-variable-cards.md §三：更新规则对所有可调卡开放）。
     const cur = entity.mood[o.param];

@@ -11,7 +11,7 @@
  *
  * 服务端落盘校验（三道闸的最后一道；校验语义与 simulator variable-registry.ts 口径一致）：
  *  - 稳定键 / 显示名合法标识符，且与其他卡（全局+世界）、性格细项、计数信号跨命名空间互不相撞（{x} 指代唯一）；
- *  - 文本档：候选值非空且不重复、初始值在候选集（自由填放宽）、不带数值专属字段；
+ *  - 文本档：候选值可空（空=开放文本）且不重复、初始值在候选集（自由填/空候选放宽）、不带数值专属字段；
  *  - 类型只认 cumulative/derived/enum；世界级重写不许改出厂卡的 kind/source；
  *  - 公式/字符串基线的 {引用}：只能引用性格细项/计数信号，或【适用范围覆盖本卡适用范围】的数值卡（文本卡不进算式）；
  *  - appliesTo 三形态（缺省/'all'/handle 名单）；名单里查无此人不报错（先写卡后建人合法）。
@@ -156,25 +156,24 @@ function buildTaken(view: RawView, selfKey: string): Map<string, string> {
   }
   for (const [k, e] of [...Object.entries(view.global), ...Object.entries(view.world)]) {
     if (k === selfKey) continue;
-    taken.set(k, `变量卡「${k}」`);
+    taken.set(k, `变量「${k}」`);
     const dn = displayNameOf(e);
-    if (dn) taken.set(dn, `变量卡「${k}」`);
+    if (dn) taken.set(dn, `变量「${k}」`);
   }
   return taken;
 }
 
-/** 文本档校验：候选值非空且不重复、初始值在候选集（自由填放宽）、不带数值专属字段。 */
+/** 文本档校验：候选值可为空（空 = 开放文本，按自由填处理）、不重复、初始值在候选集（自由填/空候选放宽）、不带数值专属字段。 */
 function validateEnum(raw: RawCard): void {
   const values = Array.isArray(raw.values)
     ? (raw.values as unknown[]).filter((v): v is string => typeof v === 'string' && !!v.trim()).map((v) => v.trim())
     : [];
-  if (!values.length) throw new Error('文本档变量必须给至少一个候选值');
-  if (new Set(values).size !== values.length) throw new Error('文本档变量的候选值有重复');
-  const freeText = raw.freeText === true;
+  if (new Set(values).size !== values.length) throw new Error('文本型变量的候选值有重复');
+  const freeText = raw.freeText === true || values.length === 0;
   const baseline = typeof raw.baseline === 'string' ? raw.baseline.trim() : '';
   if (baseline && !freeText && !values.includes(baseline)) throw new Error(`初始值「${baseline}」不在候选集里`);
   for (const [f, label] of [['formula', '公式'], ['decay', '自动变化'], ['amplitudeLadder', '幅度梯子'], ['stateAnchors', '状态档']] as const) {
-    if (raw[f] !== undefined) throw new Error(`文本档变量不支持「${label}」（数值变量专属）`);
+    if (raw[f] !== undefined) throw new Error(`文本型变量不支持「${label}」（数值变量专属）`);
   }
 }
 
@@ -187,7 +186,7 @@ function validateFormulaRefsScoped(raw: RawCard, inScope: Set<string>, allNumeri
     for (const t of braced) {
       if (inScope.has(t)) continue;
       if (allNumeric.has(t)) {
-        throw new Error(`${label}引用了适用范围更窄的变量卡 {${t}}（其名单未覆盖本卡适用范围，名单外的角色会算不出这条公式）`);
+        throw new Error(`${label}引用了适用范围更窄的变量 {${t}}（其名单未覆盖本变量的适用范围，名单外的角色会算不出这条公式）`);
       }
       throw new Error(`${label}里有未知引用：{${t}}`);
     }
@@ -312,7 +311,6 @@ export function validateNpcVariablesFile(_handle: string, file: CharacterVariabl
         const values = Array.isArray(o.values)
           ? (o.values as unknown[]).filter((v): v is string => typeof v === 'string' && !!v.trim()).map((v) => v.trim())
           : [];
-        if (!values.length) throw new Error(`角色重写「${k}」给了候选值就不能为空`);
         if (new Set(values).size !== values.length) throw new Error(`角色重写「${k}」的候选值有重复`);
       }
       validateFormulaRefsFlat(o, known, `角色重写「${k}」`);

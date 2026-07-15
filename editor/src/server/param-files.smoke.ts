@@ -64,7 +64,8 @@ async function run(): Promise<void> {
     displayName: '当前着装', kind: 'enum', values: ['常服', '浴衣'], baseline: '常服', llmAdjustable: true, updateHint: '换场合才更新',
   } as never);
   ok('currentOutfit' in ev1.world, '写文本档变量（候选值+初始值+更新规则）');
-  await throws(() => writeWorldVariable(dataDir, WORLD, 'enumBad1', { displayName: '坏枚举一', kind: 'enum', values: [] } as never), '候选值', '拒绝空候选值');
+  const evOpen = await writeWorldVariable(dataDir, WORLD, 'openState', { displayName: '开放近况', kind: 'enum', values: [] } as never);
+  ok('openState' in evOpen.world, '无候选值的文本变量合法（开放文本 = 自动自由填）');
   await throws(() => writeWorldVariable(dataDir, WORLD, 'enumBad2', { displayName: '坏枚举二', kind: 'enum', values: ['a', 'a'] } as never), '重复', '拒绝候选值重复');
   await throws(() => writeWorldVariable(dataDir, WORLD, 'enumBad3', { displayName: '坏枚举三', kind: 'enum', values: ['a'], baseline: 'b' } as never), '不在候选集', '拒绝初始值不在候选集');
   await throws(() => writeWorldVariable(dataDir, WORLD, 'enumBad4', { displayName: '坏枚举四', kind: 'enum', values: ['a'], formula: '1' } as never), '不支持', '拒绝文本档带数值专属字段');

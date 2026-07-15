@@ -135,14 +135,23 @@ export function PromptPreviewPanel(_props: PanelProps) {
                 )}
               </div>
               {d.kind === 'enum' ? (
-                // 枚举维度：拨杆是下拉（候选值闭集）。
-                <select
-                  className="ui-input w-full text-xs"
-                  value={String(ov[d.name] ?? d.value)}
-                  onChange={(e) => onSlide(d.name, e.target.value)}
-                >
-                  {(d.values ?? []).map((v) => <option key={v} value={v}>{v}</option>)}
-                </select>
+                // 文本维度：有候选值出下拉；无候选值（开放文本）出输入框直接填。
+                (d.values ?? []).length ? (
+                  <select
+                    className="ui-input w-full text-xs"
+                    value={String(ov[d.name] ?? d.value)}
+                    onChange={(e) => onSlide(d.name, e.target.value)}
+                  >
+                    {(d.values ?? []).map((v) => <option key={v} value={v}>{v}</option>)}
+                    {!(d.values ?? []).includes(String(ov[d.name] ?? d.value)) && <option value={String(ov[d.name] ?? d.value)}>{String(ov[d.name] ?? d.value)}</option>}
+                  </select>
+                ) : (
+                  <input
+                    className="ui-input w-full text-xs"
+                    value={String(ov[d.name] ?? d.value)}
+                    onChange={(e) => onSlide(d.name, e.target.value)}
+                  />
+                )
               ) : (
                 <input
                   type="range"

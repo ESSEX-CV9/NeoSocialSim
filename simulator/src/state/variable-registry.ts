@@ -86,10 +86,10 @@ function pickOverrideFields(raw: Record<string, unknown>): VariableCardOverride 
   return o;
 }
 
-/** 文本卡的初始值规范化：baseline 合法取之，否则候选值第一个。 */
+/** 文本卡的初始值规范化：baseline 合法取之，否则候选值第一个；无候选值（开放文本）时为空串。 */
 function normalizeEnumDefault(values: string[], baseline: unknown, freeText: boolean): string {
   const raw = typeof baseline === 'string' ? baseline.trim() : '';
-  return raw && (freeText || values.includes(raw)) ? raw : values[0]!;
+  return raw && (freeText || values.includes(raw)) ? raw : values[0] ?? '';
 }
 
 /** 把一份完整卡 JSON 解析成生效卡；非法返回 null（警告）。where 用于日志定位。 */
@@ -99,23 +99,21 @@ function parseCard(key: string, raw: Record<string, unknown>, origin: VariableOr
   const f = pickOverrideFields(raw);
 
   if (kind === 'enum') {
-    if (!f.values) {
-      logger.warn(`VariableRegistry: 文本卡 '${key}' 候选值为空，忽略（${where}）`);
-      return null;
-    }
     if (f.formula || f.decay || f.amplitudeLadder || f.stateAnchors) {
       logger.warn(`VariableRegistry: 文本卡 '${key}' 带数值专属字段，已忽略（${where}）`);
     }
-    const freeText = f.freeText === true;
+    // 候选值可为空：空 = 开放文本（自动按自由填处理，回写想填什么填什么）。
+    const values = f.values ?? [];
+    const freeText = f.freeText === true || values.length === 0;
     return {
       key,
       displayName: f.displayName ?? key,
       kind,
       range: [0, 0],
-      values: f.values,
+      values,
       freeText,
       ...(f.baseline !== undefined ? { baseline: f.baseline } : {}),
-      enumDefault: normalizeEnumDefault(f.values, f.baseline, freeText),
+      enumDefault: normalizeEnumDefault(values, f.baseline, freeText),
       decay: { mode: 'none' },
       llmAdjustable: source === 'runtime' && f.llmAdjustable === true,
       ...(f.updateHint ? { updateHint: f.updateHint } : {}),

@@ -22,7 +22,8 @@ const UNIT_KEY: Record<RateUnit, string> = {
 
 interface Draft {
   displayName: string;
-  valuesText: string;
+  kind: VariableKind;
+  values: string[];
   enumBaseline: string;
   freeText: boolean;
   min: number;
@@ -43,10 +44,6 @@ interface Draft {
   bands: PersonaBand[];
 }
 
-function parseValues(text: string): string[] {
-  return [...new Set(text.split(/[,，、]/).map((v) => v.trim()).filter(Boolean))];
-}
-
 function fromCard(card: VariableCard): Draft {
   const [min, max] = cardRange(card);
   const rawFormula = typeof card.formula === 'string' ? card.formula : '';
@@ -54,7 +51,8 @@ function fromCard(card: VariableCard): Draft {
   const baseline = card.baseline;
   return {
     displayName: card.displayName ?? card.key ?? '',
-    valuesText: (card.values ?? []).join('，'),
+    kind: card.kind,
+    values: card.values ?? [],
     enumBaseline: typeof baseline === 'string' ? baseline : '',
     freeText: card.freeText === true,
     min, max,
@@ -75,22 +73,23 @@ function fromCard(card: VariableCard): Draft {
   };
 }
 
-/** 组装落盘卡（保 key/kind/source 不变；空字段剥除，满足 exactOptionalPropertyTypes）。 */
+/** 组装落盘卡（保 key/source 不变、类型按草稿；空字段剥除，满足 exactOptionalPropertyTypes）。 */
 function toCard(d: Draft, base: VariableCard, showAppliesTo: boolean): VariableCard {
-  const out: VariableCard = { key: base.key ?? '', kind: base.kind, displayName: d.displayName.trim() || (base.key ?? '') };
+  const out: VariableCard = { key: base.key ?? '', kind: d.kind, displayName: d.displayName.trim() || (base.key ?? '') };
   if (base.source) out.source = base.source;
   if (d.bands.length) out.bands = d.bands;
 
-  if (base.kind === 'enum') {
-    const values = parseValues(d.valuesText);
+  if (d.kind === 'enum') {
+    const values = [...new Set(d.values.map((v) => v.trim()).filter(Boolean))];
     out.values = values;
-    out.baseline = d.enumBaseline.trim() || values[0] || '';
-    if (d.freeText) out.freeText = true;
+    const bl = d.enumBaseline.trim() || values[0] || '';
+    if (bl) out.baseline = bl;
+    if (d.freeText || !values.length) out.freeText = true;
     out.llmAdjustable = d.llm;
     if (d.llm && d.updateHint.trim()) out.updateHint = d.updateHint.trim();
   } else {
     out.range = [d.min, d.max];
-    if (base.kind === 'derived') {
+    if (d.kind === 'derived') {
       if (d.formula.trim()) out.formula = d.formula.trim();
       out.llmAdjustable = false;
     } else {
@@ -178,20 +177,44 @@ export function VariableCardEditor({
   useEffect(() => { setD(fromCard(card)); setBandIdx(0); setTryV(null); setMsg(null); }, [card]);
 
   const set = (p: Partial<Draft>): void => setD((prev) => ({ ...prev, ...p }));
-  const kind: VariableKind = card.kind;
+  const kind: VariableKind = d.kind;
   const isEnum = kind === 'enum';
   const isDerived = kind === 'derived';
+  const kindSwitched = d.kind !== card.kind;
+
+  /** 换类型：名字/更新规则/AI 可调/适用范围保留；分档话术与类型专属设置清空（数值档与文本档结构不同，带不过去）。 */
+  function switchKind(next: VariableKind): void {
+    if (next === d.kind) return;
+    setD((prev) => ({
+      ...prev,
+      kind: next,
+      bands: [],
+      values: [],
+      enumBaseline: '',
+      freeText: false,
+      min: 0,
+      max: 100,
+      baseline: '',
+      baselineRule: false,
+      decayMode: 'none',
+      decayRate: 0,
+      formula: '',
+      ladder: [],
+      anchors: [],
+      llm: next === 'derived' ? false : prev.llm,
+    }));
+    setBandIdx(0);
+  }
   // 值来源不是「随世界运行」的卡（性格/立场/关系）：定义去档案改，这里只放开话术。内置动态自变区只读。
   const lockDef = source !== 'runtime';
   const lockDecay = d.decayMode === 'builtin';
-  const range = cardRange(card);
 
   function setBands(next: PersonaBand[]): void { set({ bands: next }); }
 
   function addBand(): void {
     if (isEnum) {
       const used = new Set(d.bands.map((b) => b.value));
-      const nextV = parseValues(d.valuesText).find((v) => !used.has(v));
+      const nextV = d.values.map((v) => v.trim()).filter(Boolean).find((v) => !used.has(v));
       if (!nextV) return;
       setBands([...d.bands, { value: nextV, behavior: '' }]);
       setBandIdx(d.bands.length);
@@ -226,7 +249,7 @@ export function VariableCardEditor({
   }
 
   const tryValue = tryV ?? (d.min + d.max) / 2;
-  const hitIdx = isEnum || isDerived ? -1 : d.bands.findIndex((b) => b.value === undefined && tryValue >= (b.min ?? range[0]) && tryValue <= (b.max ?? range[1]));
+  const hitIdx = isEnum || isDerived ? -1 : d.bands.findIndex((b) => b.value === undefined && tryValue >= (b.min ?? d.min) && tryValue <= (b.max ?? d.max));
   const band = d.bands[bandIdx];
   const kindLabel = isEnum ? t('variables.kind.enum') : isDerived ? t('variables.kind.derived') : t('variables.kind.cumulative');
 
@@ -244,7 +267,15 @@ export function VariableCardEditor({
           title={t('variables.nameEditable')}
         />
         <span className="text-[11px] text-(--text-dim) font-mono" title={t('variables.keyLock')}>{key} 🔒</span>
-        <span className="text-[10px] text-(--text-dim) border border-(--border) rounded px-1">{kindLabel}</span>
+        {origin === 'global' ? (
+          <span className="text-[10px] text-(--text-dim) border border-(--border) rounded px-1" title={t('variables.kind.locked')}>{kindLabel} 🔒</span>
+        ) : (
+          <select className="ui-input text-xs" value={d.kind} onChange={(e) => switchKind(e.target.value as VariableKind)} title={t('variables.kind.switchTitle')}>
+            <option value="cumulative">{t('variables.kind.cumulative')}</option>
+            <option value="derived">{t('variables.kind.derived')}</option>
+            <option value="enum">{t('variables.kind.enum')}</option>
+          </select>
+        )}
         <span className="text-[10px] text-(--text-dim) border border-(--border) rounded px-1">{t(`variables.source.${source}`)}</span>
         <span className="text-[10px] text-(--text-dim) border border-(--border) rounded px-1">{t(`variables.origin.${origin}`)}</span>
         <div className="ml-auto flex items-center gap-2">
@@ -257,6 +288,7 @@ export function VariableCardEditor({
         </div>
       </div>
       {msg && <div className="text-[11px] text-(--text-dim)">{msg}</div>}
+      {kindSwitched && <div className="text-[11px] text-(--warn)">{t('variables.kind.switched')}</div>}
 
       {/* 定义区 */}
       <div className="border border-(--border) rounded-[10px] bg-(--surface) px-3 py-2.5 space-y-2">
@@ -265,17 +297,35 @@ export function VariableCardEditor({
         <fieldset disabled={lockDef} className={lockDef ? 'opacity-60 space-y-2' : 'space-y-2'}>
           {isEnum ? (
             <>
-              <div className={row}>
-                <span className={lab}>{t('variables.def.enumValues')}</span>
-                <input className="ui-input flex-1" placeholder={t('variables.def.enumValues.ph')} value={d.valuesText} onChange={(e) => set({ valuesText: e.target.value })} />
+              <div className={`${row} items-start`}>
+                <span className={`${lab} pt-1`}>{t('variables.def.enumValues')}</span>
+                <div className="space-y-1">
+                  {d.values.map((v, i) => (
+                    <div key={i} className="flex items-center gap-1.5">
+                      <input
+                        className="ui-input w-48"
+                        placeholder={t('variables.def.value.ph')}
+                        value={v}
+                        onChange={(e) => set({ values: d.values.map((x, j) => (j === i ? e.target.value : x)) })}
+                      />
+                      <button className="text-(--text-dim) hover:text-(--crit) cursor-pointer text-xs" onClick={() => set({ values: d.values.filter((_, j) => j !== i) })}>✕</button>
+                    </div>
+                  ))}
+                  <Button size="sm" onClick={() => set({ values: [...d.values, ''] })}>{t('variables.def.values.add')}</Button>
+                  {!d.values.some((v) => v.trim()) && <div className="text-[11px] text-(--text-dim)">{t('variables.def.values.empty')}</div>}
+                </div>
               </div>
               <div className={row}>
                 <span className={lab}>{t('variables.def.enumBaseline')}</span>
                 <select className="ui-input" value={d.enumBaseline} onChange={(e) => set({ enumBaseline: e.target.value })}>
                   <option value="">{t('variables.def.enumBaseline.first')}</option>
-                  {parseValues(d.valuesText).map((v) => <option key={v} value={v}>{v}</option>)}
+                  {d.values.map((v) => v.trim()).filter(Boolean).map((v) => <option key={v} value={v}>{v}</option>)}
                 </select>
-                <Checkbox checked={d.freeText} onChange={(freeText) => set({ freeText })}><span className="text-xs" title={t('variables.def.freeText.title')}>{t('variables.def.freeText')}</span></Checkbox>
+                {d.values.some((v) => v.trim()) ? (
+                  <Checkbox checked={d.freeText} onChange={(freeText) => set({ freeText })}><span className="text-xs" title={t('variables.def.freeText.title')}>{t('variables.def.freeText')}</span></Checkbox>
+                ) : (
+                  <span className="text-xs text-(--text-dim)" title={t('variables.def.freeText.title')}>{t('variables.def.freeText.forced')}</span>
+                )}
               </div>
             </>
           ) : isDerived ? (
@@ -418,14 +468,14 @@ export function VariableCardEditor({
       <div className="space-y-2">
         <div className="flex items-center gap-2">
           <span className="text-[11px] text-(--text-dim) tracking-wide">{t('variables.bands.header')}</span>
-          <span className="text-[11px] text-(--text-dim)">{isEnum ? t('variables.bands.enumHint', { n: parseValues(d.valuesText).length }) : t('variables.bands.rangeHint', { lo: range[0], hi: range[1] })}</span>
+          <span className="text-[11px] text-(--text-dim)">{isEnum ? t('variables.bands.enumHint', { n: d.values.filter((v) => v.trim()).length }) : t('variables.bands.rangeHint', { lo: d.min, hi: d.max })}</span>
           {!isEnum && <Button size="sm" icon="ri-add-line" className="ml-auto" onClick={addBand}>{t('variables.bands.add')}</Button>}
         </div>
 
         {/* 文本卡：值签片 */}
         {isEnum && (
           <div className="flex flex-wrap items-center gap-1.5">
-            {parseValues(d.valuesText).map((v) => {
+            {[...new Set(d.values.map((v) => v.trim()).filter(Boolean))].map((v) => {
               const bi = d.bands.findIndex((b) => b.value === v);
               const on = bi >= 0 && bi === bandIdx;
               return (
@@ -447,11 +497,11 @@ export function VariableCardEditor({
         {/* 数值卡：标尺 + 试值 */}
         {!isEnum && (
           <>
-            <Ruler bands={d.bands} range={range} selIdx={bandIdx} hitIdx={tryV === null ? -1 : hitIdx} readOnly={false} onSelect={setBandIdx} onChange={setBands} />
+            <Ruler bands={d.bands} range={[d.min, d.max]} selIdx={bandIdx} hitIdx={tryV === null ? -1 : hitIdx} readOnly={false} onSelect={setBandIdx} onChange={setBands} />
             <div className="flex items-center gap-2">
               <span className="text-[11px] text-(--text-dim) shrink-0">{t('bridge.tryValue')}</span>
-              <input type="range" className="flex-1 accent-(--good)" min={range[0]} max={range[1]} step={range[1] - range[0] <= 1 ? 0.01 : 1} value={tryValue} onChange={(e) => setTryV(Number(e.target.value))} />
-              <span className="w-12 text-right tabular-nums text-xs" style={{ color: 'var(--good)' }}>{range[1] - range[0] <= 1 ? tryValue.toFixed(2) : Math.round(tryValue)}</span>
+              <input type="range" className="flex-1 accent-(--good)" min={d.min} max={d.max} step={d.max - d.min <= 1 ? 0.01 : 1} value={tryValue} onChange={(e) => setTryV(Number(e.target.value))} />
+              <span className="w-12 text-right tabular-nums text-xs" style={{ color: 'var(--good)' }}>{d.max - d.min <= 1 ? tryValue.toFixed(2) : Math.round(tryValue)}</span>
               <span className="text-[11px] text-(--text-dim)">{t('bridge.tryHint')}</span>
             </div>
           </>

@@ -117,14 +117,15 @@ try {
   // ---- 5) 枚举卡（docs/m5-enum-params.md）：一卡一文件写 variables/ ----
   writeFileSync(path.join(varsDir, '当前着装.json'), JSON.stringify({ kind: 'enum', values: ['常服', '旗袍', '浴衣'], baseline: '常服', llmAdjustable: true, updateHint: '她换了场合才更新。' }), 'utf-8');
   writeFileSync(path.join(varsDir, '近况.json'), JSON.stringify({ kind: 'enum', values: ['备考'], freeText: true, llmAdjustable: true }), 'utf-8');
-  writeFileSync(path.join(varsDir, '坏枚举.json'), JSON.stringify({ kind: 'enum', values: [] }), 'utf-8');
+  writeFileSync(path.join(varsDir, '开放文本.json'), JSON.stringify({ kind: 'enum', values: [] }), 'utf-8');
   const tuning3 = new TuningService(dataDir);
   tuning3.load(WORLD);
   const HANDLE3 = 'param_test3';
   const view3 = tuning3.viewFor(HANDLE3);
   ok(view3.get('当前着装')?.kind === 'enum' && view3.get('当前着装')?.enumDefault === '常服', '枚举卡解析（kind + 初始值）');
-  ok(!view3.has('坏枚举'), '候选值为空的枚举卡被忽略');
-  ok(view3.enums().length === 2 && !view3.cumulative().some((m) => m.kind === 'enum'), '枚举不混进累积/派生清单');
+  const openText = view3.get('开放文本');
+  ok(openText?.kind === 'enum' && openText.freeText === true && openText.enumDefault === '', '无候选值的文本卡 = 开放文本（自动自由填、初始值空）');
+  ok(view3.enums().length === 3 && !view3.cumulative().some((m) => m.kind === 'enum'), '枚举不混进累积/派生清单');
 
   const e3 = new EntityRegistry().register(
     { userId: '9103', displayName: '测试3', profile: { ...profile, userId: 9103, handle: HANDLE3, drivingMode: 'half_llm' } },

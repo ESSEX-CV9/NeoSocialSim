@@ -224,11 +224,24 @@ function VarRow({ v, hasOverride, logOpen, handle, onSet, onEdit, onToggleLog }:
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-(--text-dim) text-[11px] w-24 shrink-0 truncate" title={v.key}>{v.displayName}</span>
         {isEnum ? (
-          <select className="ui-input" value={shown} disabled={saving}
-            onChange={(e) => { setSaving(true); setErr(null); void onSet(v.key, e.target.value).then((er) => setErr(er)).finally(() => setSaving(false)); }}>
-            {(v.values ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
-            {shown && !(v.values ?? []).includes(shown) && <option value={shown}>{shown}</option>}
-          </select>
+          (v.values ?? []).length ? (
+            <select className="ui-input" value={shown} disabled={saving}
+              onChange={(e) => { setSaving(true); setErr(null); void onSet(v.key, e.target.value).then((er) => setErr(er)).finally(() => setSaving(false)); }}>
+              {(v.values ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+              {shown && !(v.values ?? []).includes(shown) && <option value={shown}>{shown}</option>}
+            </select>
+          ) : (
+            <>
+              <input className="ui-input w-44" value={val} disabled={saving} placeholder={t('npc.vars.freeText.ph')}
+                onChange={(e) => { setVal(e.target.value); setErr(null); }} />
+              {val.trim() !== shown && (
+                <Button size="sm" icon="ri-check-line" disabled={saving || !val.trim()}
+                  onClick={() => { setSaving(true); void onSet(v.key, val.trim()).then((e2) => setErr(e2)).finally(() => setSaving(false)); }}>
+                  {t('npc.vars.write')}
+                </Button>
+              )}
+            </>
+          )
         ) : (
           <>
             <input className="ui-input w-20" value={val} disabled={!editable} onChange={(e) => { setVal(e.target.value); setErr(null); }} />
