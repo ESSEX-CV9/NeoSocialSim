@@ -21,10 +21,10 @@ export interface ParamMeta {
   name: string;
   /** 显示名（中文，面板与公式书写用，可改）；缺省 = name。 */
   displayName: string;
-  /** 取值范围 [lo, hi]，所有写入后夹取到此区间。 */
+  /** 取值范围 [lo, hi]，所有写入后夹取到此区间（枚举型无意义，为 [0,0] 占位）。 */
   range: [number, number];
-  /** 累积型=有自存值、随时间/事件变；派生型=每 tick 由公式现算、不持久。 */
-  kind: 'cumulative' | 'derived';
+  /** 累积型=有自存值、随时间/事件变；派生型=每 tick 由公式现算、不持久；枚举型=文本档（docs/m5-enum-params.md）。 */
+  kind: 'cumulative' | 'derived' | 'enum';
   /** 基线：evalDerive 对象式规则（base+Σ系数×persona细项）、常数，或受限算式字符串（可 {引用} 其他参数/信号）。供 init 与 linear/ease 回归目标。 */
   baseline?: Record<string, number> | number | string;
   /** 自衰减/动态方式（仅累积型）。 */
@@ -37,6 +37,14 @@ export interface ParamMeta {
   amplitudeLadder?: Record<string, number>;
   /** 状态档：上行桥把「爆棚/扫地」等极端档直接拽到某值。 */
   stateAnchors?: Record<string, number>;
+  /** 枚举型：候选值闭集（回写只能从中选，除非 freeText）。 */
+  values?: string[];
+  /** 枚举型：初始值（缺省 = values[0]）。 */
+  enumDefault?: string;
+  /** 枚举型：true = 回写可自由填新文本（候选集仅作提示）。 */
+  freeText?: boolean;
+  /** 枚举型：作者写的更新规则，逐字进回写 agent 的可调参数行。 */
+  updateHint?: string;
 }
 
 function asNumberPair(v: unknown, fallback: [number, number]): [number, number] {
@@ -56,7 +64,37 @@ function parseDecay(v: unknown): DecaySpec {
   return { mode: 'none' };
 }
 
+/** 枚举型解析：候选值必给且非空，初始值须在候选集（freeText 放宽）；数值专属字段忽略并告警。 */
+function parseEnumMeta(name: string, raw: Record<string, unknown>): ParamMeta | null {
+  const values = Array.isArray(raw.values)
+    ? [...new Set((raw.values as unknown[]).filter((v): v is string => typeof v === 'string' && !!v.trim()).map((v) => v.trim()))]
+    : [];
+  if (!values.length) {
+    logger.warn(`ParamRegistry: 枚举参数 '${name}' 候选值为空，忽略该参数`);
+    return null;
+  }
+  const freeText = raw.freeText === true;
+  const rawDefault = typeof raw.baseline === 'string' ? raw.baseline.trim() : '';
+  const enumDefault = rawDefault && (freeText || values.includes(rawDefault)) ? rawDefault : values[0]!;
+  if (raw.formula || raw.decay || raw['幅度梯子'] || raw['状态档']) {
+    logger.warn(`ParamRegistry: 枚举参数 '${name}' 带数值专属字段（formula/decay/档位），已忽略`);
+  }
+  return {
+    name,
+    displayName: typeof raw.displayName === 'string' && raw.displayName.trim() ? raw.displayName.trim() : name,
+    range: [0, 0],
+    kind: 'enum',
+    decay: { mode: 'none' },
+    llmAdjustable: raw.llmAdjustable === true,
+    values,
+    enumDefault,
+    freeText,
+    ...(typeof raw.updateHint === 'string' && raw.updateHint.trim() ? { updateHint: raw.updateHint.trim() } : {}),
+  };
+}
+
 function parseMeta(name: string, raw: Record<string, unknown>): ParamMeta | null {
+  if (raw.kind === 'enum') return parseEnumMeta(name, raw);
   const kind = raw.kind === 'derived' ? 'derived' : 'cumulative';
   const meta: ParamMeta = {
     name,
@@ -103,7 +141,12 @@ export class ParamRegistry {
     // 求值上下文只认稳定键。别名表 = 参数（键+显示名）+ 性格细项 + 计数信号。
     const alias = new Map<string, string>();
     for (const { key, zh } of [...TRAIT_NAMES, ...SIGNAL_NAMES]) { alias.set(key, key); alias.set(zh, key); }
-    for (const m of this.metas) { alias.set(m.name, m.name); alias.set(m.displayName, m.name); }
+    // 枚举参数不进别名表：公式引用枚举参数按未知引用对待（值是文本，进不了数值算式）。
+    for (const m of this.metas) {
+      if (m.kind === 'enum') continue;
+      alias.set(m.name, m.name);
+      alias.set(m.displayName, m.name);
+    }
     const normalize = (expr: string): string =>
       expr.replace(/\{([^}]*)\}/g, (whole, t: string) => {
         const k = alias.get(t.trim());
@@ -121,4 +164,5 @@ export class ParamRegistry {
   names(): string[] { return this.metas.map((m) => m.name); }
   cumulative(): ParamMeta[] { return this.metas.filter((m) => m.kind === 'cumulative'); }
   derived(): ParamMeta[] { return this.metas.filter((m) => m.kind === 'derived'); }
+  enums(): ParamMeta[] { return this.metas.filter((m) => m.kind === 'enum'); }
 }

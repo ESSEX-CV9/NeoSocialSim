@@ -16,7 +16,15 @@ interface DefState {
   displayName: string;
   min: number;
   max: number;
-  kind: 'cumulative' | 'derived';
+  kind: 'cumulative' | 'derived' | 'enum';
+  /** 枚举型：候选值（逗号分隔文本形态编辑）。 */
+  values: string;
+  /** 枚举型：初始值。 */
+  enumBaseline: string;
+  /** 枚举型：允许回写自由填新文本。 */
+  freeText: boolean;
+  /** 枚举型：作者更新规则（逐字进回写 agent 的参数行）。 */
+  updateHint: string;
   /** 起始值/基线：数字或算式字符串；线性规则对象暂不面板编辑（rule 非空时只读展示）。 */
   baseline: string;
   baselineRule: boolean;
@@ -43,11 +51,18 @@ function toState(key: string, merged: RawEntry): DefState {
   const rawFormula = typeof merged.formula === 'string' ? merged.formula : '';
   const { expr, unit } = unwrapRate(rawFormula);
   const baseline = merged.baseline;
+  const enumValues = Array.isArray(merged.values)
+    ? (merged.values as unknown[]).filter((v): v is string => typeof v === 'string')
+    : [];
   return {
     displayName: typeof merged.displayName === 'string' ? merged.displayName : key,
     min: range[0] ?? 0,
     max: range[1] ?? 100,
-    kind: merged.kind === 'derived' ? 'derived' : 'cumulative',
+    kind: merged.kind === 'derived' ? 'derived' : merged.kind === 'enum' ? 'enum' : 'cumulative',
+    values: enumValues.join('，'),
+    enumBaseline: merged.kind === 'enum' && typeof baseline === 'string' ? baseline : '',
+    freeText: merged.freeText === true,
+    updateHint: typeof merged.updateHint === 'string' ? merged.updateHint : '',
     baseline: typeof baseline === 'number' ? String(baseline) : typeof baseline === 'string' ? baseline : '',
     baselineRule: !!baseline && typeof baseline === 'object',
     decayMode: decay.mode === 'linear' || decay.mode === 'ease' || decay.mode === 'builtin' ? decay.mode : 'none',
@@ -61,8 +76,28 @@ function toState(key: string, merged: RawEntry): DefState {
   };
 }
 
+function parseEnumValues(text: string): string[] {
+  return [...new Set(text.split(/[,，、]/).map((v) => v.trim()).filter(Boolean))];
+}
+
 function toEntry(s: DefState, existing: RawEntry): RawEntry {
+  // 枚举型：整条重建（不带数值专属字段，服务端会拒它们）。
+  if (s.kind === 'enum') {
+    const values = parseEnumValues(s.values);
+    return {
+      displayName: s.displayName.trim(),
+      kind: 'enum',
+      values,
+      baseline: s.enumBaseline.trim() || values[0] || '',
+      ...(s.freeText ? { freeText: true } : {}),
+      llmAdjustable: s.llm,
+      ...(s.updateHint.trim() ? { updateHint: s.updateHint.trim() } : {}),
+    };
+  }
   const entry: RawEntry = { ...existing };
+  delete entry.values;
+  delete entry.freeText;
+  delete entry.updateHint;
   entry.displayName = s.displayName.trim();
   entry.range = [s.min, s.max];
   entry.kind = s.kind;
@@ -158,6 +193,7 @@ export function DefCard({
 
   const set = (p: Partial<DefState>): void => setS((prev) => ({ ...prev, ...p }));
   const derived = s.kind === 'derived';
+  const isEnum = s.kind === 'enum';
 
   async function save(): Promise<void> {
     setBusy(true);
@@ -188,13 +224,15 @@ export function DefCard({
   const decayDigest = s.decayMode === 'builtin'
     ? t('bridge.digest.builtin', { dyn: s.builtinDynamic })
     : s.decayMode === 'none' ? t('bridge.digest.noSelfChange') : t('bridge.digest.fallBaseline');
-  const digest = derived
-    ? t('bridge.digest.derived')
-    : t('bridge.digest.cumulative', {
-        decay: decayDigest,
-        formula: s.formula ? t('bridge.digest.plusFormula') : '',
-        llm: s.llm ? t('bridge.digest.llmOn', { n: s.anchors.length }) : t('bridge.digest.llmOff'),
-      });
+  const digest = isEnum
+    ? t('bridge.digest.enum', { n: parseEnumValues(s.values).length, llm: s.llm ? t('bridge.digest.llmOn', { n: 0 }) : t('bridge.digest.llmOff') })
+    : derived
+      ? t('bridge.digest.derived')
+      : t('bridge.digest.cumulative', {
+          decay: decayDigest,
+          formula: s.formula ? t('bridge.digest.plusFormula') : '',
+          llm: s.llm ? t('bridge.digest.llmOn', { n: s.anchors.length }) : t('bridge.digest.llmOff'),
+        });
 
   const row = 'flex items-center gap-2 flex-wrap';
   const lab = 'w-24 shrink-0 text-[11px] text-(--text-dim)';
@@ -213,20 +251,57 @@ export function DefCard({
           <div className={row}>
             <span className={lab}>{t('bridge.def.nameRange')}</span>
             <input className="ui-input w-32" value={s.displayName} onChange={(e) => set({ displayName: e.target.value })} />
-            <input className="ui-input w-18" type="number" value={s.min} onChange={(e) => set({ min: Number(e.target.value) })} /> ~
-            <input className="ui-input w-18" type="number" value={s.max} onChange={(e) => set({ max: Number(e.target.value) })} />
+            {!isEnum && (
+              <>
+                <input className="ui-input w-18" type="number" value={s.min} onChange={(e) => set({ min: Number(e.target.value) })} /> ~
+                <input className="ui-input w-18" type="number" value={s.max} onChange={(e) => set({ max: Number(e.target.value) })} />
+              </>
+            )}
           </div>
           <div className={row}>
             <span className={lab}>{t('bridge.def.kind')}</span>
             <label className="text-xs flex items-center gap-1">
-              <input type="radio" className="accent-(--accent)" checked={!derived} onChange={() => set({ kind: 'cumulative' })} /> {t('bridge.def.kind.cumulative')}
+              <input type="radio" className="accent-(--accent)" checked={s.kind === 'cumulative'} onChange={() => set({ kind: 'cumulative' })} /> {t('bridge.def.kind.cumulative')}
             </label>
             <label className="text-xs flex items-center gap-1">
               <input type="radio" className="accent-(--accent)" checked={derived} onChange={() => set({ kind: 'derived' })} /> {t('bridge.def.kind.derived')}
             </label>
+            <label className="text-xs flex items-center gap-1" title={t('bridge.def.kind.enumTitle')}>
+              <input type="radio" className="accent-(--accent)" checked={isEnum} onChange={() => set({ kind: 'enum' })} /> {t('bridge.def.kind.enum')}
+            </label>
           </div>
 
-          {derived ? (
+          {isEnum ? (
+            <>
+              <div className={row}>
+                <span className={lab}>{t('bridge.def.enumValues')}</span>
+                <input className="ui-input flex-1" placeholder={t('bridge.def.enumValues.ph')} value={s.values}
+                  onChange={(e) => set({ values: e.target.value })} />
+              </div>
+              <div className={row}>
+                <span className={lab}>{t('bridge.def.enumBaseline')}</span>
+                <select className="ui-input" value={s.enumBaseline} onChange={(e) => set({ enumBaseline: e.target.value })}>
+                  <option value="">{t('bridge.def.enumBaseline.first')}</option>
+                  {parseEnumValues(s.values).map((v) => <option key={v} value={v}>{v}</option>)}
+                </select>
+                <Checkbox checked={s.freeText} onChange={(freeText) => set({ freeText })}>
+                  <span className="text-xs" title={t('bridge.def.freeText.title')}>{t('bridge.def.freeText')}</span>
+                </Checkbox>
+              </div>
+              <div className={row}>
+                <span className={lab}>{t('bridge.def.llmAdjustable')}</span>
+                <Checkbox checked={s.llm} onChange={(llm) => set({ llm })}>
+                  <span className="text-xs">{t('bridge.def.llmAdjustable.desc')}</span>
+                </Checkbox>
+              </div>
+              <div className={`${row} items-start`}>
+                <span className={`${lab} pt-1`}>{t('bridge.def.updateHint')}</span>
+                <textarea className="ui-input flex-1 min-h-14" placeholder={t('bridge.def.updateHint.ph')} value={s.updateHint}
+                  onChange={(e) => set({ updateHint: e.target.value })} />
+              </div>
+              <div className="text-[11px] text-(--text-dim) ml-26">{t('bridge.def.enumNote')}</div>
+            </>
+          ) : derived ? (
             <>
               <div className={row}>
                 <span className={lab}>{t('bridge.def.computeFormula')}</span>

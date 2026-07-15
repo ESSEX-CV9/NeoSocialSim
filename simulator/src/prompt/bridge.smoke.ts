@@ -219,6 +219,24 @@ try {
   const names = opts.map((o) => o.param);
   ok(names.includes('valence') && names.includes('confidence') && !names.includes('energy'), `操作闭集只含 llmAdjustable 参数（${names.join(',')}）`);
   ok(opts.find((o) => o.param === 'valence')?.levels.includes('中') === true, 'valence 开放「中」幅度档');
+
+  // ---- 枚举参数下行桥（docs/m5-enum-params.md §6）：命中值注入作者段、没写的值静默 ----
+  writeFileSync(path.join(worldDir, 'params.json'), JSON.stringify({
+    params: { 当前着装: { kind: 'enum', values: ['常服', '浴衣'], baseline: '常服', llmAdjustable: true } },
+  }), 'utf-8');
+  writeFileSync(path.join(worldDir, 'persona-overrides.json'), JSON.stringify({
+    [HANDLE]: { mood: { 当前着装: [{ value: '浴衣', name: '泡汤中', behavior: '你现在穿着温泉浴衣，提到自己形象时照此描述。' }] } },
+  }), 'utf-8');
+  const tuningE = new TuningService(dataDir);
+  tuningE.load(WORLD);
+  const eE = new EntityRegistry().register({ userId: '7001', displayName: 'Aeri', profile }, tuningE);
+  eE.vars['当前着装'] = '浴衣';
+  const pE = buildPersonaPrompt(dataDir, WORLD, eE, '发一条顶层帖', tuningE);
+  const enumSec = pE.sections.find((s) => s.source.startsWith('persona 分档 enum.'));
+  ok(!!enumSec && enumSec.title === '当前着装·泡汤中' && enumSec.text.includes('温泉浴衣'), '枚举命中值的作者段进人设卡（标题=显示名·档名）');
+  eE.vars['当前着装'] = '常服';
+  const pE2 = buildPersonaPrompt(dataDir, WORLD, eE, '发一条顶层帖', tuningE);
+  ok(!pE2.sections.some((s) => s.source.startsWith('persona 分档 enum.')), '没写提示词段的值命中时静默不注入');
 } finally {
   rmSync(worldDir, { recursive: true, force: true });
 }

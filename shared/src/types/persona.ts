@@ -39,6 +39,8 @@ export interface NpcFewshotRow {
 export interface PersonaBand {
   min?: number;
   max?: number;
+  /** 枚举形态（docs/m5-enum-params.md §6）：当前文本值全等此值即命中；与 min/max 互斥（枚举参数没有数值区间）。 */
+  value?: string;
   /** 档名（作者给这一档起的名，标尺与提示词标题用）。 */
   name?: string;
   /** 行为指导：此档下怎么说话、在乎什么、对何刺激如何反应、避开什么。写满写具体，非一句话。 */
@@ -81,9 +83,15 @@ export type PersonaOverrides = Record<string, PersonaOverride>;
 /** 给定数值命中第一条满足 min/max 的档，返回该档（模拟器组装提示词、编辑器实时提示共用）。 */
 export function pickBand(value: number, bands: PersonaBand[] | undefined): PersonaBand | undefined {
   for (const b of bands ?? []) {
+    if (b.value !== undefined) continue; // 枚举档不参与数值命中
     if (b.min !== undefined && value < b.min) continue;
     if (b.max !== undefined && value > b.max) continue;
     return b;
   }
   return undefined;
+}
+
+/** 枚举参数命中：当前文本值全等某档的 value 即命中；没写该值的档 = 不注入（静默）。 */
+export function pickEnumBand(value: string, bands: PersonaBand[] | undefined): PersonaBand | undefined {
+  return (bands ?? []).find((b) => b.value !== undefined && b.value === value);
 }

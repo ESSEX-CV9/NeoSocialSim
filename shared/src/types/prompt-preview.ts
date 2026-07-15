@@ -20,25 +20,30 @@ export interface PromptSection {
 /** 下行桥分档维度所属组：善恶秩序双轴 / 派生性格细项 / 运行时心情参数。 */
 export type PersonaDimGroup = 'alignment' | 'traits' | 'mood';
 
-/** 一个维度里的一档（供面板画分档标尺并高亮命中档）。min/max 缺省表示该侧不限。 */
+/** 一个维度里的一档（供面板画分档标尺并高亮命中档）。min/max 缺省表示该侧不限；枚举维度用 value。 */
 export interface PersonaDimBand {
   min?: number;
   max?: number;
+  /** 枚举维度：此档对应的候选文本值。 */
+  value?: string;
   /** 当前（假想）值是否命中此档。 */
   hit: boolean;
 }
 
-/** 一个可拨的下行桥维度：当前值 + 滑块范围 + 分档（用于标尺与命中高亮）。 */
+/** 一个可拨的下行桥维度：当前值 + 滑块范围 + 分档（用于标尺与命中高亮）。枚举维度拨杆是下拉（values）。 */
 export interface PersonaDim {
   group: PersonaDimGroup;
   /** 稳定键（引擎键）。 */
   name: string;
   /** 中文显示名（面板显示用；缺省回落 name）。 */
   zh?: string;
-  /** 当前（假想）值。 */
-  value: number;
-  /** 滑块范围 [lo, hi]。 */
+  /** 当前（假想）值（枚举维度为文本值）。 */
+  value: number | string;
+  /** 滑块范围 [lo, hi]（枚举维度无意义，给 [0,0]）。 */
   range: [number, number];
+  /** 枚举维度标记 + 候选值（面板画下拉）。 */
+  kind?: 'enum';
+  values?: string[];
   /** 该维度按顺序的分档；无下行桥配置档时为空数组。 */
   bands: PersonaDimBand[];
 }
@@ -52,8 +57,8 @@ export interface PromptPreviewRequest {
   handle: string;
   /** 本次任务，缺省「发一条顶层帖」。 */
   task?: string;
-  /** 假想参数值覆盖：维度名 → 值（如 { valence: -40, confidence: 80 }）。 */
-  overrides?: Record<string, number>;
+  /** 假想参数值覆盖：维度名 → 值（如 { valence: -40, confidence: 80 }；枚举参数为文本值）。 */
+  overrides?: Record<string, number | string>;
 }
 
 /** 预览响应：拼好的完整提示词 + 逐块明细 + 各可拨维度（滑块与标尺用）。 */

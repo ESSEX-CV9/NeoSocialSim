@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { pickBand, ALIGNMENT_NAMES, TRAIT_NAMES, REL_NAMES, type AgentPromptOverride, type BandExample, type BandExampleGenre, type NpcFewshotRow, type PersonaBand, type PersonaDim, type PersonaDimGroup, type PersonaOverride, type PersonaOverrides, type PersonaPromptConfig, type PromptSection } from '@socialsim/shared';
+import { pickBand, pickEnumBand, ALIGNMENT_NAMES, TRAIT_NAMES, REL_NAMES, type AgentPromptOverride, type BandExample, type BandExampleGenre, type NpcFewshotRow, type PersonaBand, type PersonaDim, type PersonaDimGroup, type PersonaOverride, type PersonaOverrides, type PersonaPromptConfig, type PromptSection } from '@socialsim/shared';
 import type { Entity } from '../ecs/types.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import { TRAIT_MAX } from '../ecs/derive-npc.js';
@@ -324,6 +324,26 @@ export function buildPersonaPrompt(
     }
   }
 
+  // 2a) 枚举参数命中段（docs/m5-enum-params.md §6）：当前文本值全等某档 value 即注入；没写该值的档静默不注入。
+  {
+    const moodMerged = mergeGroup(global.mood, ov.mood);
+    for (const meta of params.enums()) {
+      const value = entity.vars[meta.name] ?? meta.enumDefault ?? '';
+      const band = pickEnumBand(value, moodMerged[meta.name]);
+      if (!band) continue;
+      const zh = meta.displayName ?? meta.name;
+      blocks.push(blk(
+        `rp.band.enum.${meta.name}`,
+        band.name?.trim() ? `${zh}·${band.name.trim()}` : zh,
+        'dynamic',
+        renderBand(band),
+        'current_state',
+        `persona 分档 enum.${meta.name}（值「${value}」）`,
+      ));
+      for (const ex of band.examples ?? []) bandExamples.push(ex);
+    }
+  }
+
   // 2b) 关系下行桥（设计 m5-npc-state-machine 关系阶段化·叙事面）：只在有对象的动作（回复/引用）参与。
   // 三层落点顺位：指定对象（npcs/<handle>/relations/<对方handle>.json）→ 角色对任何人（persona-overrides.rel）
   // → 全局通用（persona-prompt.rel）。层内按值命中档，档位缺口回落下一层。
@@ -496,6 +516,23 @@ export function describePersonaDims(dataDir: string, worldId: string, entity: En
       hit: b === hitBand,
     }));
     dims.push({ group: 'mood', name: meta.name, zh: meta.displayName ?? meta.name, value, range: meta.range, bands });
+  }
+  // 枚举参数维度（docs/m5-enum-params.md §8）：拨杆是下拉（values），分档按值全等命中。
+  for (const meta of params.enums()) {
+    if (seen.has(meta.name)) continue;
+    const value = entity.vars[meta.name] ?? meta.enumDefault ?? '';
+    const bandDefs = (moodBands[meta.name] ?? []).filter((b) => b.value !== undefined);
+    const hitBand = pickEnumBand(value, bandDefs);
+    dims.push({
+      group: 'mood',
+      name: meta.name,
+      zh: meta.displayName ?? meta.name,
+      value,
+      range: [0, 0],
+      kind: 'enum',
+      values: meta.values ?? [],
+      bands: bandDefs.map((b) => ({ value: b.value!, hit: b === hitBand })),
+    });
   }
   return dims;
 }

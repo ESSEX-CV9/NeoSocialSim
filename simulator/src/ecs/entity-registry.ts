@@ -55,6 +55,7 @@ export class EntityRegistry {
       recentEvents: [],
       scheduleOverride: null,
       recentForms: [],
+      vars: {},
       flags: emptyRuntimeFlags(),
     };
     this.entities.set(account.userId, entity);

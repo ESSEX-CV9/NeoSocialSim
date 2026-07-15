@@ -51,7 +51,7 @@ export function BandEditor({
           onChange={(e) => patch({ name: e.target.value || undefined })}
         />
         <span className="text-(--text-dim) text-xs tabular-nums">
-          {band.min ?? '−∞'} ~ {band.max ?? '+∞'}
+          {band.value !== undefined ? `= ${band.value}` : `${band.min ?? '−∞'} ~ ${band.max ?? '+∞'}`}
         </span>
         <Button size="sm" className="ml-auto" onClick={onDelete} title={t('bridge.band.delete.title')}>{t('bridge.band.delete')}</Button>
       </div>

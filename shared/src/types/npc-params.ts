@@ -9,11 +9,14 @@ export interface NpcParamValue {
   /** 稳定键（params.json 的键）。 */
   name: string;
   displayName: string;
-  /** 运行现值；实体尚未初始化该参数时为 null。 */
-  value: number | null;
+  /** 运行现值；实体尚未初始化该参数时为 null。枚举型为文本值。 */
+  value: number | string | null;
+  /** 数值范围（枚举型给 [0,0] 占位）。 */
   range: [number, number];
-  /** cumulative=累积型（可手改）/ derived=派生型（值由公式算出，不可直接改）。 */
-  kind: 'cumulative' | 'derived';
+  /** cumulative=累积型（可手改）/ derived=派生型（公式现算，不可直接改）/ enum=枚举型（文本档，docs/m5-enum-params.md）。 */
+  kind: 'cumulative' | 'derived' | 'enum';
+  /** 枚举型的候选值（面板画下拉）。 */
+  values?: string[];
   llmAdjustable: boolean;
 }
 
@@ -35,12 +38,13 @@ export interface NpcParamsResponse {
 export interface NpcParamSetRequest {
   handle: string;
   name: string;
-  value: number;
+  /** 数值参数为数字；枚举参数为文本值（须在候选集内，除非该参数开了自由填）。 */
+  value: number | string;
 }
 
 export interface NpcParamSetResponse {
   ok: boolean;
-  /** 实际写入值（夹取到参数范围后）。 */
-  value?: number;
+  /** 实际写入值（数值夹取到参数范围后；枚举为写入的文本值）。 */
+  value?: number | string;
   error?: string;
 }

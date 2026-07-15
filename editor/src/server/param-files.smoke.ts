@@ -57,6 +57,17 @@ async function run(): Promise<void> {
   const v3 = await deleteWorldParam(dataDir, WORLD, 'valence');
   ok(!('valence' in v3.world) && 'sponsorPressure' in v3.world, '删世界级覆盖（回落全局），自定义参数保留');
 
+  // ---- 枚举参数校验（docs/m5-enum-params.md §3）----
+  const ev1 = await writeWorldParam(dataDir, WORLD, 'currentOutfit', {
+    displayName: '当前着装', kind: 'enum', values: ['常服', '浴衣'], baseline: '常服', llmAdjustable: true, updateHint: '换场合才更新',
+  });
+  ok('currentOutfit' in ev1.world, '写枚举参数（候选值+初始值+更新规则）');
+  await throws(() => writeWorldParam(dataDir, WORLD, 'enumBad1', { displayName: '坏枚举一', kind: 'enum', values: [] }), '候选值', '拒绝空候选值');
+  await throws(() => writeWorldParam(dataDir, WORLD, 'enumBad2', { displayName: '坏枚举二', kind: 'enum', values: ['a', 'a'] }), '重复', '拒绝候选值重复');
+  await throws(() => writeWorldParam(dataDir, WORLD, 'enumBad3', { displayName: '坏枚举三', kind: 'enum', values: ['a'], baseline: 'b' }), '不在候选集', '拒绝初始值不在候选集');
+  await throws(() => writeWorldParam(dataDir, WORLD, 'enumBad4', { displayName: '坏枚举四', kind: 'enum', values: ['a'], formula: '1' }), '不支持', '拒绝枚举参数带数值专属字段');
+  await throws(() => writeWorldParam(dataDir, WORLD, 'refEnum', { displayName: '引枚举', formula: '{当前着装} * 2' }), '未知引用', '数值公式引用枚举参数按未知引用拒绝');
+
   // ---- 关系档 ----
   const r0 = await readRelations(dataDir, WORLD, 'aeri');
   ok(Object.keys(r0).length === 0, '无关系目录 → 空表');

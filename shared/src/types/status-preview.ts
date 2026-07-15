@@ -9,16 +9,20 @@
 
 // ─── 上行桥操作类型（Status agent 产出 → 上行桥翻成数值）───
 
-/** Status agent 对参数发出的一条粗粒度操作。两种形态：增量（在当前值上加减）或状态（直接拽到极端档）。 */
+/**
+ * Status agent 对参数发出的一条粗粒度操作。三种形态：增量（数值参数在当前值上加减）、
+ * 状态（数值参数直接拽到极端档）、设值（枚举参数设为某候选文本值，docs/m5-enum-params.md）。
+ */
 export type ParamOp =
   | { param: string; kind: 'delta'; level: string; direction: 'up' | 'down' }
-  | { param: string; kind: 'state'; anchor: string };
+  | { param: string; kind: 'state'; anchor: string }
+  | { param: string; kind: 'set'; value: string };
 
-/** 一条操作被成功应用后的明细。 */
+/** 一条操作被成功应用后的明细（枚举参数的 before/after 是文本值）。 */
 export interface AppliedOp {
   param: string;
-  before: number;
-  after: number;
+  before: number | string;
+  after: number | string;
   note: string;
 }
 
@@ -78,8 +82,8 @@ export interface StatusPreviewRequest {
   handle: string;
   /** 发生的事（自然语言描述，交给 Status agent 判断）。 */
   event: string;
-  /** 可选：假想参数值覆盖（同正向预览的 overrides）。 */
-  overrides?: Record<string, number>;
+  /** 可选：假想参数值覆盖（同正向预览的 overrides；枚举参数为文本值）。 */
+  overrides?: Record<string, number | string>;
 }
 
 /** 反向预览响应：Status agent 产出的操作 + 应用结果。 */

@@ -34,7 +34,11 @@ and apply the adjustments with emit_param_ops.`, 'role'),
 - delta: move a parameter up or down by a coarse step (level) from its
   current value — the default for everyday events.
 - state: anchor a parameter to a named extreme, overwriting history —
-  reserve this for events that truly crush or elate.`, 'how_to_adjust'),
+  reserve this for events that truly crush or elate.
+- set: for text-state parameters (e.g. what she is currently wearing),
+  set the value directly. Each such parameter lists its allowed values
+  and an author-written rule for when to update; follow that rule, and
+  when unsure, leave it unchanged.`, 'how_to_adjust'),
     blk('rules', '规则', 'static',
       `- One call may adjust several parameters when the event touches several.
 - Small events leave small traces, and most ordinary interactions change
@@ -58,10 +62,27 @@ export function buildStatusSystem(ov?: AgentPromptOverride): string {
 function buildEmitTool(options: UpBridgeOption[]): ToolDefinition {
   const levels = [...new Set(options.flatMap((o) => o.levels))];
   const anchors = [...new Set(options.flatMap((o) => o.anchors))];
+  const hasEnum = options.some((o) => o.setValues);
+  // 空枚举数组不进 schema（只有文本参数的世界没有档位；只有数值参数的世界没有 set）。
+  const props: Record<string, unknown> = {
+    param: { type: 'string', enum: options.map((o) => o.param) },
+    kind: { type: 'string', enum: ['delta', 'state', ...(hasEnum ? ['set'] : [])] },
+  };
+  if (levels.length) {
+    props.level = { type: 'string', enum: levels, description: 'step size (when kind=delta)' };
+    props.direction = { type: 'string', enum: ['up', 'down'], description: 'which way to move (when kind=delta)' };
+  }
+  if (anchors.length) props.anchor = { type: 'string', enum: anchors, description: 'named extreme (when kind=state)' };
+  if (hasEnum) {
+    props.value = {
+      type: 'string',
+      description: 'target value (when kind=set); must be one of the values listed for that text-state parameter',
+    };
+  }
   return {
     name: 'emit_param_ops',
     description:
-      'Apply coarse adjustments to the character\'s parameters; one call may carry several ops. delta: direction + level, steps from the current value. state: anchor, overwrites to a named extreme.',
+      'Apply coarse adjustments to the character\'s parameters; one call may carry several ops. delta: direction + level, steps from the current value. state: anchor, overwrites to a named extreme. set: assign a text-state parameter to one of its listed values.',
     input_schema: {
       type: 'object',
       properties: {
@@ -69,13 +90,7 @@ function buildEmitTool(options: UpBridgeOption[]): ToolDefinition {
           type: 'array',
           items: {
             type: 'object',
-            properties: {
-              param: { type: 'string', enum: options.map((o) => o.param) },
-              kind: { type: 'string', enum: ['delta', 'state'] },
-              level: { type: 'string', enum: levels, description: 'step size (when kind=delta)' },
-              direction: { type: 'string', enum: ['up', 'down'], description: 'which way to move (when kind=delta)' },
-              anchor: { type: 'string', enum: anchors, description: 'named extreme (when kind=state)' },
-            },
+            properties: props,
             required: ['param', 'kind'],
           },
         },
@@ -103,6 +118,8 @@ export function parseParamOps(content: ContentBlock[]): ParamOp[] {
         ops.push({ param: o.param, kind: 'delta', level: o.level, direction: o.direction === 'down' ? 'down' : 'up' });
       } else if (o.kind === 'state' && typeof o.anchor === 'string') {
         ops.push({ param: o.param, kind: 'state', anchor: o.anchor });
+      } else if (o.kind === 'set' && typeof o.value === 'string') {
+        ops.push({ param: o.param, kind: 'set', value: o.value });
       }
     }
   }
@@ -136,6 +153,13 @@ export function buildStatusUserMessage(
   const paramLines = options.map((o) => {
     const def = params.get(o.param);
     const zh = def?.displayName ?? o.param;
+    // 枚举参数行：现值 + set 候选值 + 作者更新规则（docs/m5-enum-params.md §5）。
+    if (o.setValues) {
+      const curV = entity.vars[o.param] ?? def?.enumDefault ?? '';
+      const pool = o.freeText ? `${o.setValues.join('/')} (free text also allowed)` : o.setValues.join('/');
+      const hint = def?.updateHint ? `; when to update: ${def.updateHint}` : '';
+      return `- ${zh} (${o.param}): current "${curV}"; set one of: ${pool}${hint}`;
+    }
     const cur = entity.mood[o.param];
     const range = def?.range ? ` (range ${def.range[0]}..${def.range[1]})` : '';
     const curDesc = typeof cur === 'number' ? `current ${cur.toFixed(1)}${range}` : 'current value unknown';

@@ -12,16 +12,21 @@ export function NewParamModal({ onCreated, onClose }: { onCreated: (key: string)
   const [keyTouched, setKeyTouched] = useState(false);
   const [min, setMin] = useState(0);
   const [max, setMax] = useState(100);
-  const [kind, setKind] = useState<'cumulative' | 'derived'>('cumulative');
+  const [kind, setKind] = useState<'cumulative' | 'derived' | 'enum'>('cumulative');
+  const [valuesText, setValuesText] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const enumValues = valuesText.split(/[,，、]/).map((s) => s.trim()).filter(Boolean);
 
   async function create(): Promise<void> {
     setBusy(true);
     setErr(null);
-    const entry: Record<string, unknown> = kind === 'cumulative'
-      ? { displayName: name.trim(), range: [min, max], kind, baseline: min, decay: { mode: 'none' }, llmAdjustable: false }
-      : { displayName: name.trim(), range: [min, max], kind };
+    const entry: Record<string, unknown> = kind === 'enum'
+      ? { displayName: name.trim(), kind, values: enumValues, baseline: enumValues[0], llmAdjustable: true }
+      : kind === 'cumulative'
+        ? { displayName: name.trim(), range: [min, max], kind, baseline: min, decay: { mode: 'none' }, llmAdjustable: false }
+        : { displayName: name.trim(), range: [min, max], kind };
     try {
       const res = await api(`/api/params/${encodeURIComponent(key.trim())}`, 'PUT', entry);
       if (res.ok) onCreated(key.trim());
@@ -54,11 +59,6 @@ export function NewParamModal({ onCreated, onClose }: { onCreated: (key: string)
         </div>
         <div className="text-[11px] text-(--text-dim) ml-22">{t('bridge.newParam.idNote')}</div>
         <div className={row}>
-          <span className={lab}>{t('bridge.newParam.range')}</span>
-          <input className="ui-input w-20" type="number" value={min} onChange={(e) => setMin(Number(e.target.value))} /> ~
-          <input className="ui-input w-20" type="number" value={max} onChange={(e) => setMax(Number(e.target.value))} />
-        </div>
-        <div className={row}>
           <span className={lab}>{t('bridge.newParam.kind')}</span>
           <label className="text-xs flex items-center gap-1">
             <input type="radio" className="accent-(--accent)" checked={kind === 'cumulative'} onChange={() => setKind('cumulative')} /> {t('bridge.newParam.kind.cumulative')}
@@ -66,12 +66,28 @@ export function NewParamModal({ onCreated, onClose }: { onCreated: (key: string)
           <label className="text-xs flex items-center gap-1">
             <input type="radio" className="accent-(--accent)" checked={kind === 'derived'} onChange={() => setKind('derived')} /> {t('bridge.newParam.kind.derived')}
           </label>
+          <label className="text-xs flex items-center gap-1" title={t('bridge.newParam.kind.enumTitle')}>
+            <input type="radio" className="accent-(--accent)" checked={kind === 'enum'} onChange={() => setKind('enum')} /> {t('bridge.newParam.kind.enum')}
+          </label>
         </div>
-        <div className="text-[11px] text-(--text-dim) ml-22">{t('bridge.newParam.note')}</div>
+        {kind !== 'enum' && (
+          <div className={row}>
+            <span className={lab}>{t('bridge.newParam.range')}</span>
+            <input className="ui-input w-20" type="number" value={min} onChange={(e) => setMin(Number(e.target.value))} /> ~
+            <input className="ui-input w-20" type="number" value={max} onChange={(e) => setMax(Number(e.target.value))} />
+          </div>
+        )}
+        {kind === 'enum' && (
+          <div className={row}>
+            <span className={lab}>{t('bridge.newParam.values')}</span>
+            <input className="ui-input flex-1" placeholder={t('bridge.newParam.values.ph')} value={valuesText} onChange={(e) => setValuesText(e.target.value)} />
+          </div>
+        )}
+        <div className="text-[11px] text-(--text-dim) ml-22">{kind === 'enum' ? t('bridge.newParam.enumNote') : t('bridge.newParam.note')}</div>
         {err && <div className="text-[11px]" style={{ color: 'var(--crit)' }}>{err}</div>}
         <div className="flex justify-end gap-2">
           <Button size="sm" onClick={onClose}>{t('bridge.cancel')}</Button>
-          <Button variant="primary" size="sm" disabled={busy || !name.trim() || !key.trim()} onClick={() => void create()}>{t('bridge.newParam.create')}</Button>
+          <Button variant="primary" size="sm" disabled={busy || !name.trim() || !key.trim() || (kind === 'enum' && !enumValues.length)} onClick={() => void create()}>{t('bridge.newParam.create')}</Button>
         </div>
       </div>
     </div>

@@ -27,8 +27,35 @@ export function applyParamOps(entity: Entity, ops: ParamOp[], tuning: TuningServ
   for (const op of ops) {
     const meta = reg.get(op.param);
     if (!meta) { rejected.push({ param: op.param, reason: '未知参数' }); continue; }
-    if (meta.kind !== 'cumulative' || !meta.llmAdjustable) {
-      rejected.push({ param: op.param, reason: '该参数不允许大模型调（非累积型或未标 llmAdjustable）' });
+    if (!meta.llmAdjustable) {
+      rejected.push({ param: op.param, reason: '该参数不允许大模型调（未标 llmAdjustable）' });
+      continue;
+    }
+
+    // 枚举参数：只认 set（docs/m5-enum-params.md §5）；值须在候选集（freeText 放宽）。写入文本池 entity.vars。
+    if (meta.kind === 'enum') {
+      if (op.kind !== 'set') {
+        rejected.push({ param: op.param, reason: '枚举参数只接受 set 操作' });
+        continue;
+      }
+      const v = op.value.trim();
+      if (!v) { rejected.push({ param: op.param, reason: 'set 值为空' }); continue; }
+      if (!meta.freeText && !(meta.values ?? []).includes(v)) {
+        rejected.push({ param: op.param, reason: `值「${v}」不在候选集（${(meta.values ?? []).join('/')}）` });
+        continue;
+      }
+      const beforeV = entity.vars[op.param] ?? meta.enumDefault ?? '';
+      entity.vars[op.param] = v;
+      applied.push({ param: op.param, before: beforeV, after: v, note: `设值「${beforeV}」→「${v}」` });
+      continue;
+    }
+
+    if (op.kind === 'set') {
+      rejected.push({ param: op.param, reason: 'set 只用于枚举参数' });
+      continue;
+    }
+    if (meta.kind !== 'cumulative') {
+      rejected.push({ param: op.param, reason: '该参数不允许大模型调（非累积型）' });
       continue;
     }
     const before = entity.mood[op.param] ?? 0;
@@ -58,16 +85,20 @@ export function applyParamOps(entity: Entity, ops: ParamOp[], tuning: TuningServ
 /** 某参数对 agent 开放的操作闭集（供 Status agent 的 tool schema 与编辑器预览）。 */
 export interface UpBridgeOption {
   param: string;
-  /** 增量档名（如 小/中/大）。 */
+  /** 增量档名（如 小/中/大）。枚举参数为空。 */
   levels: string[];
-  /** 状态档名（如 爆棚/偏高/中性/偏低/扫地）。 */
+  /** 状态档名（如 爆棚/偏高/中性/偏低/扫地）。枚举参数为空。 */
   anchors: string[];
+  /** 枚举参数：set 的候选值（freeText 时仅作提示）。 */
+  setValues?: string[];
+  /** 枚举参数：是否允许自由填。 */
+  freeText?: boolean;
 }
 
-/** 列出当前世界所有「大模型可调」的累积型参数及其档位闭集。 */
+/** 列出当前世界所有「大模型可调」的参数及其操作闭集（累积型=档位；枚举型=set 候选值）。 */
 export function upBridgeOptions(tuning: TuningService): UpBridgeOption[] {
-  return tuning
-    .params()
+  const reg = tuning.params();
+  const numeric = reg
     .cumulative()
     .filter((m) => m.llmAdjustable)
     .map((m) => ({
@@ -75,4 +106,15 @@ export function upBridgeOptions(tuning: TuningService): UpBridgeOption[] {
       levels: Object.keys(m.amplitudeLadder ?? {}),
       anchors: Object.keys(m.stateAnchors ?? {}),
     }));
+  const enums = reg
+    .enums()
+    .filter((m) => m.llmAdjustable)
+    .map((m) => ({
+      param: m.name,
+      levels: [],
+      anchors: [],
+      setValues: m.values ?? [],
+      freeText: m.freeText === true,
+    }));
+  return [...numeric, ...enums];
 }

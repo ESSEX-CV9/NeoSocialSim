@@ -17,6 +17,7 @@ import { usePromptPreview, runPromptPreview, runPromptForReal, useStatusPreview,
  */
 
 function bandLabel(b: PersonaDimBand, fullRange: string): string {
+  if (b.value !== undefined) return b.value;
   if (b.min !== undefined && b.max !== undefined) return `${b.min}~${b.max}`;
   if (b.min !== undefined) return `≥${b.min}`;
   if (b.max !== undefined) return `≤${b.max}`;
@@ -34,7 +35,7 @@ export function PromptPreviewPanel(_props: PanelProps) {
   const st = usePromptPreview();
   const [handle, setHandle] = useState('');
   const [task, setTask] = useState('');
-  const [ov, setOv] = useState<Record<string, number>>({});
+  const [ov, setOv] = useState<Record<string, number | string>>({});
   const debTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const groupLabel: Record<PersonaDim['group'], string> = {
@@ -64,7 +65,7 @@ export function PromptPreviewPanel(_props: PanelProps) {
 
   function taskOrDefault(tk: string): string { return tk.trim() || defaultTask; }
 
-  function preview(nextOv: Record<string, number>, nextTask: string): void {
+  function preview(nextOv: Record<string, number | string>, nextTask: string): void {
     if (!handle) return;
     if (debTimer.current) clearTimeout(debTimer.current);
     debTimer.current = setTimeout(() => {
@@ -72,7 +73,7 @@ export function PromptPreviewPanel(_props: PanelProps) {
     }, 120);
   }
 
-  function onSlide(name: string, value: number): void {
+  function onSlide(name: string, value: number | string): void {
     const next = { ...ov, [name]: value };
     setOv(next);
     preview(next, task);
@@ -129,15 +130,28 @@ export function PromptPreviewPanel(_props: PanelProps) {
             <div key={`${d.group}.${d.name}`} className="shrink-0 bg-(--surface) border border-(--border) rounded-[10px] p-2">
               <div className="flex items-center justify-between text-[11px] mb-1">
                 <span className="text-(--text-dim)" title={`${groupLabel[d.group]} · ${d.name}`}>{d.zh ?? d.name}</span>
-                <span className="text-(--text)">{(ov[d.name] ?? d.value).toFixed(d.range[1] - d.range[0] <= 1 ? 2 : 0)}</span>
+                {d.kind !== 'enum' && (
+                  <span className="text-(--text)">{Number(ov[d.name] ?? d.value).toFixed(d.range[1] - d.range[0] <= 1 ? 2 : 0)}</span>
+                )}
               </div>
-              <input
-                type="range"
-                min={d.range[0]} max={d.range[1]} step={stepOf(d.range)}
-                value={ov[d.name] ?? d.value}
-                onChange={(e) => onSlide(d.name, Number(e.target.value))}
-                className="w-full accent-(--accent) cursor-pointer"
-              />
+              {d.kind === 'enum' ? (
+                // 枚举维度：拨杆是下拉（候选值闭集）。
+                <select
+                  className="ui-input w-full text-xs"
+                  value={String(ov[d.name] ?? d.value)}
+                  onChange={(e) => onSlide(d.name, e.target.value)}
+                >
+                  {(d.values ?? []).map((v) => <option key={v} value={v}>{v}</option>)}
+                </select>
+              ) : (
+                <input
+                  type="range"
+                  min={d.range[0]} max={d.range[1]} step={stepOf(d.range)}
+                  value={Number(ov[d.name] ?? d.value)}
+                  onChange={(e) => onSlide(d.name, Number(e.target.value))}
+                  className="w-full accent-(--accent) cursor-pointer"
+                />
+              )}
               {d.bands.length > 0 ? (
                 <div className="flex flex-wrap gap-1 mt-1">
                   {d.bands.map((b, i) => (
@@ -190,7 +204,7 @@ export function PromptPreviewPanel(_props: PanelProps) {
 }
 
 /** 反向视图组件：输入事件 → Status agent 判断 → 参数变化。 */
-function StatusReverseView({ handle, overrides }: { handle: string; overrides: Record<string, number> }) {
+function StatusReverseView({ handle, overrides }: { handle: string; overrides: Record<string, number | string> }) {
   const { t } = useI18n();
   const [event, setEvent] = useState('');
   const ss = useStatusPreview();
@@ -234,7 +248,9 @@ function StatusReverseView({ handle, overrides }: { handle: string; overrides: R
             {ss.applied.map((a, i) => (
               <div key={i} className="flex items-center gap-2">
                 <span className="text-(--text) font-medium">{a.param}</span>
-                <span className="text-(--text-dim)">{a.before.toFixed(1)} → {a.after.toFixed(1)}</span>
+                <span className="text-(--text-dim)">
+                  {typeof a.before === 'number' ? a.before.toFixed(1) : `「${a.before}」`} → {typeof a.after === 'number' ? a.after.toFixed(1) : `「${a.after}」`}
+                </span>
                 <span className="text-(--text-dim) text-[10px]">({a.note})</span>
               </div>
             ))}

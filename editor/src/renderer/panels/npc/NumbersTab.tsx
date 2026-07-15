@@ -449,10 +449,11 @@ function RuntimeParamRow({
   onSet,
 }: {
   p: NpcParamsResponse['params'][number];
-  onSet: (name: string, value: number) => Promise<string | null>;
+  onSet: (name: string, value: number | string) => Promise<string | null>;
 }) {
   const { t } = useI18n();
-  const shown = p.value === null ? '' : String(Math.round(p.value * 100) / 100);
+  const isEnum = p.kind === 'enum';
+  const shown = p.value === null ? '' : typeof p.value === 'string' ? p.value : String(Math.round(p.value * 100) / 100);
   const [val, setVal] = useState(shown);
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -460,8 +461,36 @@ function RuntimeParamRow({
     setVal(shown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown]);
-  const editable = p.kind === 'cumulative';
+  const editable = p.kind === 'cumulative' || isEnum;
   const dirty = editable && val.trim() !== shown;
+
+  // 枚举参数：现值下拉（候选值闭集），选即写入。
+  if (isEnum) {
+    return (
+      <div className="flex items-center gap-2">
+        <span className="text-(--text-dim) text-[11px] w-20 shrink-0" title={p.name}>
+          {p.displayName}
+        </span>
+        <select
+          className="ui-input"
+          value={shown}
+          disabled={saving}
+          onChange={(e) => {
+            setSaving(true);
+            setErr(null);
+            void onSet(p.name, e.target.value)
+              .then((er) => setErr(er))
+              .finally(() => setSaving(false));
+          }}
+        >
+          {(p.values ?? []).map((v) => <option key={v} value={v}>{v}</option>)}
+          {shown && !(p.values ?? []).includes(shown) && <option value={shown}>{shown}</option>}
+        </select>
+        <span className="text-(--text-dim) text-[10px]">{t('npc.numbers.runtime.enum')}</span>
+        {err && <span className="text-(--crit) text-[10px]">{err}</span>}
+      </div>
+    );
+  }
   return (
     <div className="flex items-center gap-2">
       <span className="text-(--text-dim) text-[11px] w-20 shrink-0" title={p.name}>

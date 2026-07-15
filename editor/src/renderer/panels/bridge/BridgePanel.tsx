@@ -36,6 +36,8 @@ interface Item {
   zh: string;
   range: [number, number];
   custom?: boolean;
+  /** 枚举参数（文本档）：候选值。有此字段即枚举维度——标尺/试值滑块换成值签片。 */
+  enumValues?: string[];
 }
 
 const deepCopy = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -107,11 +109,15 @@ export function BridgePanel(_props: PanelProps) {
       for (const k of keys) {
         const merged = { ...params.global[k], ...params.world[k] } as RawEntry;
         const range = Array.isArray(merged.range) ? (merged.range as [number, number]) : [0, 100];
+        const enumValues = merged.kind === 'enum' && Array.isArray(merged.values)
+          ? (merged.values as unknown[]).filter((v): v is string => typeof v === 'string')
+          : undefined;
         out.push({
           group: 'mood', key: k,
           zh: typeof merged.displayName === 'string' ? merged.displayName : k,
-          range: [range[0] ?? 0, range[1] ?? 100],
+          range: enumValues ? [0, 0] : [range[0] ?? 0, range[1] ?? 100],
           custom: !(k in params.global),
+          ...(enumValues ? { enumValues } : {}),
         });
       }
     }
@@ -193,6 +199,15 @@ export function BridgePanel(_props: PanelProps) {
   function addBand(): void {
     if (!cur) return;
     if (ctx === 'follow') { toOverride(); return; }
+    // 枚举维度：给第一个还没写档的候选值开档（值签片也能加，这里兜「加一档」按钮语义）。
+    if (cur.enumValues) {
+      const used = new Set(bands.map((b) => b.value));
+      const nextV = cur.enumValues.find((v) => !used.has(v));
+      if (!nextV) return;
+      setBands([...bands, { value: nextV, behavior: '' }]);
+      setBandIdx(bands.length);
+      return;
+    }
     const [lo, hi] = cur.range;
     if (!bands.length) { setBands([{ min: lo, max: hi, behavior: '' }]); setBandIdx(0); return; }
     // 从数值最宽的一档中间切开
@@ -226,8 +241,11 @@ export function BridgePanel(_props: PanelProps) {
   if (!gcfg || !params || !cur) return <div className="p-3 text-sm text-(--text-dim)">{msg ?? t('bridge.loading')}</div>;
 
   const relTargets = Object.keys(relMap);
+  const isEnumDim = !!cur.enumValues;
   const tryValue = tryV ?? (cur.range[0] + cur.range[1]) / 2;
-  const hitIdx = bands.findIndex((b) => tryValue >= (b.min ?? cur.range[0]) && tryValue <= (b.max ?? cur.range[1]));
+  const hitIdx = isEnumDim
+    ? -1
+    : bands.findIndex((b) => b.value === undefined && tryValue >= (b.min ?? cur.range[0]) && tryValue <= (b.max ?? cur.range[1]));
   const mergedEntry = cur.group === 'mood' ? ({ ...params.global[cur.key], ...params.world[cur.key] } as RawEntry) : null;
 
   return (
@@ -326,8 +344,10 @@ export function BridgePanel(_props: PanelProps) {
           <div className="flex items-baseline gap-2">
             <span className="text-base font-bold">{cur.zh}</span>
             <span className="text-[11px] text-(--text-dim) font-mono">{cur.key}</span>
-            <span className="text-[11px] text-(--text-dim)">{t('bridge.rangeLabel', { lo: cur.range[0], hi: cur.range[1] })}</span>
-            <Button size="sm" icon="ri-add-line" className="ml-auto" onClick={addBand}>{t('bridge.addBand')}</Button>
+            <span className="text-[11px] text-(--text-dim)">
+              {isEnumDim ? t('bridge.enumLabel', { n: cur.enumValues!.length }) : t('bridge.rangeLabel', { lo: cur.range[0], hi: cur.range[1] })}
+            </span>
+            {!isEnumDim && <Button size="sm" icon="ri-add-line" className="ml-auto" onClick={addBand}>{t('bridge.addBand')}</Button>}
           </div>
           {cur.group === 'mood' && mergedEntry && (
             <DefCard
@@ -387,31 +407,60 @@ export function BridgePanel(_props: PanelProps) {
             </div>
           )}
 
-          {/* 标尺 */}
-          <Ruler
-            bands={bands}
-            range={cur.range}
-            selIdx={bandIdx}
-            hitIdx={tryV === null ? -1 : hitIdx}
-            readOnly={ctx === 'follow'}
-            onSelect={setBandIdx}
-            onChange={setBands}
-          />
-          {/* 试值 */}
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-(--text-dim) shrink-0">{t('bridge.tryValue')}</span>
-            <input
-              type="range"
-              className="flex-1 accent-(--good)"
-              min={cur.range[0]} max={cur.range[1]} step={cur.range[1] - cur.range[0] <= 1 ? 0.01 : 1}
-              value={tryValue}
-              onChange={(e) => setTryV(Number(e.target.value))}
-            />
-            <span className="w-12 text-right tabular-nums text-xs" style={{ color: 'var(--good)' }}>
-              {cur.range[1] - cur.range[0] <= 1 ? tryValue.toFixed(2) : Math.round(tryValue)}
-            </span>
-            <span className="text-[11px] text-(--text-dim)">{t('bridge.tryHint')}</span>
-          </div>
+          {/* 枚举维度：值签片（有档=实心可选中；没档=虚框点击开档），代替标尺与试值滑块 */}
+          {isEnumDim && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {cur.enumValues!.map((v) => {
+                const bi = bands.findIndex((b) => b.value === v);
+                const on = bi >= 0 && bi === bandIdx;
+                return (
+                  <button
+                    key={v}
+                    className={`px-2.5 py-1 rounded-lg border text-xs cursor-pointer transition-colors ${bi >= 0 ? 'border-(--accent)' : 'border-dashed border-(--border) text-(--text-dim) hover:text-(--accent) hover:border-(--accent)'}`}
+                    style={on ? { background: 'var(--grad-accent)', color: 'var(--accent-ink)', borderColor: 'transparent' } : bi >= 0 ? { color: 'var(--accent)' } : undefined}
+                    title={bi >= 0 ? t('bridge.enum.editTitle') : t('bridge.enum.addTitle')}
+                    onClick={() => {
+                      if (ctx === 'follow') { toOverride(); return; }
+                      if (bi >= 0) setBandIdx(bi);
+                      else { setBands([...bands, { value: v, behavior: '' }]); setBandIdx(bands.length); }
+                    }}
+                  >
+                    {v}
+                  </button>
+                );
+              })}
+              <span className="text-[11px] text-(--text-dim)">{t('bridge.enum.hint')}</span>
+            </div>
+          )}
+
+          {/* 标尺 + 试值（数值维度） */}
+          {!isEnumDim && (
+            <>
+              <Ruler
+                bands={bands}
+                range={cur.range}
+                selIdx={bandIdx}
+                hitIdx={tryV === null ? -1 : hitIdx}
+                readOnly={ctx === 'follow'}
+                onSelect={setBandIdx}
+                onChange={setBands}
+              />
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-(--text-dim) shrink-0">{t('bridge.tryValue')}</span>
+                <input
+                  type="range"
+                  className="flex-1 accent-(--good)"
+                  min={cur.range[0]} max={cur.range[1]} step={cur.range[1] - cur.range[0] <= 1 ? 0.01 : 1}
+                  value={tryValue}
+                  onChange={(e) => setTryV(Number(e.target.value))}
+                />
+                <span className="w-12 text-right tabular-nums text-xs" style={{ color: 'var(--good)' }}>
+                  {cur.range[1] - cur.range[0] <= 1 ? tryValue.toFixed(2) : Math.round(tryValue)}
+                </span>
+                <span className="text-[11px] text-(--text-dim)">{t('bridge.tryHint')}</span>
+              </div>
+            </>
+          )}
 
           {/* 档编辑 */}
           {bands.length === 0 ? (
@@ -419,9 +468,11 @@ export function BridgePanel(_props: PanelProps) {
               <div className="mb-2">
                 {ctx === 'target'
                   ? t('bridge.empty.target', { target: relTarget })
-                  : t('bridge.empty.dim', { name: cur.zh, suffix: ctx === 'override' ? t('bridge.empty.overrideSuffix') : '' })}
+                  : isEnumDim
+                    ? t('bridge.empty.enum', { name: cur.zh })
+                    : t('bridge.empty.dim', { name: cur.zh, suffix: ctx === 'override' ? t('bridge.empty.overrideSuffix') : '' })}
               </div>
-              <Button variant="primary" size="sm" onClick={addBand}>{t('bridge.cutFirst')}</Button>
+              {!isEnumDim && <Button variant="primary" size="sm" onClick={addBand}>{t('bridge.cutFirst')}</Button>}
             </div>
           ) : band ? (
             <BandEditor

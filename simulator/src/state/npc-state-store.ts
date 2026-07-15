@@ -89,6 +89,8 @@ interface InnerBlob {
   scheduleOverride?: ScheduleOverride | null;
   /** 半 LLM 近期发帖形态记录（形态抽样近期降权数据源；旧行缺省 []）。 */
   recentForms?: string[];
+  /** 枚举参数当前值（docs/m5-enum-params.md §4；旧行缺省 {}，零迁移）。 */
+  vars?: Record<string, string>;
 }
 
 interface StateRow {
@@ -848,6 +850,7 @@ export class NpcStateStore {
         e.recentEvents = blob.recentEvents ?? [];
         e.scheduleOverride = blob.scheduleOverride ?? null;
         e.recentForms = blob.recentForms ?? [];
+        e.vars = blob.vars ?? {};
         e.flags.lastLifeRunAt = blob.lastLifeRunAt ?? 0;
         e.flags.lastSeenNotificationId = blob.lastSeenNotificationId ?? -1;
         e.flags.lastPostAt = blob.lastPostAt;
@@ -1234,6 +1237,7 @@ export class NpcStateStore {
       lastSeenNotificationId: e.flags.lastSeenNotificationId,
       scheduleOverride: e.scheduleOverride,
       recentForms: e.recentForms,
+      vars: e.vars,
     };
     return {
       user_id: e.profile.userId,

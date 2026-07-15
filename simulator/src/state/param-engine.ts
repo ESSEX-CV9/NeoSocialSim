@@ -129,6 +129,10 @@ export function tickParams(entity: Entity, simMinutes: number, tuning: TuningSer
       entity.mood[meta.name] = paramBaseline(meta, { ...personaCtx, ...signals }, tuning);
     }
   }
+  // 枚举参数缺省补齐（文本池；无衰减无公式，每 tick 只补缺不动值——变更全来自回写/手改）。
+  for (const meta of reg.enums()) {
+    if (typeof entity.vars[meta.name] !== 'string') entity.vars[meta.name] = meta.enumDefault ?? meta.values?.[0] ?? '';
+  }
 
   const snapshot: Mood = { ...entity.mood };
   const exprCtx: Record<string, number> = { ...snapshot, ...personaCtx, ...signals };

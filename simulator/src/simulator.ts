@@ -558,15 +558,21 @@ export class Simulator {
    * 把作者拨的滑块覆盖值写进对应位置（alignment 双轴 / 派生性格 / 运行时心情参数）。
    * 找不到该账号返回 null。
    */
-  private previewEntity(handle: string, overrides?: Record<string, number>): Entity | null {
+  private previewEntity(handle: string, overrides?: Record<string, number | string>): Entity | null {
     const e = this.session?.registry.getAll().find((x) => x.profile.handle === handle);
     if (!e) return null;
     const clone: Entity = {
       ...e,
       profile: { ...e.profile, alignment: { ...e.profile.alignment }, persona: { ...e.profile.persona } },
       mood: { ...e.mood },
+      vars: { ...e.vars },
     };
     for (const [k, v] of Object.entries(overrides ?? {})) {
+      if (typeof v === 'string') {
+        // 枚举参数的假想值（下拉拨的文本值）落文本池。
+        if (this.tuning.params().get(k)?.kind === 'enum') clone.vars[k] = v;
+        continue;
+      }
       if (typeof v !== 'number') continue;
       if (k in clone.profile.alignment) (clone.profile.alignment as unknown as Record<string, number>)[k] = v;
       else if (k in clone.profile.persona) (clone.profile.persona as unknown as Record<string, number>)[k] = v;
@@ -626,6 +632,19 @@ export class Simulator {
     const e = this.session?.registry.getAll().find((x) => x.profile.handle === preq.handle);
     if (!e) return { error: `当前世界没有被驱动的账号 @${preq.handle}` };
     const params = this.tuning.params().list().map((m) => {
+      // 枚举参数现值在文本池 vars；数值参数在 mood。
+      if (m.kind === 'enum') {
+        const curV = e.vars[m.name];
+        return {
+          name: m.name,
+          displayName: m.displayName,
+          value: typeof curV === 'string' ? curV : m.enumDefault ?? null,
+          range: m.range,
+          kind: m.kind,
+          values: m.values ?? [],
+          llmAdjustable: m.llmAdjustable,
+        };
+      }
       const cur = e.mood[m.name];
       return {
         name: m.name,
@@ -650,6 +669,17 @@ export class Simulator {
     if (!e) return { ok: false, error: `当前世界没有被驱动的账号 @${preq.handle}` };
     const meta = this.tuning.params().get(preq.name);
     if (!meta) return { ok: false, error: `未知参数「${preq.name}」` };
+    // 枚举参数：值须为候选集内的文本（freeText 放宽），写文本池。
+    if (meta.kind === 'enum') {
+      const v = typeof preq.value === 'string' ? preq.value.trim() : '';
+      if (!v) return { ok: false, error: '枚举参数的 value 须为非空文本' };
+      if (!meta.freeText && !(meta.values ?? []).includes(v)) {
+        return { ok: false, error: `值「${v}」不在候选集（${(meta.values ?? []).join('/')}）` };
+      }
+      e.vars[preq.name] = v;
+      this.npcState.flush([e], this.simNow(), true);
+      return { ok: true, value: v };
+    }
     if (meta.kind !== 'cumulative') return { ok: false, error: '派生参数的值由公式现算，不能直接改（改公式或它引用的参数）' };
     if (typeof preq.value !== 'number' || !Number.isFinite(preq.value)) return { ok: false, error: 'value 须为有限数字' };
     const [lo, hi] = meta.range;

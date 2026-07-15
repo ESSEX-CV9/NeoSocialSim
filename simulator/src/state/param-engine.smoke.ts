@@ -1,17 +1,21 @@
 import path from 'node:path';
 import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
-import type { NpcProfile } from '@socialsim/shared';
+import { pickEnumBand, type NpcProfile, type StatusEvent } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
 import { evalExpr, extractRefs } from '../tuning/expr.js';
 import { EntityRegistry } from '../ecs/entity-registry.js';
 import { tickParams, signalCtx } from './param-engine.js';
+import { applyParamOps, upBridgeOptions } from '../prompt/up-bridge.js';
+import { buildStatusUserMessage } from '../agents/status.js';
+import { recordNpcEvent, maybeFlushStatusEvents, type StatusWritebackQueue, type WritebackTask } from '../systems/status-writeback-queue.js';
 
 /**
  * 参数引擎模块冒烟（纯本地，不连社交站）：验证
  *  - 受限算式语言（四则/取最值/条件/clamp/除零容错/语法错回退/{引用} token）
  *  - 参数注册表加载（情绪五维种子 + 世界级自定义累积/派生参数 deep-merge + displayName + {显示名}规范化）
  *  - 参数引擎 tickParams：内置线性自衰减、作者公式累积（含计数信号）、派生重算、范围夹取
+ *  - 枚举参数（docs/m5-enum-params.md）：解析/缺省补齐/set 应用与拒绝/Status 参数行/枚举 band 命中/半 LLM 回写链
  * 跑：npm run smoke:params -w @socialsim/simulator
  */
 
@@ -110,6 +114,58 @@ try {
   e2.memory.push({ type: 'reply_received', from: 'u3', postId: 'p1', sentiment: 'hostile', at: T0 });
   tickParams(e2, 10, tuning2, T0);
   ok(close(e2.mood['黑红值']!, 2), `公式引用计数信号：被回复2次 ×0.1×10min → 黑红值=2 (${e2.mood['黑红值']?.toFixed(2)})`);
+
+  // ---- 5) 枚举参数（docs/m5-enum-params.md）----
+  writeFileSync(path.join(worldDir, 'params.json'), JSON.stringify({
+    params: {
+      当前着装: { kind: 'enum', values: ['常服', '旗袍', '浴衣'], baseline: '常服', llmAdjustable: true, updateHint: '她换了场合才更新。' },
+      近况: { kind: 'enum', values: ['备考'], freeText: true, llmAdjustable: true },
+      坏枚举: { kind: 'enum', values: [] },
+    },
+  }), 'utf-8');
+  const tuning3 = new TuningService(dataDir);
+  tuning3.load(WORLD);
+  const reg3 = tuning3.params();
+  ok(reg3.get('当前着装')?.kind === 'enum' && reg3.get('当前着装')?.enumDefault === '常服', '枚举参数解析（kind + 初始值）');
+  ok(!reg3.has('坏枚举'), '候选值为空的枚举参数被忽略');
+  ok(reg3.enums().length === 2 && !reg3.cumulative().some((m) => m.kind === 'enum'), '枚举不混进累积/派生清单');
+
+  const e3 = new EntityRegistry().register(
+    { userId: '9103', displayName: '测试3', profile: { ...profile, userId: 9103, handle: 'param_test3', drivingMode: 'half_llm' } },
+    tuning3,
+  );
+  tickParams(e3, 1, tuning3, T0);
+  ok(e3.vars['当前着装'] === '常服', `枚举缺省补齐进文本池 (${e3.vars['当前着装']})`);
+
+  const r1 = applyParamOps(e3, [{ param: '当前着装', kind: 'set', value: '浴衣' }], tuning3);
+  ok(r1.applied.length === 1 && e3.vars['当前着装'] === '浴衣' && r1.applied[0]!.before === '常服', 'set 应用（before/after 是文本值）');
+  const r2 = applyParamOps(e3, [{ param: '当前着装', kind: 'set', value: '泳装' }], tuning3);
+  ok(r2.rejected.length === 1 && e3.vars['当前着装'] === '浴衣', '候选集外的值被拒（未开自由填）');
+  const r3 = applyParamOps(e3, [{ param: '近况', kind: 'set', value: '在准备漫展' }], tuning3);
+  ok(r3.applied.length === 1 && e3.vars['近况'] === '在准备漫展', '自由填参数放行新文本');
+  const r4 = applyParamOps(e3, [{ param: '当前着装', kind: 'delta', level: '小', direction: 'up' }], tuning3);
+  ok(r4.rejected.length === 1, '枚举参数拒绝 delta 操作');
+  const r5 = applyParamOps(e3, [{ param: 'valence', kind: 'set', value: '开心' }], tuning3);
+  ok(r5.rejected.length === 1, '数值参数拒绝 set 操作');
+
+  const opts = upBridgeOptions(tuning3);
+  const enumOpt = opts.find((o) => o.param === '当前着装');
+  ok(enumOpt?.setValues?.length === 3 && enumOpt.levels.length === 0, '上行桥选项带枚举候选值（无档位）');
+  const statusMsg = buildStatusUserMessage(e3, tuning3, opts, { eventDesc: '她说晚上去温泉。' });
+  ok(statusMsg.includes('她换了场合才更新') && statusMsg.includes('常服/旗袍/浴衣') && statusMsg.includes('current "浴衣"'), 'Status 参数行含现值、候选值与作者更新规则');
+
+  // 枚举 band 命中：值全等命中、没写的值静默不注入（消费侧单点 pickEnumBand）。
+  const bands = [{ value: '浴衣', behavior: '你现在穿着温泉浴衣。' }, { min: 0, max: 100, behavior: '数值档不参与' }];
+  ok(pickEnumBand('浴衣', bands)?.behavior === '你现在穿着温泉浴衣。', '枚举 band 值全等命中');
+  ok(pickEnumBand('常服', bands) === undefined, '没写该值的档静默不注入');
+
+  // 半 LLM 回写保障（设计 §7）：事件攒批收 half_llm → 满足条件打包入队。
+  const fake = { tasks: [] as WritebackTask[], enqueue(t: WritebackTask) { this.tasks.push(t); } };
+  const ev: StatusEvent = { kind: 'reply_received', simTime: T0, description: '有人回了她' };
+  recordNpcEvent(e3, ev, fake as unknown as StatusWritebackQueue, tuning3);
+  ok(e3.flags.pendingStatusEvents.length === 1, '半 LLM 事件进待回写列表');
+  maybeFlushStatusEvents(e3, fake as unknown as StatusWritebackQueue, tuning3, T0 + 24 * 3_600_000);
+  ok(fake.tasks.length === 1 && e3.flags.pendingStatusEvents.length === 0, '半 LLM 攒批满足条件即打包入队（回写保障钉死）');
 } finally {
   rmSync(worldDir, { recursive: true, force: true });
 }

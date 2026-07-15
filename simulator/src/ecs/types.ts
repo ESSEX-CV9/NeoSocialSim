@@ -98,6 +98,8 @@ export interface Entity {
   scheduleOverride: ScheduleOverride | null;
   /** 半 LLM 近期发帖形态记录（新在后；形态抽样近期降权的数据源，随内态持久化）。 */
   recentForms: string[];
+  /** 枚举参数当前值（参数稳定键 → 文本值；docs/m5-enum-params.md §4，随内态持久化零迁移）。 */
+  vars: Record<string, string>;
   /** 运行时标量与瞬态标记（lastPostAt/合成涨粉持久化；seen/agentBusy 瞬态）。 */
   flags: RuntimeFlags;
 }

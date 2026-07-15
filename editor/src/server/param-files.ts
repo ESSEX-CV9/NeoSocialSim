@@ -77,8 +77,31 @@ export function validateParamEntry(
     if (clashName) throw new Error(`名字「${displayName}」与${clashName}相撞（公式 {${displayName}} 会指代不明）`);
   }
 
-  // 公式 / 字符串基线的 {引用} 必须全部认识（引用集 = 全部参数名字/ID + 性格细项 + 计数信号，含本条目自身）。
+  // 枚举型（docs/m5-enum-params.md）：候选值必给且不重复、初始值须在候选集（自由填放宽）、数值专属字段不许带。
+  if (entry.kind === 'enum') {
+    const values = Array.isArray(entry.values)
+      ? (entry.values as unknown[]).filter((v): v is string => typeof v === 'string' && !!v.trim()).map((v) => v.trim())
+      : [];
+    if (!values.length) throw new Error('枚举参数必须给至少一个候选值');
+    if (new Set(values).size !== values.length) throw new Error('枚举参数的候选值有重复');
+    const freeText = entry.freeText === true;
+    const baseline = typeof entry.baseline === 'string' ? entry.baseline.trim() : '';
+    if (baseline && !freeText && !values.includes(baseline)) throw new Error(`初始值「${baseline}」不在候选集里`);
+    for (const f of ['formula', 'decay', '幅度梯子', '状态档'] as const) {
+      if (entry[f] !== undefined) throw new Error(`枚举参数不支持「${f}」（数值参数专属）`);
+    }
+    return; // 枚举 baseline 是文本值，不做 {引用} 校验
+  }
+
+  // 公式 / 字符串基线的 {引用} 必须全部认识（引用集 = 全部数值参数名字/ID + 性格细项 + 计数信号，含本条目自身；
+  // 枚举参数不进引用集——值是文本，进不了数值算式）。
   const known = new Set<string>([...taken.keys(), key, ...(displayName ? [displayName] : [])]);
+  for (const [k, e] of [...Object.entries(view.global), ...Object.entries(view.world)]) {
+    if (e.kind !== 'enum') continue;
+    known.delete(k);
+    const dn = typeof e.displayName === 'string' ? e.displayName.trim() : '';
+    if (dn) known.delete(dn);
+  }
   for (const field of ['formula', 'baseline'] as const) {
     const v = entry[field];
     if (typeof v !== 'string' || !v.trim()) continue;
