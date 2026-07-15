@@ -46,7 +46,7 @@ import { ReplyBatchRunner } from './systems/reply-batch-runner.js';
 import { buildPersonaPrompt, describePersonaDims, readCharacterProfile } from './prompt/persona-prompt.js';
 import { assembleLiveContext, renderLifeLines, type PromptLiveContext } from './prompt/live-context.js';
 import { runRpGeneration } from './agents/rp.js';
-import type { HistoryCommitRequest, HistoryCommitResponse, HistoryDraftRequest, HistoryDraftResponse, LifeLineEntry, LoadedPools, NpcParamSetRequest, NpcParamSetResponse, NpcParamsResponse, NpcProfile, PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse, StatusPreviewRequest, StatusPreviewResponse, StoryRunRequest, StoryRunResponse } from '@socialsim/shared';
+import type { HistoryCommitRequest, HistoryCommitResponse, HistoryDraftRequest, HistoryDraftResponse, LifeLineEntry, LoadedPools, NpcProfile, NpcVariableLogResponse, NpcVariableSetRequest, NpcVariableSetResponse, NpcVariableValue, NpcVariablesResponse, PromptPreviewRequest, PromptPreviewResponse, PromptRunResponse, StatusPreviewRequest, StatusPreviewResponse, StoryRunRequest, StoryRunResponse } from '@socialsim/shared';
 import { TRAIT_NAMES } from '@socialsim/shared';
 import { derivePersona } from './ecs/derive-npc.js';
 import { runStatusManage } from './agents/status.js';
@@ -109,6 +109,8 @@ export class Simulator {
   };
   private llmWatcher: FSWatcher | null = null;
   private llmReloadTimer: ReturnType<typeof setTimeout> | null = null;
+  private globalVarsWatcher: FSWatcher | null = null;
+  private varsReloadTimer: ReturnType<typeof setTimeout> | null = null;
   /** LLM 用量账本（实例级 data/llm-usage.db；注册表包裹层每次成功调用回报一行）。 */
   private usageStore!: UsageStore;
   /** 热重载后 LLM 可用性翻转（无→有或有→无）时置位，下个 tick 重建世界会话（子系统的有无随之切换）。 */
@@ -139,6 +141,7 @@ export class Simulator {
       logger.info('LLM 接入层：未配置 data/llm-config.json 或无 key，纯大模型账号回落模板/不发帖');
     }
     this.watchLlmConfig();
+    this.watchGlobalVariables();
   }
 
   /**
@@ -173,6 +176,58 @@ export class Simulator {
     } catch (err) {
       logger.warn('监视 llm-config.json 失败（改配置需重启生效）:', err);
     }
+  }
+
+  /** 监听全局出厂卡目录（世界层与角色层的变量文件由 watchPools 的世界递归 watcher 顺带覆盖）。 */
+  private watchGlobalVariables(): void {
+    const dir = path.join(this.config.dataDir, 'global-config', 'variables');
+    if (!existsSync(dir)) return;
+    try {
+      this.globalVarsWatcher = watch(dir, (_event, filename) => {
+        if (!filename?.toString().endsWith('.json')) return;
+        this.scheduleVarsReload();
+      });
+    } catch (err) {
+      logger.warn('监视全局变量卡目录失败（改出厂卡需重启生效）:', err);
+    }
+  }
+
+  /** 防抖：变量文件多次写入合并为一次重载（与 llm-config 同一节奏）。 */
+  private scheduleVarsReload(): void {
+    if (this.varsReloadTimer) clearTimeout(this.varsReloadTimer);
+    this.varsReloadTimer = setTimeout(() => {
+      this.varsReloadTimer = null;
+      this.reloadVariables();
+    }, 400);
+  }
+
+  /**
+   * 变量卡热载（docs/m5-variable-cards.md §七）：重建三层卡与视图缓存，随后对在跑实体做值调和——
+   * 新卡补初始值由 tickParams 缺省补齐天然覆盖；被删卡的值保留闲置（读取忽略）；
+   * 数值卡范围收紧则现值夹回并记一条 hand='definition' 流水。
+   */
+  private reloadVariables(): void {
+    this.tuning.vars().invalidate();
+    logger.info('变量卡热重载：三层卡与视图缓存已重建');
+    if (!this.session) return;
+    const entities = this.session.registry.getAll();
+    const simNow = this.simNow();
+    let touched = false;
+    for (const e of entities) {
+      const view = this.tuning.viewFor(e.profile.handle);
+      for (const card of view.runtime()) {
+        if (card.kind === 'enum') continue;
+        const v = e.mood[card.key];
+        if (typeof v !== 'number') continue;
+        const [lo, hi] = card.range;
+        if (v >= lo && v <= hi) continue;
+        const clamped = Math.min(hi, Math.max(lo, v));
+        e.mood[card.key] = clamped;
+        e.varLog.push({ atSim: simNow, hand: 'definition', key: card.key, before: v, after: clamped, note: '定义变更：范围收紧夹回' });
+        touched = true;
+      }
+    }
+    if (touched) this.npcState.flush(entities, simNow, true);
   }
 
   /** 重建注册表（叠加当前世界策略）：各系统经门面立即用上新模型；可用性翻转（无↔有）则下个 tick 重建世界会话。 */
@@ -221,8 +276,9 @@ export class Simulator {
       editLifeline: (req) => this.editLifelineHandler(req),
       listInventory: (req) => this.npcState.listInventory(req),
       reviveInventory: (req) => ({ ok: this.npcState.reviveInventory(req.id) }),
-      getNpcParams: (req) => this.npcParamsHandler(req),
-      setNpcParam: (req) => this.setNpcParamHandler(req),
+      getNpcVars: (req) => this.npcVarsHandler(req),
+      setNpcVar: (req) => this.setNpcVarHandler(req),
+      getVarLog: (req) => this.varLogHandler(req),
       agentPromptsSchema: () => describeAgentPrompts(),
       listAmbient: () => ({ entries: this.ambientRoster?.list() ?? [] }),
       updateAmbient: (req) => (this.ambientRoster ? this.ambientRoster.updateEntry(req) : { ok: false, error: '世界会话未就绪' }),
@@ -248,6 +304,14 @@ export class Simulator {
     if (this.llmReloadTimer) {
       clearTimeout(this.llmReloadTimer);
       this.llmReloadTimer = null;
+    }
+    if (this.globalVarsWatcher) {
+      this.globalVarsWatcher.close();
+      this.globalVarsWatcher = null;
+    }
+    if (this.varsReloadTimer) {
+      clearTimeout(this.varsReloadTimer);
+      this.varsReloadTimer = null;
     }
     if (this.controlServer) {
       this.controlServer.close();
@@ -570,7 +634,7 @@ export class Simulator {
     for (const [k, v] of Object.entries(overrides ?? {})) {
       if (typeof v === 'string') {
         // 枚举参数的假想值（下拉拨的文本值）落文本池。
-        if (this.tuning.params().get(k)?.kind === 'enum') clone.vars[k] = v;
+        if (this.tuning.viewFor(handle).get(k)?.kind === 'enum') clone.vars[k] = v;
         continue;
       }
       if (typeof v !== 'number') continue;
@@ -627,32 +691,27 @@ export class Simulator {
     return { ok: true };
   }
 
-  /** 控制接口：读某 NPC 的参数现值（状态参数运行值 + 性格细项派生/生效值），供 NPC 设计器数值页。 */
-  private npcParamsHandler(preq: { handle: string }): NpcParamsResponse | { error: string } {
+  /** 控制接口：读某 NPC 的运行时变量现值（带来源标签与卡归属）+ 性格细项派生/生效值，供 NPC 设计器变量页。 */
+  private npcVarsHandler(preq: { handle: string }): NpcVariablesResponse | { error: string } {
     const e = this.session?.registry.getAll().find((x) => x.profile.handle === preq.handle);
     if (!e) return { error: `当前世界没有被驱动的账号 @${preq.handle}` };
-    const params = this.tuning.params().list().map((m) => {
-      // 枚举参数现值在文本池 vars；数值参数在 mood。
-      if (m.kind === 'enum') {
-        const curV = e.vars[m.name];
-        return {
-          name: m.name,
-          displayName: m.displayName,
-          value: typeof curV === 'string' ? curV : m.enumDefault ?? null,
-          range: m.range,
-          kind: m.kind,
-          values: m.values ?? [],
-          llmAdjustable: m.llmAdjustable,
-        };
-      }
-      const cur = e.mood[m.name];
+    const view = this.tuning.viewFor(preq.handle);
+    const vars = view.runtime().map((m): NpcVariableValue => {
+      // 文本卡现值在文本池 vars；数值卡在运行池 mood。
+      const value = m.kind === 'enum'
+        ? (typeof e.vars[m.key] === 'string' ? e.vars[m.key]! : m.enumDefault ?? null)
+        : (typeof e.mood[m.key] === 'number' ? e.mood[m.key]! : null);
       return {
-        name: m.name,
+        key: m.key,
         displayName: m.displayName,
-        value: typeof cur === 'number' ? cur : null,
-        range: m.range,
+        value,
         kind: m.kind,
+        range: m.range,
+        ...(m.kind === 'enum' ? { values: m.values ?? [], ...(m.freeText ? { freeText: true } : {}) } : {}),
         llmAdjustable: m.llmAdjustable,
+        ...(m.updateHint ? { updateHint: m.updateHint } : {}),
+        origin: m.origin,
+        source: m.source,
       };
     });
     // 基线 = 纯双轴派生（derivePersona 只读 alignment 与 personaOverrides，不带覆盖即得基线）；
@@ -660,33 +719,48 @@ export class Simulator {
     const base = derivePersona({ alignment: { ...e.profile.alignment } } as NpcProfile, this.tuning) as unknown as Record<string, number>;
     const effective = e.profile.persona as unknown as Record<string, number>;
     const traits = TRAIT_NAMES.map(({ key }) => ({ key, base: base[key] ?? 0, effective: effective[key] ?? 0 }));
-    return { handle: preq.handle, params, traits };
+    return { handle: preq.handle, vars, traits };
   }
 
-  /** 控制接口：写某 NPC 的一个状态参数运行值（累积型才可手改；夹取范围、立即落盘）。 */
-  private setNpcParamHandler(preq: NpcParamSetRequest): NpcParamSetResponse {
+  /** 控制接口：写某 NPC 的一个运行时变量值（数值累积卡/文本卡可手改；夹取范围、记流水、立即落盘）。 */
+  private setNpcVarHandler(preq: NpcVariableSetRequest): NpcVariableSetResponse {
     const e = this.session?.registry.getAll().find((x) => x.profile.handle === preq.handle);
     if (!e) return { ok: false, error: `当前世界没有被驱动的账号 @${preq.handle}` };
-    const meta = this.tuning.params().get(preq.name);
-    if (!meta) return { ok: false, error: `未知参数「${preq.name}」` };
-    // 枚举参数：值须为候选集内的文本（freeText 放宽），写文本池。
+    const meta = this.tuning.viewFor(preq.handle).get(preq.key);
+    if (!meta) return { ok: false, error: `未知变量「${preq.key}」` };
+    if (meta.source !== 'runtime') return { ok: false, error: '该变量的值来自角色档案/关系，不在运行池，去对应编辑面改' };
+    // 文本卡：值须为候选集内的文本（freeText 放宽），写文本池。
     if (meta.kind === 'enum') {
       const v = typeof preq.value === 'string' ? preq.value.trim() : '';
-      if (!v) return { ok: false, error: '枚举参数的 value 须为非空文本' };
+      if (!v) return { ok: false, error: '文本卡的 value 须为非空文本' };
       if (!meta.freeText && !(meta.values ?? []).includes(v)) {
         return { ok: false, error: `值「${v}」不在候选集（${(meta.values ?? []).join('/')}）` };
       }
-      e.vars[preq.name] = v;
+      const before = e.vars[preq.key] ?? meta.enumDefault ?? '';
+      e.vars[preq.key] = v;
+      e.varLog.push({ atSim: this.simNow(), hand: 'author', key: preq.key, before, after: v });
       this.npcState.flush([e], this.simNow(), true);
       return { ok: true, value: v };
     }
-    if (meta.kind !== 'cumulative') return { ok: false, error: '派生参数的值由公式现算，不能直接改（改公式或它引用的参数）' };
+    if (meta.kind !== 'cumulative') return { ok: false, error: '派生变量的值由公式现算，不能直接改（改公式或它引用的变量）' };
     if (typeof preq.value !== 'number' || !Number.isFinite(preq.value)) return { ok: false, error: 'value 须为有限数字' };
     const [lo, hi] = meta.range;
-    const v = Math.min(hi!, Math.max(lo!, preq.value));
-    e.mood[preq.name] = v;
+    const v = Math.min(hi, Math.max(lo, preq.value));
+    const before = typeof e.mood[preq.key] === 'number' ? e.mood[preq.key]! : null;
+    e.mood[preq.key] = v;
+    e.varLog.push({ atSim: this.simNow(), hand: 'author', key: preq.key, before, after: v });
     this.npcState.flush([e], this.simNow(), true);
     return { ok: true, value: v };
+  }
+
+  /** 控制接口：某 NPC 的值变化流水（只读，新在前），供 NPC 设计器变量页展开。 */
+  private varLogHandler(preq: { handle: string; key?: string; limit?: number }): NpcVariableLogResponse | { error: string } {
+    const e = this.session?.registry.getAll().find((x) => x.profile.handle === preq.handle);
+    if (!e) return { error: `当前世界没有被驱动的账号 @${preq.handle}` };
+    // 先把该实体缓冲里未落盘的排空（force flush），保证「改完立刻看流水」不空窗。
+    if (e.varLog.length) this.npcState.flush([e], this.simNow(), true);
+    const limit = typeof preq.limit === 'number' && preq.limit > 0 ? Math.min(preq.limit, 500) : 50;
+    return { handle: preq.handle, entries: this.npcState.listVarChanges(preq.handle, preq.key, limit) };
   }
 
   /** 预览路径的近期窗口装配：自我时间线走真站 API；预览暂无回复任务，串上文依赖给空实现。 */
@@ -709,7 +783,7 @@ export class Simulator {
     if (!e) return { error: `当前世界没有被驱动的账号 @${preq.handle}` };
     const live = await this.previewLive(e);
     const prompt = buildPersonaPrompt(this.config.dataDir, worldId, e, this.previewTask(preq), this.tuning, undefined, { live });
-    const dims = describePersonaDims(this.config.dataDir, worldId, e, this.tuning.params());
+    const dims = describePersonaDims(e, this.tuning.viewFor(preq.handle));
     return { system: prompt.system, sections: prompt.sections, dims };
   }
 
@@ -785,6 +859,11 @@ export class Simulator {
             this.llmReloadTimer = setTimeout(() => {
               if (this.session) this.reloadLlmPolicy(this.session.worldId);
             }, 400);
+            return;
+          }
+          // 变量卡热载（docs/m5-variable-cards.md §七）：世界卡目录 + 各角色的 variables.json。
+          if (f.startsWith('variables/') || (f.startsWith('npcs/') && f.endsWith('/variables.json'))) {
+            this.scheduleVarsReload();
             return;
           }
           if (!POOL_DIRS.includes(f.split('/')[0]!)) return; // 只关心池子相关子目录，避开 world.db-wal 等

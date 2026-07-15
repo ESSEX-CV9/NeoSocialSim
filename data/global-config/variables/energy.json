@@ -1,0 +1,41 @@
+{
+  "key": "energy",
+  "displayName": "精力",
+  "kind": "cumulative",
+  "range": [
+    0,
+    100
+  ],
+  "baseline": {
+    "base": 30,
+    "socialNeed": 0.7
+  },
+  "decay": {
+    "mode": "builtin",
+    "dynamic": "energy"
+  },
+  "llmAdjustable": false,
+  "amplitudeLadder": {
+    "小": 5,
+    "中": 15,
+    "大": 30
+  },
+  "stateAnchors": {
+    "爆棚": 95,
+    "偏高": 70,
+    "中性": 50,
+    "偏低": 25,
+    "扫地": 5
+  },
+  "bands": [
+    {
+      "min": 0,
+      "max": 25,
+      "name": "累了",
+      "behavior": "有点累、不想长篇大论，回复短、能一句带过就不展开，互动也省着来。",
+      "extra": {
+        "语气/话题/禁忌": "省话、简短"
+      }
+    }
+  ]
+}

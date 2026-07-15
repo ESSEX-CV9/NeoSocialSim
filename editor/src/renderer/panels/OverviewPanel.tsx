@@ -26,12 +26,12 @@ async function detect(backend: string): Promise<{ worldName: string | null; chec
       return null;
     }
   };
-  const [w, lore, npc, pools, params, trace] = await Promise.all([
+  const [w, lore, npc, pools, variables, trace] = await Promise.all([
     get('/api/worlds/active'),
     get('/api/lore'),
     get('/api/npc-profiles'),
     get('/api/content-pools'),
-    get('/api/params'),
+    get('/api/variables'),
     get('/api/trace?limit=1'),
   ]);
 
@@ -40,7 +40,9 @@ async function detect(backend: string): Promise<{ worldName: string | null; chec
   const npcN = ((npc as { profiles?: unknown[] } | null)?.profiles ?? []).length;
   const p = pools as { components?: unknown[]; grammars?: unknown[]; pools?: unknown[] } | null;
   const poolN = (p?.components?.length ?? 0) + (p?.grammars?.length ?? 0) + (p?.pools?.length ?? 0);
-  const paramN = Object.keys((params as { world?: Record<string, unknown> } | null)?.world ?? {}).length;
+  // "有没有自建变量卡"：世界层里不与出厂卡同键的卡（同键 = 对出厂卡的世界级重写，不算自建）。
+  const vv = variables as { global?: Record<string, unknown>; world?: Record<string, unknown> } | null;
+  const paramN = Object.keys(vv?.world ?? {}).filter((k) => !(k in (vv?.global ?? {}))).length;
   const traceN = ((trace as { events?: unknown[] } | null)?.events ?? []).length;
 
   const checks: Check[] = [

@@ -15,7 +15,7 @@ export * from './types/status-preview.js';
 export * from './types/llm-config.js';
 export * from './types/param-refs.js';
 export * from './types/lifeline.js';
-export * from './types/npc-params.js';
+export * from './types/variables.js';
 export * from './types/inventory.js';
 export * from './types/topic-dossier.js';
 export * from './types/ambient.js';

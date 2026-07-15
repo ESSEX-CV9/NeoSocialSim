@@ -17,9 +17,10 @@ import {
   type LifelineRunRequest,
   type LifelineRunResponse,
   type LoadedPools,
-  type NpcParamSetRequest,
-  type NpcParamSetResponse,
-  type NpcParamsResponse,
+  type NpcVariableLogResponse,
+  type NpcVariableSetRequest,
+  type NpcVariableSetResponse,
+  type NpcVariablesResponse,
   type PoolPreviewRequest,
   type PoolPreviewResponse,
   type PoolPreviewSample,
@@ -68,10 +69,12 @@ export interface ControlDeps {
   listInventory?(req: InventoryListRequest): InventoryListResponse;
   /** 手动复活一条退役库存（编辑器「强制再次使用」）：退役→在役、重置复用闸、删发布进度（打包串可重发）。 */
   reviveInventory?(req: { id: number }): { ok: boolean; error?: string };
-  /** 读某 NPC 的参数现值（状态参数运行值 + 性格细项派生/生效值），供 NPC 设计器数值页。 */
-  getNpcParams?(req: { handle: string }): NpcParamsResponse | { error: string };
-  /** 写某 NPC 的一个状态参数运行值（单写者原则：编辑器经此改，值夹取到参数范围）。 */
-  setNpcParam?(req: NpcParamSetRequest): NpcParamSetResponse;
+  /** 读某 NPC 的运行时变量现值（带来源标签与卡归属）+ 性格细项派生/生效值，供 NPC 设计器变量页。 */
+  getNpcVars?(req: { handle: string }): NpcVariablesResponse | { error: string };
+  /** 写某 NPC 的一个运行时变量值（单写者原则：编辑器经此改，值夹取到卡范围、记流水）。 */
+  setNpcVar?(req: NpcVariableSetRequest): NpcVariableSetResponse;
+  /** 某 NPC 的值变化流水（只读，新在前；docs/m5-variable-cards.md §六）。 */
+  getVarLog?(req: { handle: string; key?: string; limit?: number }): NpcVariableLogResponse | { error: string };
   /** 六个 agent 上下文的块结构 + 内置默认正文（作者提示词覆盖面板列「默认」列）。静态、与世界态无关。 */
   agentPromptsSchema?(): AgentPromptSchema;
   /** 人口册全量（编辑器人口册面板；名册文件模拟器单写，读也走这里拿活数据）。 */
@@ -178,16 +181,23 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, deps:
     sendJson(res, r.ok ? 200 : 400, r);
     return;
   }
-  // NPC 参数：/npc-params/set 须在 /npc-params 之前判（路径更长优先）。
-  if (req.method === 'POST' && url.startsWith('/npc-params/set')) {
-    const body = (await readJson(req)) as NpcParamSetRequest;
-    const r = deps.setNpcParam ? deps.setNpcParam(body) : { ok: false, error: '不支持' };
+  // NPC 变量：/npc-vars/set 须在 /npc-vars 之前判（路径更长优先）。
+  if (req.method === 'POST' && url.startsWith('/npc-vars/set')) {
+    const body = (await readJson(req)) as NpcVariableSetRequest;
+    const r = deps.setNpcVar ? deps.setNpcVar(body) : { ok: false, error: '不支持' };
     sendJson(res, r.ok ? 200 : 400, r);
     return;
   }
-  if (req.method === 'POST' && url.startsWith('/npc-params')) {
+  if (req.method === 'POST' && url.startsWith('/npc-vars')) {
     const body = (await readJson(req)) as { handle: string };
-    const r = deps.getNpcParams ? deps.getNpcParams(body) : { error: '不支持' };
+    const r = deps.getNpcVars ? deps.getNpcVars(body) : { error: '不支持' };
+    sendJson(res, 'error' in r ? 400 : 200, r);
+    return;
+  }
+  // 值变化流水（只读）。
+  if (req.method === 'POST' && url.startsWith('/var-log')) {
+    const body = (await readJson(req)) as { handle: string; key?: string; limit?: number };
+    const r = deps.getVarLog ? deps.getVarLog(body) : { error: '不支持' };
     sendJson(res, 'error' in r ? 400 : 200, r);
     return;
   }

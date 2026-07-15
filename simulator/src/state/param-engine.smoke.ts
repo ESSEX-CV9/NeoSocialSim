@@ -13,9 +13,10 @@ import { recordNpcEvent, maybeFlushStatusEvents, type StatusWritebackQueue, type
 /**
  * 参数引擎模块冒烟（纯本地，不连社交站）：验证
  *  - 受限算式语言（四则/取最值/条件/clamp/除零容错/语法错回退/{引用} token）
- *  - 参数注册表加载（情绪五维种子 + 世界级自定义累积/派生参数 deep-merge + displayName + {显示名}规范化）
+ *  - 变量视图加载（情绪五维出厂卡 + 世界卡并存 + displayName + 公式 {显示名}→{key} 规范化）
  *  - 参数引擎 tickParams：内置线性自衰减、作者公式累积（含计数信号）、派生重算、范围夹取
- *  - 枚举参数（docs/m5-enum-params.md）：解析/缺省补齐/set 应用与拒绝/Status 参数行/枚举 band 命中/半 LLM 回写链
+ *  - 枚举卡（docs/m5-enum-params.md）：解析/缺省补齐/set 应用与拒绝/Status 参数行/枚举 band 命中/半 LLM 回写链
+ *  - 视图合成（docs/m5-variable-cards.md §四）：世界 appliesTo 名单过滤 / 角色重写（枚举按值合并·数值整组替换）/ 私有卡
  * 跑：npm run smoke:params -w @socialsim/simulator
  */
 
@@ -49,28 +50,28 @@ try {
   const refs = extractRefs('8 + (100 - {精力}) * 0.05 + max(0, 裸名)');
   ok(refs.braced.length === 1 && refs.braced[0] === '精力' && refs.bare.length === 1 && refs.bare[0] === '裸名', 'extractRefs: 花括号引用与裸标识符分开抽取');
 
-  // ---- 2) 注册表：全局五维 + 世界级自定义参数 deep-merge ----
-  writeFileSync(path.join(worldDir, 'params.json'), JSON.stringify({
-    params: {
-      恰饭压力: { range: [0, 100], kind: 'cumulative', baseline: 20, decay: { mode: 'none' }, formula: '0.5', llmAdjustable: true },
-      状态稳定度: { range: [0, 100], kind: 'derived', formula: '100 - {易燃度}' },
-    },
-  }), 'utf-8');
+  // ---- 2) 变量视图：全局出厂五维 + 世界卡并存 + 公式别名规范化（{显示名}→{key}）----
+  const HANDLE = 'param_test';
+  const varsDir = path.join(worldDir, 'variables');
+  mkdirSync(varsDir, { recursive: true });
+  // 一卡一文件（文件名即 key）：世界自建累积卡「恰饭压力」+ 派生卡「状态稳定度」（公式引用出厂卡显示名「易燃度」）。
+  writeFileSync(path.join(varsDir, '恰饭压力.json'), JSON.stringify({ kind: 'cumulative', range: [0, 100], baseline: 20, decay: { mode: 'none' }, formula: '0.5', llmAdjustable: true }), 'utf-8');
+  writeFileSync(path.join(varsDir, '状态稳定度.json'), JSON.stringify({ kind: 'derived', formula: '100 - {易燃度}' }), 'utf-8');
 
   const tuning = new TuningService(dataDir);
   tuning.load(WORLD);
-  const reg = tuning.params();
-  ok(['energy', 'valence', 'volatility', 'boredom', 'confidence'].every((n) => reg.has(n)), '注册表载入情绪五维种子');
-  ok(reg.get('valence')?.displayName === '心情' && reg.get('energy')?.displayName === '精力', '内置参数带中文显示名');
-  ok(reg.get('恰饭压力')?.displayName === '恰饭压力', '自定义参数显示名缺省=稳定键');
-  ok(reg.has('恰饭压力') && reg.has('状态稳定度'), '世界级自定义参数 deep-merge 载入');
-  ok(reg.list().length === 7, `参数总数 = 5 种子 + 2 自定义 (${reg.list().length})`);
-  ok(reg.derived().length === 1 && reg.derived()[0]!.name === '状态稳定度', '派生型识别正确');
-  ok(reg.get('状态稳定度')?.formula === '100 - {volatility}', `{显示名} 加载时规范化为 {稳定键} (${reg.get('状态稳定度')?.formula})`);
+  const view = tuning.viewFor(HANDLE);
+  ok(['energy', 'valence', 'volatility', 'boredom', 'confidence'].every((n) => view.has(n)), '变量视图载入情绪五维出厂卡');
+  ok(view.get('valence')?.displayName === '心情' && view.get('energy')?.displayName === '精力', '出厂卡带中文显示名');
+  ok(view.get('恰饭压力')?.displayName === '恰饭压力', '世界卡显示名缺省=稳定键');
+  ok(view.has('恰饭压力') && view.has('状态稳定度'), '世界卡与出厂卡并存载入视图');
+  ok(view.cumulative().length === 6, `运行时累积卡 = 5 出厂 + 1 世界 (${view.cumulative().length})`);
+  ok(view.derived().length === 1 && view.derived()[0]!.key === '状态稳定度', '运行时派生卡识别正确（relation/profile 派生不计）');
+  ok(view.get('状态稳定度')?.formula === '100 - {volatility}', `{显示名} 加载时规范化为 {稳定键} (${view.get('状态稳定度')?.formula})`);
 
   // ---- 3) 引擎：init / 自衰减 / 公式累积 / 派生重算 / 夹取 ----
   const profile: NpcProfile = {
-    userId: 9101, handle: 'param_test', drivingMode: 'pure_sim', degradePolicy: 'degrade',
+    userId: 9101, handle: HANDLE, drivingMode: 'pure_sim', degradePolicy: 'degrade',
     alignment: { lawfulness: -40, morality: -20 }, interests: ['手游'], factions: ['二游'],
     chronotype: 'balanced', postingArchetype: 'regular',
   };
@@ -103,10 +104,8 @@ try {
   ok(close(sig.minsSinceLastPost!, 30), `距上帖分钟 (${sig.minsSinceLastPost})`);
   const fresh = eReg.register({ userId: '9102', displayName: '测试2', profile: { ...profile, userId: 9102, handle: 'param_test2' } }, tuning);
   ok(signalCtx(fresh, T0, tuning).minsSinceLastPost === 10080, '从未发帖 → 距上帖分钟取封顶值（tuning signals.minsSinceLastPostCap）');
-  // 公式能读信号：黑红值每分钟 +被回复次数*0.1
-  writeFileSync(path.join(worldDir, 'params.json'), JSON.stringify({
-    params: { 黑红值: { range: [0, 100], kind: 'cumulative', baseline: 0, decay: { mode: 'none' }, formula: '{最近被回复次数} * 0.1', llmAdjustable: false } },
-  }), 'utf-8');
+  // 公式能读信号：黑红值每分钟 +被回复次数*0.1（世界卡，公式引用信号显示名「最近被回复次数」）。
+  writeFileSync(path.join(varsDir, '黑红值.json'), JSON.stringify({ kind: 'cumulative', range: [0, 100], baseline: 0, decay: { mode: 'none' }, formula: '{最近被回复次数} * 0.1', llmAdjustable: false }), 'utf-8');
   const tuning2 = new TuningService(dataDir);
   tuning2.load(WORLD);
   const e2 = new EntityRegistry().register({ userId: '9101', displayName: '测试', profile }, tuning2);
@@ -115,23 +114,20 @@ try {
   tickParams(e2, 10, tuning2, T0);
   ok(close(e2.mood['黑红值']!, 2), `公式引用计数信号：被回复2次 ×0.1×10min → 黑红值=2 (${e2.mood['黑红值']?.toFixed(2)})`);
 
-  // ---- 5) 枚举参数（docs/m5-enum-params.md）----
-  writeFileSync(path.join(worldDir, 'params.json'), JSON.stringify({
-    params: {
-      当前着装: { kind: 'enum', values: ['常服', '旗袍', '浴衣'], baseline: '常服', llmAdjustable: true, updateHint: '她换了场合才更新。' },
-      近况: { kind: 'enum', values: ['备考'], freeText: true, llmAdjustable: true },
-      坏枚举: { kind: 'enum', values: [] },
-    },
-  }), 'utf-8');
+  // ---- 5) 枚举卡（docs/m5-enum-params.md）：一卡一文件写 variables/ ----
+  writeFileSync(path.join(varsDir, '当前着装.json'), JSON.stringify({ kind: 'enum', values: ['常服', '旗袍', '浴衣'], baseline: '常服', llmAdjustable: true, updateHint: '她换了场合才更新。' }), 'utf-8');
+  writeFileSync(path.join(varsDir, '近况.json'), JSON.stringify({ kind: 'enum', values: ['备考'], freeText: true, llmAdjustable: true }), 'utf-8');
+  writeFileSync(path.join(varsDir, '坏枚举.json'), JSON.stringify({ kind: 'enum', values: [] }), 'utf-8');
   const tuning3 = new TuningService(dataDir);
   tuning3.load(WORLD);
-  const reg3 = tuning3.params();
-  ok(reg3.get('当前着装')?.kind === 'enum' && reg3.get('当前着装')?.enumDefault === '常服', '枚举参数解析（kind + 初始值）');
-  ok(!reg3.has('坏枚举'), '候选值为空的枚举参数被忽略');
-  ok(reg3.enums().length === 2 && !reg3.cumulative().some((m) => m.kind === 'enum'), '枚举不混进累积/派生清单');
+  const HANDLE3 = 'param_test3';
+  const view3 = tuning3.viewFor(HANDLE3);
+  ok(view3.get('当前着装')?.kind === 'enum' && view3.get('当前着装')?.enumDefault === '常服', '枚举卡解析（kind + 初始值）');
+  ok(!view3.has('坏枚举'), '候选值为空的枚举卡被忽略');
+  ok(view3.enums().length === 2 && !view3.cumulative().some((m) => m.kind === 'enum'), '枚举不混进累积/派生清单');
 
   const e3 = new EntityRegistry().register(
-    { userId: '9103', displayName: '测试3', profile: { ...profile, userId: 9103, handle: 'param_test3', drivingMode: 'half_llm' } },
+    { userId: '9103', displayName: '测试3', profile: { ...profile, userId: 9103, handle: HANDLE3, drivingMode: 'half_llm' } },
     tuning3,
   );
   tickParams(e3, 1, tuning3, T0);
@@ -144,11 +140,11 @@ try {
   const r3 = applyParamOps(e3, [{ param: '近况', kind: 'set', value: '在准备漫展' }], tuning3);
   ok(r3.applied.length === 1 && e3.vars['近况'] === '在准备漫展', '自由填参数放行新文本');
   const r4 = applyParamOps(e3, [{ param: '当前着装', kind: 'delta', level: '小', direction: 'up' }], tuning3);
-  ok(r4.rejected.length === 1, '枚举参数拒绝 delta 操作');
+  ok(r4.rejected.length === 1, '枚举卡拒绝 delta 操作');
   const r5 = applyParamOps(e3, [{ param: 'valence', kind: 'set', value: '开心' }], tuning3);
-  ok(r5.rejected.length === 1, '数值参数拒绝 set 操作');
+  ok(r5.rejected.length === 1, '数值卡拒绝 set 操作');
 
-  const opts = upBridgeOptions(tuning3);
+  const opts = upBridgeOptions(view3);
   const enumOpt = opts.find((o) => o.param === '当前着装');
   ok(enumOpt?.setValues?.length === 3 && enumOpt.levels.length === 0, '上行桥选项带枚举候选值（无档位）');
   const statusMsg = buildStatusUserMessage(e3, tuning3, opts, { eventDesc: '她说晚上去温泉。' });
@@ -166,6 +162,49 @@ try {
   ok(e3.flags.pendingStatusEvents.length === 1, '半 LLM 事件进待回写列表');
   maybeFlushStatusEvents(e3, fake as unknown as StatusWritebackQueue, tuning3, T0 + 24 * 3_600_000);
   ok(fake.tasks.length === 1 && e3.flags.pendingStatusEvents.length === 0, '半 LLM 攒批满足条件即打包入队（回写保障钉死）');
+
+  // ---- 6) 视图合成 / 世界 appliesTo 名单过滤 / 角色重写（枚举按值合并·数值整组替换）/ 私有卡 ----
+  // 当前着装 世界卡加一档「浴衣→泡汤」（供验证角色重写「按值合并」时出厂/世界卡的其他值档仍命中）。
+  writeFileSync(path.join(varsDir, '当前着装.json'), JSON.stringify({
+    kind: 'enum', values: ['常服', '浴衣'], baseline: '常服', llmAdjustable: true,
+    bands: [{ value: '浴衣', name: '泡汤', behavior: '你现在穿着浴衣。' }],
+  }), 'utf-8');
+  // 世界卡「限定卡」只对名单内角色适用（appliesTo）。
+  writeFileSync(path.join(varsDir, '限定卡.json'), JSON.stringify({
+    kind: 'cumulative', range: [0, 100], baseline: 10, appliesTo: ['insider_h'],
+    bands: [{ min: 0, max: 100, name: '内部', behavior: '只有名单内的人有这张卡。' }],
+  }), 'utf-8');
+  // 角色 insider_h 的重写 + 私有卡（含与既有卡撞 key 的私有卡，应被忽略）。
+  const insiderDir = path.join(worldDir, 'npcs', 'insider_h');
+  mkdirSync(insiderDir, { recursive: true });
+  writeFileSync(path.join(insiderDir, 'variables.json'), JSON.stringify({
+    overrides: {
+      当前着装: { values: ['常服', '浴衣', '工装围裙'], bands: [{ value: '工装围裙', name: '干活', behavior: '你穿着工装围裙在干活。' }] },
+      valence: { bands: [{ min: 0, max: 100, name: '独档', behavior: '角色重写把心情做成一整档。' }] },
+    },
+    cards: {
+      私房卡: { kind: 'enum', values: ['甲', '乙'], baseline: '甲', llmAdjustable: true },
+      当前着装: { kind: 'enum', values: ['撞名'], baseline: '撞名', llmAdjustable: true },
+    },
+  }), 'utf-8');
+
+  const tuning6 = new TuningService(dataDir);
+  tuning6.load(WORLD);
+  const viewI = tuning6.viewFor('insider_h');
+  const viewO = tuning6.viewFor('plain_h'); // 名单外、无角色文件
+
+  ok(viewI.has('限定卡'), '世界卡 appliesTo：名单内角色看得到限定卡');
+  ok(!viewO.has('限定卡'), '世界卡 appliesTo：名单外角色看不到限定卡');
+  ok((viewI.get('当前着装')?.values ?? []).includes('工装围裙'), '角色重写：候选值换衣柜（新增工装围裙）');
+  ok(pickEnumBand('工装围裙', viewI.get('当前着装')!.bands)?.name === '干活', '角色重写：新增值档命中重写话术');
+  ok(pickEnumBand('浴衣', viewI.get('当前着装')!.bands)?.name === '泡汤', '角色重写：枚举 band 按值合并（世界卡原有的浴衣档仍命中）');
+  ok(JSON.stringify(viewO.get('当前着装')?.values) === JSON.stringify(['常服', '浴衣']), '角色重写只作用于该角色（其他角色看世界卡原候选集）');
+  ok(viewI.get('valence')?.bands.length === 1 && viewI.get('valence')?.bands[0]?.name === '独档', '角色重写：数值卡 band 整组替换');
+  ok(viewO.get('valence')?.bands.length === 3, '数值卡 band 整组替换只作用于该角色（其他角色看出厂三档）');
+  ok(viewI.has('私房卡'), '私有卡：只有该角色有');
+  ok(!viewO.has('私房卡'), '私有卡不外溢到其他角色');
+  ok(!(viewI.get('当前着装')?.values ?? []).includes('撞名'), '私有卡与既有卡撞 key 被忽略（该用重写）');
+  ok(upBridgeOptions(viewI).some((o) => o.param === '私房卡') && !upBridgeOptions(viewO).some((o) => o.param === '私房卡'), 'upBridgeOptions(view) 按角色出各自候选集');
 } finally {
   rmSync(worldDir, { recursive: true, force: true });
 }

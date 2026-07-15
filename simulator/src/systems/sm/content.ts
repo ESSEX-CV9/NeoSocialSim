@@ -26,7 +26,7 @@ export function pickGenre(entity: Entity, rng: () => number, tuning: TuningServi
     confidenceBias: Record<string, number>;
   }>(tuning, 'genre');
   const v = entity.mood.valence;
-  const confDelta = entity.mood.confidence - moodBaseline(entity.profile.persona, tuning).confidence;
+  const confDelta = entity.mood.confidence - moodBaseline(entity.profile.handle, entity.profile.persona, tuning).confidence;
   const weighted = GENRES.map((g) => ({
     g,
     w: Math.max(

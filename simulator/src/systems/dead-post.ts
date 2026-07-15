@@ -26,7 +26,7 @@ export function judgeDeadPost(
   if (ageSimMs < deadAfterMin * SIM_MS_PER_MINUTE) return false; // 还没到判定时间
   if (realLikes > 0 || realReplies > 0) return false; // 有真实互动 = 活的（注水不算）
   if (entity.memory.some((m) => m.type === 'own_post_dead' && m.postId === postId)) return false; // 已判过
-  applyMoodEvent(entity, 'ownPostDead', tuning);
+  applyMoodEvent(entity, 'ownPostDead', tuning, simNow);
   addMemory(entity, { type: 'own_post_dead', postId, at: simNow }, tuning);
   return true;
 }

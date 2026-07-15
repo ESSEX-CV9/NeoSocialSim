@@ -1,0 +1,12 @@
+{
+  "key": "chaosSeeking",
+  "displayName": "找事倾向",
+  "kind": "derived",
+  "range": [
+    0,
+    100
+  ],
+  "llmAdjustable": false,
+  "source": "profile",
+  "bands": []
+}

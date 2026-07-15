@@ -66,7 +66,7 @@ export async function doLike(entity: Entity, post: WorldPost, ctx: EngineCtx): P
   await maybeFollowAfterInteraction(entity, post, ctx); // 处出感情即关注（阈值制，见 sm/follow.ts）
   const author = ctx.entityMap.get(post.authorId);
   if (author) {
-    applyMoodEvent(author, 'ownPostLiked', ctx.tuning);
+    applyMoodEvent(author, 'ownPostLiked', ctx.tuning, ctx.simNow);
     gainFollowers(author, 'like', ctx.tuning); // 被赞小幅涨粉（合成盘子随互动变活）
     // 只进近身事件流水（forStatus=false）：赞量大，不值得逐条让 Status agent 判断。
     recordNpcEvent(author, {
@@ -108,7 +108,7 @@ export async function doRepost(entity: Entity, post: WorldPost, ctx: EngineCtx):
   await maybeFollowAfterInteraction(entity, post, ctx);
   const author = ctx.entityMap.get(post.authorId);
   if (author) {
-    applyMoodEvent(author, 'ownPostReposted', ctx.tuning);
+    applyMoodEvent(author, 'ownPostReposted', ctx.tuning, ctx.simNow);
     gainFollowers(author, 'repost', ctx.tuning); // 被转发是最强的传播信号，涨粉比被赞多
     recordNpcEvent(author, {
       kind: 'repost_received',
@@ -254,7 +254,7 @@ function receiveReply(
   rng: () => number,
 ): void {
   const sentiment = reply.sentiment;
-  applyMoodEvent(target, `ownPostReplied_${sentiment}`, ctx.tuning);
+  applyMoodEvent(target, `ownPostReplied_${sentiment}`, ctx.tuning, ctx.simNow);
   applyInteraction(target, from.profile.userId, 'replied', ctx.simNow, ctx.tuning, sentiment);
   addMemory(target, { type: 'reply_received', from: from.profile.userId, postId: reply.id, sentiment, at: ctx.simNow }, ctx.tuning);
   if (sentiment === 'friendly') gainFollowers(target, 'friendlyReply', ctx.tuning); // 被友好回复小幅涨粉

@@ -1,6 +1,13 @@
 import path from 'node:path';
 import { rmSync, existsSync, mkdirSync } from 'node:fs';
-import { readParams, writeWorldParam, deleteWorldParam } from './param-files.js';
+import {
+  readVariables,
+  writeWorldVariable,
+  deleteWorldVariable,
+  writeVariablesExtra,
+  readNpcVariables,
+  writeNpcVariables,
+} from './variable-files.js';
 import { readRelations, writeRelation } from './persona-files.js';
 import { readNarrative, writeNarrative } from './narrative-files.js';
 import { readNpcDoc, writeNpcDoc, isNpcDoc } from './npc-rp-files.js';
@@ -11,9 +18,9 @@ import { readPlayerFile, writePlayerFile, listPlayerHandles } from './player-fil
 import { readAmbientNameLists, writeAmbientNameLists } from './ambient-files.js';
 
 /**
- * 编辑器后端文件层冒烟（纯本地）：参数注册表读写 + 服务端三道闸校验 + 关系档读写
- * + 旁白文件读写（校验/规范化落盘/往返）+ 生活线基线文档（lifeline.yaml 原文读写）
- * + 自动导演配置（gm.json 读写与规范化）。
+ * 编辑器后端文件层冒烟（纯本地）：变量卡读写 + 服务端落盘校验（撞名/枚举/公式作用域/世界级重写/角色文件）
+ * + 关系档读写 + 旁白文件读写（校验/规范化落盘/往返）+ 生活线基线文档（lifeline.yaml 原文读写）
+ * + 自动导演配置（gm.json 读写与规范化）等。
  * 跑：npm run smoke:files -w @socialsim/editor
  */
 
@@ -38,35 +45,74 @@ const worldDir = path.join(dataDir, 'worlds', WORLD);
 rmSync(worldDir, { recursive: true, force: true });
 
 async function run(): Promise<void> {
-  // ---- 参数注册表 ----
-  const v0 = await readParams(dataDir, WORLD);
-  ok('valence' in v0.global && Object.keys(v0.world).length === 0, '读注册表：全局有内置种子、世界层为空');
+  // ---- 变量卡：读两层 + 写世界卡 ----
+  const v0 = await readVariables(dataDir, WORLD);
+  ok('valence' in v0.global && Object.keys(v0.global).length === 17 && Object.keys(v0.world).length === 0, '读变量卡：全局出厂 17 张（_extra.json 不计卡）、世界层为空');
 
-  const entry = { displayName: '恰饭压力', range: [0, 100], kind: 'cumulative', baseline: '20', decay: { mode: 'none' }, formula: '8 + (100 - {精力}) * 0.05', llmAdjustable: true };
-  const v1 = await writeWorldParam(dataDir, WORLD, 'sponsorPressure', entry);
-  ok('sponsorPressure' in v1.world, '写世界级自定义参数（公式引用 {精力} 通过校验）');
+  const card = { displayName: '恰饭压力', range: [0, 100], kind: 'cumulative', baseline: '20', decay: { mode: 'none' }, formula: '8 + (100 - {精力}) * 0.05', llmAdjustable: true } as never;
+  const v1 = await writeWorldVariable(dataDir, WORLD, 'sponsorPressure', card);
+  ok('sponsorPressure' in v1.world && v1.world.sponsorPressure?.key === 'sponsorPressure', '写世界卡（公式引用出厂数值卡 {精力} 通过校验、文件名回填 key）');
 
-  await throws(() => writeWorldParam(dataDir, WORLD, '有 空格', {}), '合法标识符', '拒绝非法 ID');
-  await throws(() => writeWorldParam(dataDir, WORLD, 'x2', { displayName: '心情' }), '相撞', '拒绝名字撞内置参数显示名');
-  await throws(() => writeWorldParam(dataDir, WORLD, 'valence2', { displayName: '压力2', formula: '{精立} * 2' }), '未知引用', '拒绝公式未知引用（{精立}）');
-  await throws(() => writeWorldParam(dataDir, WORLD, 'x3', { displayName: '自我评价' }), '相撞', '拒绝名字撞性格细项');
+  await throws(() => writeWorldVariable(dataDir, WORLD, '有 空格', {} as never), '合法标识符', '拒绝非法稳定键');
+  await throws(() => writeWorldVariable(dataDir, WORLD, 'kindBad', { kind: 'foo' } as never), '类型只能是', '拒绝未知类型');
+  await throws(() => writeWorldVariable(dataDir, WORLD, 'x2', { kind: 'cumulative', displayName: '心情' } as never), '相撞', '拒绝显示名撞出厂卡显示名');
+  await throws(() => writeWorldVariable(dataDir, WORLD, 'x3', { kind: 'cumulative', displayName: '自我评价' } as never), '相撞', '拒绝显示名撞性格细项');
+  await throws(() => writeWorldVariable(dataDir, WORLD, 'refBad', { kind: 'cumulative', displayName: '压力2', formula: '{精立} * 2' } as never), '未知引用', '拒绝公式未知引用（{精立}）');
 
-  const v2 = await writeWorldParam(dataDir, WORLD, 'valence', { displayName: '心情', decay: { mode: 'linear', ratePerSimMin: 0.5 } });
-  ok('valence' in v2.world, '允许对内置参数写世界级覆盖（自身键不算撞）');
-
-  const v3 = await deleteWorldParam(dataDir, WORLD, 'valence');
-  ok(!('valence' in v3.world) && 'sponsorPressure' in v3.world, '删世界级覆盖（回落全局），自定义参数保留');
-
-  // ---- 枚举参数校验（docs/m5-enum-params.md §3）----
-  const ev1 = await writeWorldParam(dataDir, WORLD, 'currentOutfit', {
+  // ---- 文本档校验（§三/§四）----
+  const ev1 = await writeWorldVariable(dataDir, WORLD, 'currentOutfit', {
     displayName: '当前着装', kind: 'enum', values: ['常服', '浴衣'], baseline: '常服', llmAdjustable: true, updateHint: '换场合才更新',
+  } as never);
+  ok('currentOutfit' in ev1.world, '写文本档变量（候选值+初始值+更新规则）');
+  await throws(() => writeWorldVariable(dataDir, WORLD, 'enumBad1', { displayName: '坏枚举一', kind: 'enum', values: [] } as never), '候选值', '拒绝空候选值');
+  await throws(() => writeWorldVariable(dataDir, WORLD, 'enumBad2', { displayName: '坏枚举二', kind: 'enum', values: ['a', 'a'] } as never), '重复', '拒绝候选值重复');
+  await throws(() => writeWorldVariable(dataDir, WORLD, 'enumBad3', { displayName: '坏枚举三', kind: 'enum', values: ['a'], baseline: 'b' } as never), '不在候选集', '拒绝初始值不在候选集');
+  await throws(() => writeWorldVariable(dataDir, WORLD, 'enumBad4', { displayName: '坏枚举四', kind: 'enum', values: ['a'], formula: '1' } as never), '不支持', '拒绝文本档带数值专属字段');
+  await throws(() => writeWorldVariable(dataDir, WORLD, 'refEnum', { kind: 'cumulative', displayName: '引枚举', formula: '{当前着装} * 2' } as never), '未知引用', '数值公式引用文本档按未知引用拒绝');
+
+  // ---- 公式引用作用域（§四）----
+  await writeWorldVariable(dataDir, WORLD, 'listWide', { kind: 'cumulative', displayName: '宽名单卡', appliesTo: ['ann', 'bella'] } as never);
+  await writeWorldVariable(dataDir, WORLD, 'listNarrow', { kind: 'cumulative', displayName: '窄名单卡', appliesTo: ['ann'] } as never);
+  const sc1 = await writeWorldVariable(dataDir, WORLD, 'refInScope', { kind: 'cumulative', displayName: '窄引宽', appliesTo: ['ann'], formula: '{listWide} + 1' } as never);
+  ok('refInScope' in sc1.world, '窄名单卡引用覆盖它的宽名单卡（作用域覆盖）通过');
+  await throws(
+    () => writeWorldVariable(dataDir, WORLD, 'refOutScope', { kind: 'cumulative', displayName: '宽引窄', appliesTo: ['ann', 'bella'], formula: '{listNarrow} + 1' } as never),
+    '适用范围',
+    '拒绝引用适用范围更窄的名单卡（名单未覆盖）',
+  );
+
+  // ---- 世界级重写出厂卡（同 key）----
+  const ov1 = await writeWorldVariable(dataDir, WORLD, 'valence', { kind: 'cumulative', displayName: '心情', decay: { mode: 'linear', ratePerSimMin: 0.5 } } as never);
+  ok('valence' in ov1.world, '对出厂卡写世界级重写（同 key，自身不算撞名）');
+  await throws(() => writeWorldVariable(dataDir, WORLD, 'valence', { kind: 'enum', values: ['a'] } as never), '类型', '拒绝世界级重写改出厂卡类型');
+  const ov2 = await deleteWorldVariable(dataDir, WORLD, 'valence');
+  ok(!('valence' in ov2.world) && 'sponsorPressure' in ov2.world, '删世界卡：出厂卡重写回落全局、自建卡保留');
+
+  // ---- 世界级补充说明（_extra.json）----
+  await writeVariablesExtra(dataDir, WORLD, '  这个世界的角色统一克制。  ');
+  const ex = await readVariables(dataDir, WORLD);
+  ok(ex.extra.world === '  这个世界的角色统一克制。  ', '世界级补充说明读写往返（原文不裁剪）');
+
+  // ---- 角色变量文件（overrides + cards + extra）----
+  const np1 = await writeNpcVariables(dataDir, WORLD, 'aeri', {
+    overrides: { currentOutfit: { values: ['常服', '工装围裙', '浴衣'], bands: [{ value: '工装围裙', behavior: '你穿着沾颜料的工装围裙……' } as never] } },
+    cards: { inspiration: { displayName: '灵感存量', kind: 'cumulative', range: [0, 100], formula: '{精力} * 0.2' } as never },
+    extra: '  她说话带点画室气。  ',
   });
-  ok('currentOutfit' in ev1.world, '写枚举参数（候选值+初始值+更新规则）');
-  await throws(() => writeWorldParam(dataDir, WORLD, 'enumBad1', { displayName: '坏枚举一', kind: 'enum', values: [] }), '候选值', '拒绝空候选值');
-  await throws(() => writeWorldParam(dataDir, WORLD, 'enumBad2', { displayName: '坏枚举二', kind: 'enum', values: ['a', 'a'] }), '重复', '拒绝候选值重复');
-  await throws(() => writeWorldParam(dataDir, WORLD, 'enumBad3', { displayName: '坏枚举三', kind: 'enum', values: ['a'], baseline: 'b' }), '不在候选集', '拒绝初始值不在候选集');
-  await throws(() => writeWorldParam(dataDir, WORLD, 'enumBad4', { displayName: '坏枚举四', kind: 'enum', values: ['a'], formula: '1' }), '不支持', '拒绝枚举参数带数值专属字段');
-  await throws(() => writeWorldParam(dataDir, WORLD, 'refEnum', { displayName: '引枚举', formula: '{当前着装} * 2' }), '未知引用', '数值公式引用枚举参数按未知引用拒绝');
+  ok(!!np1.overrides?.currentOutfit && !!np1.cards?.inspiration && np1.extra === '她说话带点画室气。', '写角色变量文件（重写+私有卡+补充说明，补充裁空白）');
+  ok(existsSync(path.join(worldDir, 'npcs', 'aeri', 'variables.json')), '角色变量文件落在 npcs/<handle>/variables.json');
+  const np2 = await readNpcVariables(dataDir, WORLD, 'aeri');
+  ok(np2.cards?.inspiration?.displayName === '灵感存量', '读回角色私有卡');
+  await throws(
+    () => writeNpcVariables(dataDir, WORLD, 'aeri', { overrides: { currentOutfit: { kind: 'enum' } as never } }),
+    '不许带',
+    '拒绝角色重写带 kind 字段',
+  );
+  await throws(
+    () => writeNpcVariables(dataDir, WORLD, 'aeri', { cards: { badPriv: { displayName: '坏私有', kind: 'cumulative', formula: '{查无此项} + 1' } as never } }),
+    '未知引用',
+    '拒绝私有卡公式未知引用',
+  );
 
   // ---- 关系档 ----
   const r0 = await readRelations(dataDir, WORLD, 'aeri');

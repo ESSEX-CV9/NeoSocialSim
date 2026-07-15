@@ -1,9 +1,8 @@
 /**
- * 人设话术配置（作者资产）：把 NPC 的数值（alignment / traits / mood / 自定义参数）翻成"怎么演"的自然语言
- * 喂给 LLM（下行桥，设计 docs/llm-layer/m5-llm-statemachine-bridge.md §3.1）。引擎只按数值命中档，说出来的每句话都是
- * 作者写的；裸数字只给引擎、不给 LLM。这是编辑器↔模拟器的跨进程契约——编辑器面板编辑文件、模拟器读文件
- * 组装提示词，故类型放 shared。全局默认存 data/global-config/persona-prompt.json（入 git）+ 每 NPC 覆盖按
- * handle 存世界级 persona-overrides.json。
+ * 人设话术分档与例帖（作者资产）：把角色的数值翻成"怎么演"的自然语言喂给 LLM。引擎只按数值命中档，
+ * 说出来的每句话都是作者写的；裸数字只给引擎、不给 LLM。这是编辑器↔模拟器的跨进程契约，故类型放 shared。
+ * 话术档（PersonaBand）随变量卡存放（variables.ts，docs/m5-variable-cards.md）；对指定某人的关系专属档
+ * 仍存 npcs/<handle>/relations/<对方>.json（维度 → PersonaBand[]）。
  */
 
 /** 例帖体裁（固定枚举——将来按体裁选取例帖需要它机器可判）。 */
@@ -56,29 +55,6 @@ export interface PersonaBand {
   /** 作者自由扩展段（小标题 → 内容），系统不限制结构。 */
   extra?: Record<string, string>;
 }
-
-/** 人设话术配置：各组按维度名 → 分档表；extra 是每次都附的额外说明。 */
-export interface PersonaPromptConfig {
-  alignment: Record<string, PersonaBand[]>;
-  traits: Record<string, PersonaBand[]>;
-  mood: Record<string, PersonaBand[]>;
-  /** 关系组（维度 v1 只有 affinity 好感）：全局层=「这个世界一般人对各好感档的人什么态度」，不指名任何人。 */
-  rel?: Record<string, PersonaBand[]>;
-  extra: string;
-}
-
-/** 单个 NPC 的人设话术覆盖（稀疏、逐字段）：只记被自定义的字段，其余回落全局默认。 */
-export interface PersonaOverride {
-  alignment?: Record<string, PersonaBand[]>;
-  traits?: Record<string, PersonaBand[]>;
-  mood?: Record<string, PersonaBand[]>;
-  /** 关系组·角色层=「这个角色对任何人的处世方式」；对指定某人的专属档在 npcs/<handle>/relations/<对方>.json。 */
-  rel?: Record<string, PersonaBand[]>;
-  extra?: string;
-}
-
-/** 全部 NPC 的覆盖映射，按 handle 索引。 */
-export type PersonaOverrides = Record<string, PersonaOverride>;
 
 /** 给定数值命中第一条满足 min/max 的档，返回该档（模拟器组装提示词、编辑器实时提示共用）。 */
 export function pickBand(value: number, bands: PersonaBand[] | undefined): PersonaBand | undefined {

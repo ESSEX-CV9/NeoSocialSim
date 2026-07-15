@@ -141,7 +141,7 @@ async function run(): Promise<void> {
   ok(caMsg.includes('【人设全文占位】') && caMsg.includes('last 48 in-world hours'), 'CA 简报含人设全文与近期窗口边界明示');
 
   // ---- Status 输入（人设 + 参数当前值 + 关系现值）----
-  const smsg = buildStatusUserMessage(e, tuning, upBridgeOptions(tuning), {
+  const smsg = buildStatusUserMessage(e, tuning, upBridgeOptions(tuning.viewFor(e.profile.handle)), {
     eventDesc: 'x',
     personaText: '【人设占位】',
     relationsDesc: '- @bob：你对 ta 的好感 -70（-100 宿敌 … +100 挚友）',

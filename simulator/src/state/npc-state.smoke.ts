@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { rmSync } from 'node:fs';
+import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import type { NpcProfile } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
@@ -29,6 +29,9 @@ const dataDir = cfg.dataDir;
 const WORLD = 'phase1-smoke';
 const worldDir = path.join(dataDir, 'worlds', WORLD);
 rmSync(worldDir, { recursive: true, force: true });
+mkdirSync(worldDir, { recursive: true });
+// 值变化流水环形上限调小到 5，供 §六 环形上限断言。
+writeFileSync(path.join(worldDir, 'tuning.json'), JSON.stringify({ vars: { logCap: 5 } }), 'utf-8');
 
 const profA: NpcProfile = {
   userId: 9001, handle: 'lin_chen', drivingMode: 'pure_sim', degradePolicy: 'degrade',
@@ -69,16 +72,32 @@ try {
   ok(a.mood.valence < 90 && a.mood.valence > 0, `maintain 后 valence 向 baseline 回归 (${a.mood.valence.toFixed(2)})`);
   const valenceAfterMaintain = a.mood.valence;
 
+  // 3b) 值变化流水（docs/m5-variable-cards.md §六）：缓冲 → flush 落 var_change_log → listVarChanges 往返 + 环形上限。
+  a.varLog.push(
+    { atSim: SIM0, hand: 'event', key: 'valence', before: 10, after: 22, note: '被回复' },
+    { atSim: SIM0 + 1, hand: 'agent', key: 'confidence', before: 50, after: 65, note: '状态档' },
+    { atSim: SIM0 + 2, hand: 'author', key: 'valence', before: 22, after: 30 },
+  );
+  store.flush([a], SIM0 + 600_000, true);
+  const changes = store.listVarChanges('lin_chen');
+  ok(changes.length === 3 && changes[0]!.hand === 'author' && changes[0]!.after === 30 && changes[0]!.before === 22, 'varLog 缓冲→flush→listVarChanges 往返（新在前、数值还原）');
+  ok(a.varLog.length === 0, 'flush 后 varLog 缓冲清空');
+  // 环形上限：push 超 cap 条（8 条），flush 后每角色只留最新 vars.logCap=5 条。
+  for (let i = 0; i < 8; i++) a.varLog.push({ atSim: SIM0 + 10 + i, hand: 'agent', key: 'valence', before: i, after: i + 1, note: `op${i}` });
+  store.flush([a], SIM0 + 600_000, true);
+  const capped = store.listVarChanges('lin_chen', 'valence', 50);
+  ok(capped.length === 5 && capped[0]!.after === 8, `环形上限 vars.logCap=5（保留最新 5 条，实得 ${capped.length}）`);
+
   // 4) 强制 flush → 关库。
   store.flush([a, b], SIM0 + 600_000, true);
   store.close();
 
-  // 5) 直查库：2 行、user_version=13（…v11=+world_kv；v12=+life_intent.dm_to[主动私聊意向]；v13=+cascade_reaction.generic[光环通用反应]）。
+  // 5) 直查库：2 行、user_version=14（…v12=+life_intent.dm_to；v13=+cascade_reaction.generic；v14=+var_change_log[值变化流水]）。
   const db = new Database(path.join(worldDir, 'npc-state.db'));
   const rowCount = (db.prepare('SELECT COUNT(*) AS c FROM npc_state').get() as { c: number }).c;
   const uv = db.pragma('user_version', { simple: true }) as number;
   ok(rowCount === 2, `npc-state.db 有 2 行 (${rowCount})`);
-  ok(uv === 13, `user_version = 13 (${uv})`);
+  ok(uv === 14, `user_version = 14 (${uv})`);
   db.close();
 
   // 6) 重启往返（gap≈0）：新建实体 + 装载 → valence 还原到落盘值。

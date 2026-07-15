@@ -82,7 +82,7 @@ export const WORKSPACES: WorkspaceDef[] = [
     columns: [
       // 角色设计与真人玩家同区两标签（真人玩家从搭世界枢纽移出，与角色面板共用一个位置）。
       { label: 'col.character', panel: 'npc', extraTabs: [{ label: 'col.player', panel: 'aura' }] },
-      { label: 'col.bridge', panel: 'bridge', width: 500 },
+      { label: 'col.variables', panel: 'variables', width: 500 },
       { label: 'col.graph', panel: 'graph', width: 340 },
     ],
   },
@@ -93,7 +93,7 @@ export const WORKSPACES: WorkspaceDef[] = [
     info: 'ws.preview.info',
     columns: [
       { label: 'col.promptPreview', panel: 'prompt-preview' },
-      { label: 'col.bridge', panel: 'bridge', width: 560 },
+      { label: 'col.variables', panel: 'variables', width: 560 },
     ],
   },
   {

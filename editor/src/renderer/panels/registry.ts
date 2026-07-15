@@ -6,7 +6,7 @@ import { ContentPoolPanel } from './ContentPoolPanel.js';
 import { PreviewerPanel } from './PreviewerPanel.js';
 import { NpcDesignerPanel } from './NpcDesignerPanel.js';
 import { PromptPreviewPanel } from './PromptPreviewPanel.js';
-import { BridgePanel } from './bridge/BridgePanel.js';
+import { VariablesPanel } from './VariablesPanel.js';
 import { LlmConfigPanel } from './LlmConfigPanel.js';
 import { LlmRolesPanel } from './LlmRolesPanel.js';
 import { AgentRunsPanel } from './AgentRunsPanel.js';
@@ -51,7 +51,7 @@ export const PANELS: PanelDef[] = [
   { id: 'pools', title: 'panel.pools.title', component: ContentPoolPanel, info: 'panel.pools.info' },
   { id: 'preview', title: 'panel.preview.title', component: PreviewerPanel, info: 'panel.preview.info' },
   { id: 'prompt-preview', title: 'panel.prompt-preview.title', component: PromptPreviewPanel, info: 'panel.prompt-preview.info' },
-  { id: 'bridge', title: 'panel.bridge.title', component: BridgePanel, info: 'panel.bridge.info' },
+  { id: 'variables', title: 'panel.variables.title', component: VariablesPanel, info: 'panel.variables.info' },
   { id: 'lore', title: 'panel.lore.title', component: LorePanel, info: 'panel.lore.info' },
   { id: 'llm', title: 'panel.llm.title', component: LlmConfigPanel, info: 'panel.llm.info' },
   { id: 'llm-roles', title: 'panel.llm-roles.title', component: LlmRolesPanel, info: 'panel.llm-roles.info' },

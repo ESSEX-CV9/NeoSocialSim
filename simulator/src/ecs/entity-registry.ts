@@ -47,7 +47,7 @@ export class EntityRegistry {
       behavior: deriveBehavior(persona, p, tuning),
       emotion: { mood: 'neutral', intensity: 0.5 },
       topicInterest: { topicWeights: new Map() },
-      mood: initParams(persona, tuning),
+      mood: initParams(p.handle, persona, tuning),
       relationships: new Map(),
       memory: [],
       sceneSeen: new Map(),
@@ -56,6 +56,7 @@ export class EntityRegistry {
       scheduleOverride: null,
       recentForms: [],
       vars: {},
+      varLog: [],
       flags: emptyRuntimeFlags(),
     };
     this.entities.set(account.userId, entity);

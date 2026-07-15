@@ -39,19 +39,27 @@ export function energyCosts(tuning: TuningService): { compose: number; reply: nu
   return { compose: dyn.composeCost, reply: dyn.replyCost };
 }
 
-/** 应用一个引擎事件到参数池（valence 类按 insecurity 放大）。范围夹取走参数注册表。 */
-export function applyMoodEvent(entity: Entity, eventKey: string, tuning: TuningService): void {
+/**
+ * 应用一个引擎事件到参数池（valence 类按 insecurity 放大）。范围夹取走该角色的变量视图。
+ * simNow 给了才记值变化流水（hand='event'，docs/m5-variable-cards.md §六）。
+ */
+export function applyMoodEvent(entity: Entity, eventKey: string, tuning: TuningService, simNow?: number): void {
   const table = req<Record<string, Partial<Record<MoodDim, number>>>>(tuning, 'events');
   const deltas = table[eventKey];
   if (!deltas) return;
   const insecMult = req<number>(tuning, 'mood.insecurityValenceMult');
-  const reg = tuning.params();
+  const view = tuning.viewFor(entity.profile.handle);
   for (const dim of MOOD_DIMS) {
     const d = deltas[dim];
     if (d === undefined) continue;
     const scaled = dim === 'valence' ? d * (1 + entity.profile.persona.insecurity * insecMult) : d;
-    const next = (entity.mood[dim] ?? 0) + scaled;
-    const meta = reg.get(dim);
-    entity.mood[dim] = meta ? clampToRange(meta, next) : next;
+    const before = entity.mood[dim] ?? 0;
+    const next = before + scaled;
+    const meta = view.get(dim);
+    const after = meta ? clampToRange(meta, next) : next;
+    entity.mood[dim] = after;
+    if (simNow !== undefined && after !== before) {
+      entity.varLog.push({ atSim: simNow, hand: 'event', key: dim, before, after, note: eventKey });
+    }
   }
 }

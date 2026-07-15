@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
-import type { NpcParamSetResponse, NpcParamsResponse, NpcProfile, PromptPreviewResponse, PromptRunResponse, PoolPreviewResponse } from '@socialsim/shared';
+import type { NpcVariableLogResponse, NpcVariableSetResponse, NpcVariablesResponse, NpcProfile, PromptPreviewResponse, PromptRunResponse, PoolPreviewResponse } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
 import { EntityRegistry } from '../ecs/entity-registry.js';
@@ -9,9 +9,9 @@ import { startControlServer, type ControlDeps } from '../control/control-server.
 
 /**
  * 提示词预览模块冒烟（纯本地，无需 key）：
- *  describePersonaDims——列出可拨维度，带范围/分档，且命中档随当前值变；
+ *  describePersonaDims(entity, view)——列出角色可见卡的可拨维度，带范围/分档，且命中档随当前值变；
  *  控制接口路由——/preview-prompt 与 /preview-prompt/run 各自委托对、且不被 /preview（内容池）抢路由；
- *  /npc-params 与 /npc-params/set 各自委托对（set 路径更长优先）。
+ *  /npc-vars 与 /npc-vars/set 各自委托对（set 路径更长优先）、/var-log 只读桩。
  * 跑：npm run smoke:preview -w @socialsim/simulator
  */
 
@@ -44,10 +44,11 @@ async function run(): Promise<void> {
   rmSync(worldDir, { recursive: true, force: true });
   mkdirSync(npcDir, { recursive: true });
   writeFileSync(path.join(npcDir, 'character.yaml'), '人格特质:\n  - 顶流 coser，毒舌营业\n', 'utf-8');
-  // 自定义参数（清单 #32）：注册表里加一项、不给下行桥档位——预览应仍给它出滑块。
+  // 自定义世界卡（清单 #32）：变量视图里加一张运行时数值卡、不给下行桥档位——预览应仍给它出滑块。
+  mkdirSync(path.join(worldDir, 'variables'), { recursive: true });
   writeFileSync(
-    path.join(worldDir, 'params.json'),
-    JSON.stringify({ params: { qfyl: { displayName: '恰饭压力', range: [0, 100], kind: 'cumulative', baseline: 0, decay: { mode: 'none' }, llmAdjustable: false } } }),
+    path.join(worldDir, 'variables', 'qfyl.json'),
+    JSON.stringify({ displayName: '恰饭压力', range: [0, 100], kind: 'cumulative', baseline: 0, decay: { mode: 'none' }, llmAdjustable: false }),
     'utf-8',
   );
 
@@ -60,10 +61,11 @@ async function run(): Promise<void> {
   };
   const reg = new EntityRegistry();
   const e = reg.register({ userId: '8001', displayName: 'Aeri', profile }, tuning);
+  const view = tuning.viewFor(HANDLE);
 
   // ---- describePersonaDims：可拨维度 + 范围 + 命中档随值变 ----
   e.mood.valence = 70;
-  const dimsHigh = describePersonaDims(dataDir, WORLD, e, tuning.params());
+  const dimsHigh = describePersonaDims(e, view);
   const valence = dimsHigh.find((d) => d.name === 'valence');
   ok(!!valence, 'dims 含运行时心情维度 valence');
   ok(valence?.group === 'mood' && Array.isArray(valence?.range) && valence!.range.length === 2, 'valence 带组别与滑块范围');
@@ -71,14 +73,14 @@ async function run(): Promise<void> {
   ok((valence?.bands.length ?? 0) > 0 && valence!.bands.some((b) => b.hit), 'valence 有分档且恰命中一档');
   const hitHigh = valence!.bands.findIndex((b) => b.hit);
 
-  // #32：未配下行桥档位的自定义参数也出维度（band 为空、范围取注册表）
+  // #32：未配下行桥档位的自定义世界卡也出维度（band 为空、范围取卡声明）
   const custom = dimsHigh.find((d) => d.name === 'qfyl');
-  ok(!!custom && custom.group === 'mood' && custom.zh === '恰饭压力', 'dims 含未配档的自定义参数 qfyl（清单 #32）');
-  ok(custom?.bands.length === 0, '未配下行桥档位的自定义参数 bands 为空');
-  ok(custom?.range[0] === 0 && custom?.range[1] === 100, '自定义参数滑块范围取注册表 range');
+  ok(!!custom && custom.group === 'mood' && custom.zh === '恰饭压力', 'dims 含未配档的自定义世界卡 qfyl（清单 #32）');
+  ok(custom?.bands.length === 0, '未配下行桥档位的自定义世界卡 bands 为空');
+  ok(custom?.range[0] === 0 && custom?.range[1] === 100, '自定义世界卡滑块范围取卡声明 range');
 
   e.mood.valence = -70;
-  const dimsLow = describePersonaDims(dataDir, WORLD, e, tuning.params());
+  const dimsLow = describePersonaDims(e, view);
   const hitLow = dimsLow.find((d) => d.name === 'valence')!.bands.findIndex((b) => b.hit);
   ok(hitHigh !== hitLow, `命中档随当前值变（valence 70→-70：档 ${hitHigh}→${hitLow}）`);
 
@@ -95,12 +97,13 @@ async function run(): Promise<void> {
     optionalProb: () => 0.5,
     previewPrompt: (req) => { previewSeen = req.handle; return Promise.resolve({ system: 'SYS', sections: [{ title: '任务', source: '本次动作', text: req.task ?? '' }], dims: [] }); },
     runPrompt: (req) => { runSeen = req.handle; return Promise.resolve({ text: `RUN:${req.handle}` }); },
-    getNpcParams: (req) => ({
+    getNpcVars: (req) => ({
       handle: req.handle,
-      params: [{ name: 'valence', displayName: '心情', value: 12, range: [-100, 100], kind: 'cumulative', llmAdjustable: true }],
+      vars: [{ key: 'valence', displayName: '心情', value: 12, kind: 'cumulative', range: [-100, 100], llmAdjustable: true, origin: 'global', source: 'runtime' }],
       traits: [{ key: 'socialNeed', base: 40, effective: 55 }],
     }),
-    setNpcParam: (req) => (req.name === 'valence' ? { ok: true, value: req.value } : { ok: false, error: `未知参数「${req.name}」` }),
+    setNpcVar: (req) => (req.key === 'valence' ? { ok: true, value: req.value } : { ok: false, error: `未知变量「${req.key}」` }),
+    getVarLog: (req) => ({ handle: req.handle, entries: [{ atSim: 1, hand: 'agent', key: 'valence', before: 10, after: 12, note: '增量 +小(2)' }] }),
   };
   const server = startControlServer(PORT, deps);
   try {
@@ -117,14 +120,16 @@ async function run(): Promise<void> {
     const pool = (await (await post('/preview', { pool: { id: 'x', dimensions: {}, grammars: [] } })).json()) as PoolPreviewResponse;
     ok(Array.isArray(pool.samples) && pool.samples.length === 0, '/preview 仍走内容池分支（未被 /preview-prompt 抢路由）');
 
-    // ---- NPC 参数路由：/npc-params 读、/npc-params/set 写（set 不被 /npc-params 抢） ----
-    const np = (await (await post('/npc-params', { handle: HANDLE })).json()) as NpcParamsResponse;
-    ok(np.handle === HANDLE && np.params[0]?.name === 'valence' && np.traits[0]?.effective === 55, '/npc-params 委托 getNpcParams 并回传参数与细项');
-    const setOk = await post('/npc-params/set', { handle: HANDLE, name: 'valence', value: 33 });
-    const setBody = (await setOk.json()) as NpcParamSetResponse;
-    ok(setOk.status === 200 && setBody.ok === true && setBody.value === 33, '/npc-params/set 委托 setNpcParam（未被 /npc-params 抢路由）');
-    const setBad = await post('/npc-params/set', { handle: HANDLE, name: 'nope', value: 1 });
-    ok(setBad.status === 400 && ((await setBad.json()) as NpcParamSetResponse).ok === false, '/npc-params/set 未知参数返回 400');
+    // ---- NPC 变量路由：/npc-vars 读、/npc-vars/set 写（set 不被 /npc-vars 抢）、/var-log 流水 ----
+    const nv = (await (await post('/npc-vars', { handle: HANDLE })).json()) as NpcVariablesResponse;
+    ok(nv.handle === HANDLE && nv.vars[0]?.key === 'valence' && nv.traits[0]?.effective === 55, '/npc-vars 委托 getNpcVars 并回传变量与细项');
+    const setOk = await post('/npc-vars/set', { handle: HANDLE, key: 'valence', value: 33 });
+    const setBody = (await setOk.json()) as NpcVariableSetResponse;
+    ok(setOk.status === 200 && setBody.ok === true && setBody.value === 33, '/npc-vars/set 委托 setNpcVar（未被 /npc-vars 抢路由）');
+    const setBad = await post('/npc-vars/set', { handle: HANDLE, key: 'nope', value: 1 });
+    ok(setBad.status === 400 && ((await setBad.json()) as NpcVariableSetResponse).ok === false, '/npc-vars/set 未知变量返回 400');
+    const vlog = (await (await post('/var-log', { handle: HANDLE })).json()) as NpcVariableLogResponse;
+    ok(vlog.handle === HANDLE && vlog.entries[0]?.key === 'valence' && vlog.entries[0]?.hand === 'agent', '/var-log 委托 getVarLog 并回传值变化流水');
   } finally {
     server.close();
   }

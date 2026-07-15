@@ -394,9 +394,9 @@ export const DEFAULT_LAYOUTS = ({
             "type": "leaf",
             "data": {
               "views": [
-                "npc:1:bridge"
+                "npc:1:variables"
               ],
-              "activeView": "npc:1:bridge",
+              "activeView": "npc:1:variables",
               "id": "6"
             },
             "size": 711
@@ -439,15 +439,15 @@ export const DEFAULT_LAYOUTS = ({
         },
         "title": "社交图谱"
       },
-      "npc:1:bridge": {
-        "id": "npc:1:bridge",
+      "npc:1:variables": {
+        "id": "npc:1:variables",
         "contentComponent": "editorPanel",
         "tabComponent": "props.defaultTabComponent",
         "params": {
-          "labelKey": "col.bridge",
-          "panelId": "bridge"
+          "labelKey": "col.variables",
+          "panelId": "variables"
         },
-        "title": "下行桥"
+        "title": "变量"
       }
     },
     "activeGroup": "6"

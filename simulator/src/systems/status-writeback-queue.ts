@@ -123,8 +123,8 @@ export class StatusWritebackQueue {
         return;
       }
 
-      // 上行桥：把操作翻成数值变化
-      const result = applyParamOps(entity, ops, this.tuning);
+      // 上行桥：把操作翻成数值变化（带 simTime = 记值变化流水 hand='agent'）
+      const result = applyParamOps(entity, ops, this.tuning, simTime);
 
       // 记轨迹
       const summary = result.applied.map((a: AppliedOp) => `${a.param} ${a.note}`).join(', ') || '无变化';

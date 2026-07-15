@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import type { NpcProfile } from '@socialsim/shared';
 import { loadConfig } from '../config.js';
 import { TuningService } from '../tuning/tuning-service.js';
@@ -9,12 +9,13 @@ import type { PromptLiveContext } from './live-context.js';
 import { applyParamOps, upBridgeOptions, type ParamOp } from './up-bridge.js';
 
 /**
- * 双向桥模块冒烟（纯本地）：
- *  下行桥——读 character.yaml(宏)/fewshot/全局分档/角色覆盖，按当前数值拼出完整 RP 提示词（非一句话）；
- *  近期窗口必给块——自我时间线/近身事件/串上文/当下语境按 live 参数进提示词（含窗口过滤）；
+ * 双向桥模块冒烟（纯本地，变量卡形态）：
+ *  下行桥——读 character.yaml(宏)/fewshot + 角色变量文件(overrides/extra)，按当前数值拼出完整 RP 提示词（非一句话）；
+ *  话术从卡取——各变量卡命中档的完整模块进人设卡（块 source 前缀「变量卡 <key>」）；
  *  例帖库——全量分组渲染（本次体裁组在前、band 例帖并组、examplesCharCap 安全闸、json 优先于旧 yaml）；
- *  关系下行桥——有对象动作按 指定对象→任何人→全局 三层取材（层内值命中、缺口回落）；
- *  上行桥——把粗粒度操作（增量/状态档）按幅度梯子/状态档翻成数值，拒非 llmAdjustable 参数、夹取。
+ *  extra 三级回落——角色 extra > 世界 _extra > 全局 _extra；
+ *  关系下行桥——有对象动作按 指定对象文件 → 卡通用档 两层取材（层内值命中、缺口回落）；
+ *  上行桥——把粗粒度操作（增量/状态档）按幅度梯子/状态档翻成数值，拒非 llmAdjustable 卡、夹取、记 hand='agent' 流水。
  * 跑：npm run smoke:bridge -w @socialsim/simulator
  */
 
@@ -30,29 +31,37 @@ const WORLD = 'bridge-smoke';
 const HANDLE = 'aeri_test';
 const worldDir = path.join(dataDir, 'worlds', WORLD);
 const npcDir = path.join(worldDir, 'npcs', HANDLE);
+const varsDir = path.join(worldDir, 'variables');
 rmSync(worldDir, { recursive: true, force: true });
 mkdirSync(npcDir, { recursive: true });
+mkdirSync(varsDir, { recursive: true });
 
 try {
-  // —— fixture：character.yaml（含 {{摄影师}} 宏）+ macros + fewshot + 角色覆盖 ——
+  // —— fixture：character.yaml（含 {{摄影师}} 宏）+ macros + fewshot ——
   writeFileSync(path.join(npcDir, 'character.yaml'),
     '人格特质:\n  - 顶流 coser，毒舌但营业在线\n说话方式: |\n  自称我，发图必谢摄影 {{摄影师}}。\n', 'utf-8');
   writeFileSync(path.join(npcDir, 'macros.json'), JSON.stringify({ 摄影师: '@KIRA_studio' }), 'utf-8');
   const dailyLines = Array.from({ length: 20 }, (_, i) => `    - 修图日常第${i + 1}条，外卖又凉了。`).join('\n');
   writeFileSync(path.join(npcDir, 'fewshot.yaml'),
     `- genre: 帖子\n  ctx: 日常\n  examples:\n    - 谢谢摄影 {{摄影师}}，这套光绝了。\n${dailyLines}\n- genre: 回复\n  ctx: 回粉丝\n  examples:\n    - 会出的会出的（回复体裁基础库）。\n`, 'utf-8');
-  // 角色覆盖：valence 高位档写专属刻画（应盖过全局默认）；带档名/三字段/结构化例帖验证新模型。
-  writeFileSync(path.join(worldDir, 'persona-overrides.json'), JSON.stringify({
-    [HANDLE]: { mood: { valence: [{
-      min: 50, name: '上头',
-      behavior: '【本角色覆盖】超开心，疯狂安利本命，话痨刷屏。',
-      tone: '高亢', topics: '本命角色', taboo: '不发丧话',
-      examples: [{ genre: '回复', ctx: '粉丝夸新图', text: '啊啊啊你也觉得！{{摄影师}} 拍的谁懂！' }],
-    }] } },
+  // 角色变量文件：对出厂 valence 卡的重写（高位档写专属刻画，数值卡 band 整组替换）+ 角色级补充说明。
+  writeFileSync(path.join(npcDir, 'variables.json'), JSON.stringify({
+    overrides: {
+      valence: { bands: [{
+        min: 50, name: '上头',
+        behavior: '【本角色覆盖】超开心，疯狂安利本命，话痨刷屏。',
+        tone: '高亢', topics: '本命角色', taboo: '不发丧话',
+        examples: [{ genre: '回复', ctx: '粉丝夸新图', text: '啊啊啊你也觉得！{{摄影师}} 拍的谁懂！' }],
+      }] },
+    },
+    extra: '角色补充：她私下有养猫，怕生。',
   }), 'utf-8');
+  // 世界级补充说明（extra 三级回落中间层）。
+  writeFileSync(path.join(varsDir, '_extra.json'), JSON.stringify({ extra: '世界补充说明：本世界是中文 coser 圈子。' }), 'utf-8');
 
   const tuning = new TuningService(dataDir);
   tuning.load(WORLD);
+  const view = tuning.viewFor(HANDLE);
 
   const profile: NpcProfile = {
     userId: 7001, handle: HANDLE, drivingMode: 'pure_llm', degradePolicy: 'silent',
@@ -61,25 +70,26 @@ try {
   };
   const reg = new EntityRegistry();
   const e = reg.register({ userId: '7001', displayName: 'Aeri', profile }, tuning);
-  e.mood.valence = 70; // 命中覆盖的 valence 高位档
+  e.mood.valence = 70; // 命中重写的 valence 高位档
   e.mood.confidence = 80;
 
   // ---- 下行桥 ----
   const prompt = buildPersonaPrompt(dataDir, WORLD, e, '发一条顶层帖', tuning);
   ok(prompt.system.includes('@KIRA_studio'), '基础人设的 {{宏}} 被展开（@KIRA_studio）');
-  ok(prompt.system.includes('随性'), 'alignment 混乱档（lawfulness=-60）的完整行为指导进了提示词');
-  ok(prompt.system.includes('【本角色覆盖】'), 'valence 高位档用了角色覆盖、盖过全局默认');
+  ok(prompt.system.includes('随性'), 'alignment 随性档（lawfulness=-60）的完整行为指导进了提示词');
+  ok(prompt.system.includes('【本角色覆盖】'), 'valence 高位档用了角色重写、盖过出厂话术');
   ok(prompt.sections.some((s) => s.title === '基础人设') && prompt.sections.some((s) => s.title === '例帖库') && prompt.sections.some((s) => s.title === '任务'), '提示词含基础人设/例帖库/任务分块');
   ok(prompt.system.includes('<identity>') && prompt.system.includes('<output_rules>'), '身份包裹与输出规则块进系统提示词');
   ok(prompt.system.includes('idiomatic Chinese') && !prompt.system.includes('{{contentLanguage}}'), '输出语言占位符按世界默认回填（Chinese）');
-  const bandSection = prompt.sections.find((s) => s.source.startsWith('persona 分档'));
+  const bandSection = prompt.sections.find((s) => s.source.startsWith('变量卡 valence'));
   ok(!!bandSection && bandSection.text.length > 15, '命中档是写满的模块、非一句话空壳');
   ok(prompt.system.length > 200, `提示词成段非一句话（${prompt.system.length} 字）`);
-  // 新模型：标题=中文显示名·档名（不再是「当下状态·valence」这类英文键）；三字段拼一行；结构化例帖带体裁与场景，宏展开。
+  // 话术从卡取：标题=中文显示名·档名（不再是英文引擎键）；三字段拼一行；结构化例帖带体裁与场景，宏展开。
   ok(prompt.sections.some((s) => s.title === '心情·上头'), '分块标题用中文显示名·档名（心情·上头）');
   ok(!prompt.system.includes('valence'), '提示词正文不再出现英文引擎键');
   const ovSection = prompt.sections.find((s) => s.title === '心情·上头');
   ok(!!ovSection && ovSection.text.includes('语气：高亢') && ovSection.text.includes('爱聊：本命角色') && ovSection.text.includes('底线：不发丧话'), '语气/爱聊/底线三字段进模块');
+
   // ---- 例帖库全量分组渲染（设计 m5-agent-prompt-defaults §3.2，取代抽样）----
   const exText = (p: RpPrompt): string => p.sections.find((s) => s.title === '例帖库')?.text ?? '';
   const exPost = exText(prompt);
@@ -97,6 +107,12 @@ try {
     [], '帖子', {}, 120,
   );
   ok(!capped.text.includes('cccc') && capped.text.includes('aaaa') && capped.text.includes('bbbb'), 'examplesCharCap 超闸先裁非当前体裁组、当前组保全');
+
+  // ---- extra 三级回落（角色 extra > 世界 _extra > 全局 _extra；docs/m5-variable-cards.md §五）----
+  ok(tuning.vars().extraFor(HANDLE) === '角色补充：她私下有养猫，怕生。', 'extra 回落：角色 extra 最优先');
+  ok(tuning.vars().extraFor('nobody_test') === '世界补充说明：本世界是中文 coser 圈子。', 'extra 回落：无角色 extra → 世界 _extra');
+  ok(tuning.vars().worldExtra() === '世界补充说明：本世界是中文 coser 圈子。', 'extra 回落：世界 _extra 非空则不再回落全局 _extra');
+  ok(prompt.sections.find((s) => s.title === '补充说明')?.text === '角色补充：她私下有养猫，怕生。', '角色 extra 进人设卡补充说明块');
 
   // ---- 近期窗口必给块（设计 m5-context-assembly §3.1）----
   const NOW = 1_700_000_000_000;
@@ -144,26 +160,23 @@ try {
   const pf3 = buildPersonaPrompt(dataDir, WORLD, e, '发一条顶层帖', tuning, undefined, { live: lifeLive3 });
   ok(lifeText(pf3).includes('相亲'), '推演标"正影响情绪"→ 门控放行');
 
-  // ---- 关系下行桥（三层落点顺位：指定对象 → 任何人 → 全局）----
+  // ---- 关系下行桥（两层落点顺位：指定对象文件 → 卡通用档）----
   const target = { userId: '8001', handle: 'kira_photo', displayName: 'KIRA' };
   // 无对象：不出现关系块。
   ok(!prompt.sections.some((s) => s.source.startsWith('rel 分档')), '顶层帖（无对象）不带关系块');
-  // 有对象、无边（好感=0 中性）→ 命中全局「点头之交」档。
+  // 有对象、无边（好感=0 中性）→ 命中出厂卡「点头之交」通用档。
   const p1 = buildPersonaPrompt(dataDir, WORLD, e, '回复 @kira_photo 的帖', tuning, target);
   const rel1 = p1.sections.find((s) => s.source.startsWith('rel 分档 对某人好感'));
-  ok(!!rel1 && rel1.title === '对KIRA（@kira_photo）·点头之交' && rel1.source.includes('层=全局'), `无关系边→全局通用档（${rel1?.title}）`);
-  // 熟悉度维度（关系两面）：无边=0 → 全局「陌生人」档，与好感块并存。
+  ok(!!rel1 && rel1.title === '对KIRA（@kira_photo）·点头之交' && rel1.source.includes('层=通用'), `无关系边→出厂卡通用档「点头之交」（${rel1?.title}）`);
+  // 熟悉度维度（关系两面）：无边=0 → 出厂卡「陌生人」，与好感块并存。
   const sal1 = p1.sections.find((s) => s.source.startsWith('rel 分档 对某人熟悉度'));
-  ok(!!sal1 && sal1.title === '对KIRA（@kira_photo）·陌生人' && sal1.source.includes('层=全局'), `无关系边→熟悉度 0 命中「陌生人」（${sal1?.title}）`);
+  ok(!!sal1 && sal1.title === '对KIRA（@kira_photo）·陌生人' && sal1.source.includes('层=通用'), `无关系边→熟悉度 0 命中「陌生人」（${sal1?.title}）`);
   ok(p1.sections.filter((s) => s.source.startsWith('rel 分档')).length === 2, '好感与熟悉度两块并存（关系两面）');
-  // 好感 65、熟悉度 0.5 + 角色层「任何人」覆盖 → 好感命中角色层；熟悉度无角色层回落全局「常打交道」。
+  // 好感 65、熟悉度 0.5 → 好感通用档「处得不错」；熟悉度通用档「常打交道」。
   e.relationships.set('8001', { affinity: 65, salience: 0.5, lastInteractedAt: 0 });
-  const ovNow = JSON.parse(readFileSync(path.join(worldDir, 'persona-overrides.json'), 'utf-8'));
-  ovNow[HANDLE].rel = { affinity: [{ min: 50, max: 80, name: '熟人', behavior: '【角色层】对处得来的人不设防，爱开玩笑，主动分享。', tone: '松弛' }] };
-  writeFileSync(path.join(worldDir, 'persona-overrides.json'), JSON.stringify(ovNow), 'utf-8');
   const p2 = buildPersonaPrompt(dataDir, WORLD, e, '回复', tuning, target);
   const rel2 = p2.sections.find((s) => s.source.startsWith('rel 分档 对某人好感'));
-  ok(!!rel2 && rel2.text.includes('【角色层】') && rel2.source.includes('层=任何人'), '角色层「任何人」盖过全局');
+  ok(!!rel2 && rel2.title.includes('处得不错') && rel2.source.includes('层=通用'), '好感 65→出厂卡通用档「处得不错」');
   const sal2 = p2.sections.find((s) => s.source.startsWith('rel 分档 对某人熟悉度'));
   ok(!!sal2 && sal2.title.includes('常打交道') && sal2.source.includes('值 0.50'), `熟悉度 0.5→「常打交道」（源含两位小数值：${sal2?.source}）`);
   // 对方专属档（npcs/<handle>/relations/<对方>.json）→ 最高优先，且带结构化例帖进 few-shot。
@@ -176,11 +189,11 @@ try {
   const rel3 = p3.sections.find((s) => s.source.startsWith('rel 分档'));
   ok(!!rel3 && rel3.title === '对KIRA（@kira_photo）·老搭档' && rel3.source.includes('层=指定对象'), '指定对象专属档最高优先');
   ok(p3.sections.find((s) => s.title === '例帖库')!.text.includes('scene="成片发布例行谢摄影"'), '专属档的结构化例帖进 few-shot（宏展开）');
-  // 专属档缺口回落：好感拽到 -70（专属档只覆盖 40..100）→ 回落全局「宿敌」。
+  // 专属档缺口回落：好感拽到 -70（专属档只覆盖 40..100）→ 回落卡通用档「宿敌」。
   e.relationships.set('8001', { affinity: -70, salience: 0.5, lastInteractedAt: 0 });
   const p4 = buildPersonaPrompt(dataDir, WORLD, e, '回复', tuning, target);
   const rel4 = p4.sections.find((s) => s.source.startsWith('rel 分档'));
-  ok(!!rel4 && rel4.title.includes('宿敌') && rel4.source.includes('层=全局'), '专属档缺口按顺位回落（-70→全局宿敌）');
+  ok(!!rel4 && rel4.title.includes('宿敌') && rel4.source.includes('层=通用'), '专属档缺口按顺位回落（-70→通用宿敌）');
 
   // ---- fewshot.json 优先于旧 yaml（迁移读取路径）----
   writeFileSync(path.join(npcDir, 'fewshot.json'), JSON.stringify([
@@ -190,53 +203,58 @@ try {
   ok(exText(pJson).includes('scene="json场景"') && !exText(pJson).includes('修图日常'), 'fewshot.json 存在时优先、旧 yaml 不再读');
 
   // ---- 上行桥 ----
-  // 增量：valence 中幅下降（幅度梯子 中=18）→ 70-18=52。
-  const r1 = applyParamOps(e, [{ param: 'valence', kind: 'delta', level: '中', direction: 'down' }], tuning);
-  ok(r1.applied.length === 1 && Math.abs(e.mood.valence! - 52) < 0.01, `增量：valence 中幅下降 70→52 (${e.mood.valence})`);
+  // 增量：valence 中幅下降（出厂卡幅度梯子 中=18）→ 70-18=52。
+  const u1 = applyParamOps(e, [{ param: 'valence', kind: 'delta', level: '中', direction: 'down' }], tuning);
+  ok(u1.applied.length === 1 && Math.abs(e.mood.valence! - 52) < 0.01, `增量：valence 中幅下降 70→52 (${e.mood.valence})`);
 
-  // 状态档：confidence 扫地（状态档 扫地=5）→ 5。
-  const r2 = applyParamOps(e, [{ param: 'confidence', kind: 'state', anchor: '扫地' }], tuning);
-  ok(r2.applied.length === 1 && Math.abs(e.mood.confidence! - 5) < 0.01, `状态档：confidence 扫地→5 (${e.mood.confidence})`);
+  // 状态档：confidence 扫地（出厂卡状态档 扫地=5）→ 5。
+  const u2 = applyParamOps(e, [{ param: 'confidence', kind: 'state', anchor: '扫地' }], tuning);
+  ok(u2.applied.length === 1 && Math.abs(e.mood.confidence! - 5) < 0.01, `状态档：confidence 扫地→5 (${e.mood.confidence})`);
 
   // 拒绝：energy 未标 llmAdjustable → 拒。
-  const r3 = applyParamOps(e, [{ param: 'energy', kind: 'delta', level: '中', direction: 'up' }], tuning);
-  ok(r3.applied.length === 0 && r3.rejected.some((x) => x.param === 'energy'), '拒绝调非 llmAdjustable 参数（energy）');
+  const u3 = applyParamOps(e, [{ param: 'energy', kind: 'delta', level: '中', direction: 'up' }], tuning);
+  ok(u3.applied.length === 0 && u3.rejected.some((x) => x.param === 'energy'), '拒绝调非 llmAdjustable 卡（energy）');
 
   // 拒绝：未知参数 / 未知档。
-  const r4 = applyParamOps(e, [
+  const u4 = applyParamOps(e, [
     { param: '不存在', kind: 'delta', level: '中', direction: 'up' },
     { param: 'valence', kind: 'delta', level: '巨', direction: 'up' },
   ], tuning);
-  ok(r4.rejected.length === 2, '拒绝未知参数与未知幅度档');
+  ok(u4.rejected.length === 2, '拒绝未知参数与未知幅度档');
 
   // 夹取：valence 连续大幅下降不破下界 -100。
   const ops: ParamOp[] = Array.from({ length: 10 }, () => ({ param: 'valence', kind: 'delta', level: '大', direction: 'down' }));
   applyParamOps(e, ops, tuning);
   ok(e.mood.valence! >= -100, `范围夹取：valence 不破下界 (${e.mood.valence})`);
 
-  // 操作闭集：llmAdjustable 的累积参数才开放（valence/volatility/confidence），energy/boredom 不在。
-  const opts = upBridgeOptions(tuning);
+  // 操作闭集：llmAdjustable 的累积卡才开放（valence/volatility/confidence），energy/boredom 不在。
+  const opts = upBridgeOptions(view);
   const names = opts.map((o) => o.param);
-  ok(names.includes('valence') && names.includes('confidence') && !names.includes('energy'), `操作闭集只含 llmAdjustable 参数（${names.join(',')}）`);
+  ok(names.includes('valence') && names.includes('confidence') && !names.includes('energy'), `操作闭集只含 llmAdjustable 卡（${names.join(',')}）`);
   ok(opts.find((o) => o.param === 'valence')?.levels.includes('中') === true, 'valence 开放「中」幅度档');
 
-  // ---- 枚举参数下行桥（docs/m5-enum-params.md §6）：命中值注入作者段、没写的值静默 ----
-  writeFileSync(path.join(worldDir, 'params.json'), JSON.stringify({
-    params: { 当前着装: { kind: 'enum', values: ['常服', '浴衣'], baseline: '常服', llmAdjustable: true } },
-  }), 'utf-8');
-  writeFileSync(path.join(worldDir, 'persona-overrides.json'), JSON.stringify({
-    [HANDLE]: { mood: { 当前着装: [{ value: '浴衣', name: '泡汤中', behavior: '你现在穿着温泉浴衣，提到自己形象时照此描述。' }] } },
+  // ---- 值变化流水（§六）：applyParamOps 第四参数 simNow 给了才记 hand='agent' 流水 ----
+  e.varLog = [];
+  applyParamOps(e, [{ param: 'valence', kind: 'delta', level: '小', direction: 'up' }], tuning); // 不传 simNow
+  ok(e.varLog.length === 0, '不传 simNow → 不记流水（预览路径克隆即扔）');
+  applyParamOps(e, [{ param: 'valence', kind: 'delta', level: '小', direction: 'up' }], tuning, NOW); // 传 simNow
+  ok(e.varLog.length === 1 && e.varLog[0]!.hand === 'agent' && e.varLog[0]!.key === 'valence', '传 simNow → 记一条 hand=agent 流水');
+
+  // ---- 枚举卡下行桥（docs/m5-enum-params.md §6）：命中值注入作者段、没写的值静默 ----
+  writeFileSync(path.join(varsDir, '当前着装.json'), JSON.stringify({
+    kind: 'enum', values: ['常服', '浴衣'], baseline: '常服', llmAdjustable: true,
+    bands: [{ value: '浴衣', name: '泡汤中', behavior: '你现在穿着温泉浴衣，提到自己形象时照此描述。' }],
   }), 'utf-8');
   const tuningE = new TuningService(dataDir);
   tuningE.load(WORLD);
   const eE = new EntityRegistry().register({ userId: '7001', displayName: 'Aeri', profile }, tuningE);
   eE.vars['当前着装'] = '浴衣';
   const pE = buildPersonaPrompt(dataDir, WORLD, eE, '发一条顶层帖', tuningE);
-  const enumSec = pE.sections.find((s) => s.source.startsWith('persona 分档 enum.'));
+  const enumSec = pE.sections.find((s) => s.source.startsWith('变量卡 当前着装'));
   ok(!!enumSec && enumSec.title === '当前着装·泡汤中' && enumSec.text.includes('温泉浴衣'), '枚举命中值的作者段进人设卡（标题=显示名·档名）');
   eE.vars['当前着装'] = '常服';
   const pE2 = buildPersonaPrompt(dataDir, WORLD, eE, '发一条顶层帖', tuningE);
-  ok(!pE2.sections.some((s) => s.source.startsWith('persona 分档 enum.')), '没写提示词段的值命中时静默不注入');
+  ok(!pE2.sections.some((s) => s.source.startsWith('变量卡 当前着装')), '没写提示词段的值命中时静默不注入');
 } finally {
   rmSync(worldDir, { recursive: true, force: true });
 }

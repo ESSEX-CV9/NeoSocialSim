@@ -6,22 +6,23 @@ import {
   type Chronotype,
   type DegradePolicy,
   type DrivingMode,
-  type NpcParamsResponse,
   type NpcProfile,
-  type PersonaPromptConfig,
+  type NpcVariablesResponse,
   type PersonaTraits,
   type PostingArchetype,
 } from '@socialsim/shared';
 import { Button, Checkbox, useI18n } from '@socialsim/ui';
 import { reloadNpcProfiles } from '../../state/npc-bus.js';
 import { usePoolsView, reloadPools } from '../../state/pools-bus.js';
+import { useVariables, reloadVariables } from '../../state/variables-bus.js';
 import { infoOn } from '../../state/info-store.js';
 import { traitRange } from '../bridge/expr-utils.js';
 import { api } from './ui.js';
+import { VariablesSection } from './VariablesSection.js';
 
 /**
- * 数值页：引擎用的旋钮。善恶/秩序双轴只呈现两个维度本身 + 实时显示「这数会被翻成哪句人话」，
- * 不再用「科普党」之类抽象代词。分档材料的编辑在「下行桥编辑」面板（BridgePanel）。
+ * 变量页：引擎用的旋钮 + 这个角色可见的变量卡现值。善恶/秩序双轴呈现维度本身 + 实时显示「这数会被翻成哪句人话」
+ * （话术取自变量卡的分档，来源=变量卡系统）。变量的定义与每档话术在「变量」面板编，这里管档案数值与角色级现值/重写/私有卡。
  */
 
 type OverrideKey = 'postsPerActiveDay' | 'postRealizeProb' | 'reactLike' | 'reactRepost' | 'reactReply' | 'stanceTolerance';
@@ -100,23 +101,23 @@ function fromProfile(p: NpcProfile): FormState {
 export function NumbersTab({ profile }: { profile: NpcProfile }) {
   const { t } = useI18n();
   const { view } = usePoolsView();
+  const { view: vars } = useVariables();
   const [form, setForm] = useState<FormState>(() => fromProfile(profile));
   const [showAdv, setShowAdv] = useState(false);
-  const [persona, setPersona] = useState<PersonaPromptConfig | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [runtime, setRuntime] = useState<NpcParamsResponse | null>(null);
+  const [runtime, setRuntime] = useState<NpcVariablesResponse | null>(null);
   const [runtimeErr, setRuntimeErr] = useState<string | null>(null);
 
   useEffect(() => {
     setForm(fromProfile(profile));
   }, [profile]);
 
-  /** 参数现值来自模拟器控制口（单写者原则）；模拟器没跑则只读离线。 */
+  /** 变量现值来自模拟器控制口（单写者原则）；模拟器没跑则只读离线。含性格细项派生值与运行时变量视图。 */
   async function loadRuntime(): Promise<void> {
     try {
-      const res = await api('/api/npc-params', 'POST', { handle: profile.handle });
-      const data = (await res.json().catch(() => ({}))) as NpcParamsResponse & { error?: string };
+      const res = await api('/api/npc-vars', 'POST', { handle: profile.handle });
+      const data = (await res.json().catch(() => ({}))) as NpcVariablesResponse & { error?: string };
       if (res.ok && !data.error) {
         setRuntime(data);
         setRuntimeErr(null);
@@ -135,13 +136,7 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
   }, [profile.handle]);
   useEffect(() => {
     void reloadPools();
-    void (async () => {
-      try {
-        setPersona((await (await api('/api/persona-prompt', 'GET')).json()) as PersonaPromptConfig);
-      } catch {
-        /* 忽略：拿不到翻译表只是不显示实时人话 */
-      }
-    })();
+    void reloadVariables();
   }, []);
 
   const affinitySuggestions = useMemo(() => {
@@ -209,8 +204,10 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
     }
   }
 
-  const lawText = pickBand(form.lawfulness, persona?.alignment?.lawfulness)?.behavior ?? '';
-  const moralText = pickBand(form.morality, persona?.alignment?.morality)?.behavior ?? '';
+  // 实时人话：立场双轴现在是出厂变量卡（source=profile），话术取该卡分档（世界重写优先）。
+  const bandsOf = (key: string) => (vars?.world[key] ?? vars?.global[key])?.bands;
+  const lawText = pickBand(form.lawfulness, bandsOf('lawfulness'))?.behavior ?? '';
+  const moralText = pickBand(form.morality, bandsOf('morality'))?.behavior ?? '';
 
   return (
     <div className="space-y-3 p-3 max-w-2xl">
@@ -408,126 +405,13 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
       </div>
 
       <div className="border-t border-(--border) pt-2">
-        <div className="flex items-center gap-2 mb-1">
-          <span className="font-semibold text-xs">{t('npc.numbers.runtime')}</span>
-          <Button size="sm" icon="ri-refresh-line" onClick={() => void loadRuntime()}>
-            {t('npc.numbers.refresh')}
-          </Button>
-        </div>
-        {runtimeErr && <p className="text-(--text-dim) text-[11px]">{t('npc.numbers.runtime.err', { err: runtimeErr })}</p>}
-        {runtime && (
-          <div className="space-y-1 max-w-xl">
-            {runtime.params.map((p) => (
-              <RuntimeParamRow
-                key={p.name}
-                p={p}
-                onSet={async (name, value) => {
-                  const res = await api('/api/npc-params/set', 'POST', { handle: profile.handle, name, value });
-                  const d = (await res.json().catch(() => ({}))) as { ok?: boolean; value?: number; error?: string };
-                  if (res.ok && d.ok) {
-                    await loadRuntime();
-                    return null;
-                  }
-                  return d.error ?? t('npc.numbers.runtime.backendErr', { status: res.status });
-                }}
-              />
-            ))}
-          </div>
-        )}
+        {runtimeErr && <p className="text-(--text-dim) text-[11px] mb-1">{t('npc.numbers.runtime.err', { err: runtimeErr })}</p>}
+        <VariablesSection handle={profile.handle} vars={runtime?.vars ?? []} onReloadValues={() => void loadRuntime()} />
       </div>
 
       <div className="border-t border-(--border) pt-2 text-(--text-dim) text-xs">
         {t('npc.numbers.bottomNote')}
       </div>
-    </div>
-  );
-}
-
-/** 一行状态参数：现值可改（累积型）或只读（派生型由公式现算）。 */
-function RuntimeParamRow({
-  p,
-  onSet,
-}: {
-  p: NpcParamsResponse['params'][number];
-  onSet: (name: string, value: number | string) => Promise<string | null>;
-}) {
-  const { t } = useI18n();
-  const isEnum = p.kind === 'enum';
-  const shown = p.value === null ? '' : typeof p.value === 'string' ? p.value : String(Math.round(p.value * 100) / 100);
-  const [val, setVal] = useState(shown);
-  const [err, setErr] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    setVal(shown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown]);
-  const editable = p.kind === 'cumulative' || isEnum;
-  const dirty = editable && val.trim() !== shown;
-
-  // 枚举参数：现值下拉（候选值闭集），选即写入。
-  if (isEnum) {
-    return (
-      <div className="flex items-center gap-2">
-        <span className="text-(--text-dim) text-[11px] w-20 shrink-0" title={p.name}>
-          {p.displayName}
-        </span>
-        <select
-          className="ui-input"
-          value={shown}
-          disabled={saving}
-          onChange={(e) => {
-            setSaving(true);
-            setErr(null);
-            void onSet(p.name, e.target.value)
-              .then((er) => setErr(er))
-              .finally(() => setSaving(false));
-          }}
-        >
-          {(p.values ?? []).map((v) => <option key={v} value={v}>{v}</option>)}
-          {shown && !(p.values ?? []).includes(shown) && <option value={shown}>{shown}</option>}
-        </select>
-        <span className="text-(--text-dim) text-[10px]">{t('npc.numbers.runtime.enum')}</span>
-        {err && <span className="text-(--crit) text-[10px]">{err}</span>}
-      </div>
-    );
-  }
-  return (
-    <div className="flex items-center gap-2">
-      <span className="text-(--text-dim) text-[11px] w-20 shrink-0" title={p.name}>
-        {p.displayName}
-      </span>
-      <input
-        className="ui-input w-20"
-        value={val}
-        disabled={!editable}
-        onChange={(e) => {
-          setVal(e.target.value);
-          setErr(null);
-        }}
-      />
-      <span className="text-(--text-dim) text-[10px] shrink-0">
-        {p.range[0]}–{p.range[1]}
-      </span>
-      {editable ? (
-        dirty && (
-          <Button
-            size="sm"
-            icon="ri-check-line"
-            disabled={saving || !Number.isFinite(Number(val))}
-            onClick={() => {
-              setSaving(true);
-              void onSet(p.name, Number(val))
-                .then((e) => setErr(e))
-                .finally(() => setSaving(false));
-            }}
-          >
-            {t('npc.numbers.runtime.write')}
-          </Button>
-        )
-      ) : (
-        <span className="text-(--text-dim) text-[10px]">{t('npc.numbers.runtime.computed')}</span>
-      )}
-      {err && <span className="text-(--crit) text-[10px]">{err}</span>}
     </div>
   );
 }

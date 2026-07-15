@@ -8,7 +8,7 @@
  * 经 TuningService 派生（见 ecs/derive-npc.ts）；运行层情绪/关系/记忆属状态机层、暂以占位组件存。
  */
 
-import type { DegradePolicy, DrivingMode, NpcProfile, PersonaTraits, StatusEvent } from '@socialsim/shared';
+import type { DegradePolicy, DrivingMode, NpcProfile, PersonaTraits, StatusEvent, VariableChangeEntry } from '@socialsim/shared';
 import type { Mood, Edge, MemoryEntry, SceneSeen, Activity, RuntimeFlags, PostingArchetype, ScheduleOverride } from '../state/inner-state.js';
 
 export interface ProfileComponent {
@@ -100,6 +100,11 @@ export interface Entity {
   recentForms: string[];
   /** 枚举参数当前值（参数稳定键 → 文本值；docs/m5-enum-params.md §4，随内态持久化零迁移）。 */
   vars: Record<string, string>;
+  /**
+   * 值变化流水待写缓冲（docs/m5-variable-cards.md §六）：事件冲量/回写/手改/定义变更四只手
+   * 推入，NpcStateStore flush 时落 var_change_log 表并清空。瞬态，不进内态 blob。
+   */
+  varLog: VariableChangeEntry[];
   /** 运行时标量与瞬态标记（lastPostAt/合成涨粉持久化；seen/agentBusy 瞬态）。 */
   flags: RuntimeFlags;
 }

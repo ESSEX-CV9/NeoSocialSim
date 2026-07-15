@@ -1,11 +1,11 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { pickBand, pickEnumBand, ALIGNMENT_NAMES, TRAIT_NAMES, REL_NAMES, type AgentPromptOverride, type BandExample, type BandExampleGenre, type NpcFewshotRow, type PersonaBand, type PersonaDim, type PersonaDimGroup, type PersonaOverride, type PersonaOverrides, type PersonaPromptConfig, type PromptSection } from '@socialsim/shared';
+import { pickBand, pickEnumBand, ALIGNMENT_NAMES, TRAIT_NAMES, REL_NAMES, type AgentPromptOverride, type BandExample, type BandExampleGenre, type NpcFewshotRow, type PersonaBand, type PersonaDim, type PersonaDimGroup, type PromptSection, type ResolvedVariable } from '@socialsim/shared';
 import type { Entity } from '../ecs/types.js';
 import type { TuningService } from '../tuning/tuning-service.js';
 import { TRAIT_MAX } from '../ecs/derive-npc.js';
-import type { ParamRegistry } from '../state/param-registry.js';
+import type { VariableView } from '../state/variable-registry.js';
 import { req } from '../systems/sm/util.js';
 import { blk, renderXml, applyPromptOverrides, fillPlaceholders, type PromptBlock } from './blocks.js';
 import { resolveAgentOverride } from './agent-prompt-config.js';
@@ -58,8 +58,6 @@ const ACTIVITY_ZH: Record<string, string> = {
   Tilted: '刚吃瘪心态不太好',
 };
 
-type Group = 'alignment' | 'traits' | 'mood';
-
 function readJsonFile<T>(filePath: string, fallback: T): T {
   if (!existsSync(filePath)) return fallback;
   try {
@@ -93,39 +91,41 @@ export function readCharacterProfile(dataDir: string, worldId: string, handle: s
   return expandMacros(raw.trim(), macros);
 }
 
-/** 把全局分档与该角色覆盖按维度合并（覆盖整条替换该维度）。 */
-function mergeGroup(
-  globalG: Record<string, PersonaBand[]> | undefined,
-  ovG: Record<string, PersonaBand[]> | undefined,
-): Record<string, PersonaBand[]> {
-  return { ...(globalG ?? {}), ...(ovG ?? {}) };
-}
-
-interface LoadedPersonaConfig {
-  worldDir: string;
-  npcDir: string;
-  macros: Record<string, string>;
-  global: PersonaPromptConfig;
-  ov: PersonaOverride;
-}
-
-/** 读该角色的下行桥配置（全局默认 + 该角色覆盖 + 宏）。buildPersonaPrompt 与 describePersonaDims 共用、每次重读热生效。 */
-function loadPersonaConfig(dataDir: string, worldId: string, handle: string): LoadedPersonaConfig {
-  const worldDir = path.join(dataDir, 'worlds', worldId);
-  const npcDir = path.join(worldDir, 'npcs', handle);
+/** 该角色的文件级素材（宏与 npc 目录）。话术分档已随变量卡迁走（tuning.viewFor）。 */
+function loadNpcFiles(dataDir: string, worldId: string, handle: string): { npcDir: string; macros: Record<string, string> } {
+  const npcDir = path.join(dataDir, 'worlds', worldId, 'npcs', handle);
   const macros = readJsonFile<Record<string, string>>(path.join(npcDir, 'macros.json'), {});
-  const global = readJsonFile<PersonaPromptConfig>(path.join(dataDir, 'global-config', 'persona-prompt.json'), {
-    alignment: {}, traits: {}, mood: {}, extra: '',
-  });
-  const overrides = readJsonFile<PersonaOverrides>(path.join(worldDir, 'persona-overrides.json'), {});
-  return { worldDir, npcDir, macros, global, ov: overrides[handle] ?? {} };
+  return { npcDir, macros };
 }
 
-/** 取某维度的当前数值：alignment 自档案双轴、traits 自派生性格细项、mood 自运行时参数池。 */
-function valueOf(entity: Entity, group: Group, dim: string): number | undefined {
-  if (group === 'alignment') return (entity.profile.alignment as unknown as Record<string, number>)[dim];
-  if (group === 'traits') return (entity.profile.persona as unknown as Record<string, number>)[dim];
-  return entity.mood[dim];
+/** 立场双轴键集合（值取自档案 alignment；其余 profile 卡取派生性格细项）。 */
+const ALIGNMENT_KEYS = new Set(ALIGNMENT_NAMES.map((r) => r.key));
+
+/**
+ * 取一张卡的当前数值：profile 来源查档案（双轴/性格细项）、runtime 数值查运行池。
+ * relation 来源与文本卡不在此取值（各有专门路径）。
+ */
+function valueOfCard(entity: Entity, card: ResolvedVariable): number | undefined {
+  if (card.source === 'profile') {
+    if (ALIGNMENT_KEYS.has(card.key)) return (entity.profile.alignment as unknown as Record<string, number>)[card.key];
+    return (entity.profile.persona as unknown as Record<string, number>)[card.key];
+  }
+  return entity.mood[card.key];
+}
+
+/** 预览滑块范围：双轴 ±100、性格细项 0~上限（TRAIT_MAX）、运行时卡取卡声明范围。 */
+function sliderRange(card: ResolvedVariable): [number, number] {
+  if (card.source === 'profile') {
+    if (ALIGNMENT_KEYS.has(card.key)) return [-100, 100];
+    return [0, (TRAIT_MAX as Record<string, number>)[card.key] ?? 100];
+  }
+  return card.range;
+}
+
+/** 预览分组标签（沿用面板既有三组口径）：双轴=alignment、性格细项=traits、运行时=mood。 */
+function dimGroup(card: ResolvedVariable): PersonaDimGroup {
+  if (card.source === 'profile') return ALIGNMENT_KEYS.has(card.key) ? 'alignment' : 'traits';
+  return 'mood';
 }
 
 /** 把命中档的模块渲染成一段刻画文字（行为指导 + 语气/爱聊/底线 + 作者扩展段）。 */
@@ -261,11 +261,14 @@ you say out loud. Nothing about the system — personas, states, tasks,
 tools, AI — ever appears in a post, and you never announce what you are
 about to do.`;
 
-/** 维度稳定键 → 中文显示名（提示词标题与预览用；参数查注册表、双轴/性格细项查 shared 固定表）。 */
-function dimDisplayName(group: Group, dim: string, params: ParamRegistry): string {
-  if (group === 'alignment') return ALIGNMENT_NAMES.find((r) => r.key === dim)?.zh ?? dim;
-  if (group === 'traits') return TRAIT_NAMES.find((r) => r.key === dim)?.zh ?? dim;
-  return params.get(dim)?.displayName ?? dim;
+/** 卡的中文显示名（提示词标题与预览用）：卡上 displayName 优先，双轴/性格细项回落 shared 固定表。 */
+function cardDisplayName(card: ResolvedVariable): string {
+  if (card.displayName && card.displayName !== card.key) return card.displayName;
+  return (
+    ALIGNMENT_NAMES.find((r) => r.key === card.key)?.zh ??
+    TRAIT_NAMES.find((r) => r.key === card.key)?.zh ??
+    card.displayName
+  );
 }
 
 /**
@@ -285,10 +288,10 @@ export function buildPersonaPrompt(
   promptOverride?: AgentPromptOverride,
 ): RpPrompt {
   const handle = entity.profile.handle;
-  const params = tuning.params();
+  const view = tuning.viewFor(handle);
   const genre: BandExampleGenre = extras?.genre ?? '帖子';
   const live = extras?.live;
-  const { npcDir, macros, global, ov } = loadPersonaConfig(dataDir, worldId, handle);
+  const { npcDir, macros } = loadNpcFiles(dataDir, worldId, handle);
 
   const blocks: PromptBlock[] = [];
 
@@ -302,65 +305,54 @@ export function buildPersonaPrompt(
     blocks.push(blk('rp.persona', '基础人设', 'dynamic', expandMacros(charRaw.trim(), macros), 'role', `npcs/${handle}/character.yaml`));
   }
 
-  // 2) 各参数当前命中档的完整模块（下行桥）。标题用中文显示名（会进 LLM 提示词），source 保留键供预览溯源。
+  // 2) 各变量卡当前命中档的完整模块（docs/m5-variable-cards.md §五：话术直接从该角色视图的卡上取，
+  //    「mood 组」结构消亡）。数值卡按区间命中、文本卡按值全等命中；哪档没写话术哪档等于不存在。
+  //    关系卡（source='relation'）不在此消费——只在有对象的动作里走 2b。
   const bandExamples: BandExample[] = [];
-  for (const group of ['alignment', 'traits', 'mood'] as Group[]) {
-    const merged = mergeGroup(global[group], ov[group]);
-    for (const dim of Object.keys(merged)) {
-      const value = valueOf(entity, group, dim);
+  for (const card of view.list()) {
+    if (card.source === 'relation' || !card.bands.length) continue;
+    const zh = cardDisplayName(card);
+    let band: PersonaBand | undefined;
+    let valueDesc = '';
+    if (card.kind === 'enum') {
+      const value = entity.vars[card.key] ?? card.enumDefault ?? '';
+      band = pickEnumBand(value, card.bands);
+      valueDesc = `值「${value}」`;
+    } else {
+      const value = valueOfCard(entity, card);
       if (typeof value !== 'number') continue;
-      const band = pickBand(value, merged[dim]);
-      if (!band) continue;
-      const zh = dimDisplayName(group, dim, params);
-      blocks.push(blk(
-        `rp.band.${group}.${dim}`,
-        band.name?.trim() ? `${zh}·${band.name.trim()}` : zh,
-        'dynamic',
-        renderBand(band),
-        'current_state',
-        `persona 分档 ${group}.${dim}（值 ${value.toFixed(1)}）`,
-      ));
-      for (const ex of band.examples ?? []) bandExamples.push(ex);
+      band = pickBand(value, card.bands);
+      valueDesc = `值 ${value.toFixed(1)}`;
     }
+    if (!band) continue;
+    blocks.push(blk(
+      `rp.band.${card.key}`,
+      band.name?.trim() ? `${zh}·${band.name.trim()}` : zh,
+      'dynamic',
+      renderBand(band),
+      'current_state',
+      `变量卡 ${card.key}（${valueDesc}，${card.origin}）`,
+    ));
+    for (const ex of band.examples ?? []) bandExamples.push(ex);
   }
 
-  // 2a) 枚举参数命中段（docs/m5-enum-params.md §6）：当前文本值全等某档 value 即注入；没写该值的档静默不注入。
-  {
-    const moodMerged = mergeGroup(global.mood, ov.mood);
-    for (const meta of params.enums()) {
-      const value = entity.vars[meta.name] ?? meta.enumDefault ?? '';
-      const band = pickEnumBand(value, moodMerged[meta.name]);
-      if (!band) continue;
-      const zh = meta.displayName ?? meta.name;
-      blocks.push(blk(
-        `rp.band.enum.${meta.name}`,
-        band.name?.trim() ? `${zh}·${band.name.trim()}` : zh,
-        'dynamic',
-        renderBand(band),
-        'current_state',
-        `persona 分档 enum.${meta.name}（值「${value}」）`,
-      ));
-      for (const ex of band.examples ?? []) bandExamples.push(ex);
-    }
-  }
-
-  // 2b) 关系下行桥（设计 m5-npc-state-machine 关系阶段化·叙事面）：只在有对象的动作（回复/引用）参与。
-  // 三层落点顺位：指定对象（npcs/<handle>/relations/<对方handle>.json）→ 角色对任何人（persona-overrides.rel）
-  // → 全局通用（persona-prompt.rel）。层内按值命中档，档位缺口回落下一层。
+  // 2b) 关系下行桥：只在有对象的动作（回复/引用）参与。
+  // 两层落点顺位：指定对象（npcs/<handle>/relations/<对方handle>.json，原样沿用）→ 关系卡的通用档
+  // （出厂卡 bands，世界级重写与角色重写已在视图合成时并入——旧「全局/任何人」两层折成这一层）。
   // 维度两面：好感 affinity（态度冷热，无边=0 中性）+ 熟悉度 salience（处了多深，无边=0 陌生；
-  // 引擎随互动累积、随模拟时间衰减——sm/relationship.ts）。维度闭集=REL_NAMES，配置里的未知维度跳过。
+  // 引擎随互动累积、随模拟时间衰减——sm/relationship.ts）。维度闭集=REL_NAMES，闭集外跳过。
   if (target) {
     const perTarget = readJsonFile<Record<string, PersonaBand[]>>(
       path.join(npcDir, 'relations', `${target.handle}.json`), {});
-    const relDims = new Set([...Object.keys(global.rel ?? {}), ...Object.keys(ov.rel ?? {}), ...Object.keys(perTarget)]);
+    const relCards = view.list().filter((c) => c.source === 'relation');
+    const relDims = new Set([...relCards.map((c) => c.key), ...Object.keys(perTarget)]);
     const edge = entity.relationships.get(target.userId);
     for (const dim of relDims) {
       if (!REL_NAMES.some((r) => r.key === dim)) continue; // 闭集外的配置维度不消费
       const value = dim === 'affinity' ? edge?.affinity ?? 0 : edge?.salience ?? 0;
       const layers: Array<[string, PersonaBand[] | undefined]> = [
         ['指定对象', perTarget[dim]],
-        ['任何人', ov.rel?.[dim]],
-        ['全局', global.rel?.[dim]],
+        ['通用', view.get(dim)?.bands],
       ];
       let band: PersonaBand | undefined;
       let layer = '';
@@ -426,9 +418,9 @@ export function buildPersonaPrompt(
     blocks.push(blk('rp.examples', '例帖库', 'dynamic', rendered.text, 'examples', `few-shot 全量（共 ${rendered.total} 条，体裁=${genre} 组在前）`));
   }
 
-  // 4) 全局/覆盖的额外说明
-  const extra = (ov.extra ?? global.extra ?? '').trim();
-  if (extra) blocks.push(blk('rp.extra', '补充说明', 'dynamic', extra, 'notes', 'persona extra'));
+  // 4) 补充说明（角色级优先于世界级，世界级回落全局；docs/m5-variable-cards.md §五）
+  const extra = tuning.vars().extraFor(handle).trim();
+  if (extra) blocks.push(blk('rp.extra', '补充说明', 'dynamic', extra, 'notes', 'variables extra'));
 
   // 4b) 输出规则（命令式与描述式分离：数据段只放数据，"别怎样"统一进这里；输出语言经 {{contentLanguage}} 回填）
   blocks.push(blk('rp.output_rules', '输出规则', 'static', RP_OUTPUT_RULES, 'output_rules'));
@@ -471,68 +463,44 @@ export function buildPersonaPrompt(
   return { system, sections };
 }
 
-/** 某维度的滑块范围：alignment 双轴 ±100、traits 0~上限（slangDensity 0~1）、mood 取参数注册表声明的范围。 */
-function rangeOf(group: Group, dim: string, params: ParamRegistry): [number, number] {
-  if (group === 'alignment') return [-100, 100]; // 善恶/秩序双轴定义域（docs/m5-npc-state-machine.md Layer 1）
-  if (group === 'traits') return [0, (TRAIT_MAX as Record<string, number>)[dim] ?? 100];
-  return params.get(dim)?.range ?? [0, 100];
-}
-
 /**
  * 列出一个角色当前所有可拨的下行桥维度（供预览面板画滑块 + 分档标尺 + 高亮命中档）。
- * 维度 = alignment/traits/mood 三组下行桥配置里出现的 + 注册表里所有自定义参数（清单 #32，未配档的也出维度）。
+ * 维度 = 该角色变量视图里除关系卡外的全部卡（docs/m5-variable-cards.md §九：作用域生效后各角色维度不同；
+ * 没写话术档的卡也出维度——配了档即影响提示词，没配先可见）。
  * value 取角色当前态、可被预览的假想值覆盖（调用方先把覆盖值写进 entity 再调本函数）。
  */
-export function describePersonaDims(dataDir: string, worldId: string, entity: Entity, params: ParamRegistry): PersonaDim[] {
-  const { global, ov } = loadPersonaConfig(dataDir, worldId, entity.profile.handle);
+export function describePersonaDims(entity: Entity, view: VariableView): PersonaDim[] {
   const dims: PersonaDim[] = [];
-  for (const group of ['alignment', 'traits', 'mood'] as Group[]) {
-    const merged = mergeGroup(global[group], ov[group]);
-    for (const name of Object.keys(merged)) {
-      const value = valueOf(entity, group, name);
-      if (typeof value !== 'number') continue;
-      const hitBand = pickBand(value, merged[name]);
-      const bands = (merged[name] ?? []).map((b) => ({
+  for (const card of view.list()) {
+    if (card.source === 'relation') continue; // 对人变量没有单一现值，不进维度列表
+    const zh = cardDisplayName(card);
+    if (card.kind === 'enum') {
+      const value = entity.vars[card.key] ?? card.enumDefault ?? '';
+      const bandDefs = card.bands.filter((b) => b.value !== undefined);
+      const hitBand = pickEnumBand(value, bandDefs);
+      dims.push({
+        group: dimGroup(card),
+        name: card.key,
+        zh,
+        value,
+        range: [0, 0],
+        kind: 'enum',
+        values: card.values ?? [],
+        bands: bandDefs.map((b) => ({ value: b.value!, hit: b === hitBand })),
+      });
+      continue;
+    }
+    const value = valueOfCard(entity, card);
+    if (typeof value !== 'number') continue; // 无运行值的（派生未算等）跳过
+    const hitBand = pickBand(value, card.bands);
+    const bands = card.bands
+      .filter((b) => b.value === undefined)
+      .map((b) => ({
         ...(b.min !== undefined ? { min: b.min } : {}),
         ...(b.max !== undefined ? { max: b.max } : {}),
         hit: b === hitBand,
       }));
-      dims.push({ group: group as PersonaDimGroup, name, zh: dimDisplayName(group, name, params), value, range: rangeOf(group, name, params), bands });
-    }
-  }
-  // 自定义/未配档参数（清单 #32）：注册表里有、但上面 mood 组下行桥还没给它写档位的参数也出维度，
-  // 让作者在预览里拨动——配了下行桥档位即影响提示词，没配则先可见（去下行桥给它加档）。
-  const seen = new Set(dims.map((d) => d.name));
-  const moodBands = mergeGroup(global.mood, ov.mood);
-  for (const meta of params.list()) {
-    if (seen.has(meta.name)) continue;
-    const value = valueOf(entity, 'mood', meta.name);
-    if (typeof value !== 'number') continue; // 无运行值的（派生未算等）跳过
-    const bandDefs = moodBands[meta.name] ?? [];
-    const hitBand = pickBand(value, bandDefs);
-    const bands = bandDefs.map((b) => ({
-      ...(b.min !== undefined ? { min: b.min } : {}),
-      ...(b.max !== undefined ? { max: b.max } : {}),
-      hit: b === hitBand,
-    }));
-    dims.push({ group: 'mood', name: meta.name, zh: meta.displayName ?? meta.name, value, range: meta.range, bands });
-  }
-  // 枚举参数维度（docs/m5-enum-params.md §8）：拨杆是下拉（values），分档按值全等命中。
-  for (const meta of params.enums()) {
-    if (seen.has(meta.name)) continue;
-    const value = entity.vars[meta.name] ?? meta.enumDefault ?? '';
-    const bandDefs = (moodBands[meta.name] ?? []).filter((b) => b.value !== undefined);
-    const hitBand = pickEnumBand(value, bandDefs);
-    dims.push({
-      group: 'mood',
-      name: meta.name,
-      zh: meta.displayName ?? meta.name,
-      value,
-      range: [0, 0],
-      kind: 'enum',
-      values: meta.values ?? [],
-      bands: bandDefs.map((b) => ({ value: b.value!, hit: b === hitBand })),
-    });
+    dims.push({ group: dimGroup(card), name: card.key, zh, value, range: sliderRange(card), bands });
   }
   return dims;
 }

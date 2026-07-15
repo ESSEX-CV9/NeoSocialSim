@@ -1,0 +1,41 @@
+{
+  "key": "boredom",
+  "displayName": "无聊",
+  "kind": "cumulative",
+  "range": [
+    0,
+    100
+  ],
+  "baseline": {
+    "base": 30,
+    "chaosSeeking": 0.3
+  },
+  "decay": {
+    "mode": "builtin",
+    "dynamic": "boredom"
+  },
+  "llmAdjustable": false,
+  "amplitudeLadder": {
+    "小": 6,
+    "中": 18,
+    "大": 36
+  },
+  "stateAnchors": {
+    "爆棚": 95,
+    "偏高": 65,
+    "中性": 30,
+    "偏低": 12,
+    "扫地": 0
+  },
+  "bands": [
+    {
+      "min": 60,
+      "max": 100,
+      "name": "闲得慌",
+      "behavior": "有点无聊、想找点乐子，更容易主动开帖、起话题或掺和热闹，坐不住。",
+      "extra": {
+        "语气/话题/禁忌": "想整活、找话题"
+      }
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "key": "volatility",
+  "displayName": "易燃度",
+  "kind": "cumulative",
+  "range": [
+    0,
+    100
+  ],
+  "baseline": {
+    "base": 20,
+    "combativeness": 0.6
+  },
+  "decay": {
+    "mode": "linear",
+    "ratePerSimMin": 1
+  },
+  "llmAdjustable": true,
+  "amplitudeLadder": {
+    "小": 6,
+    "中": 18,
+    "大": 36
+  },
+  "stateAnchors": {
+    "爆棚": 90,
+    "偏高": 60,
+    "中性": 30,
+    "偏低": 12,
+    "扫地": 0
+  },
+  "bands": []
+}

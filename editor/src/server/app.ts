@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import fastifySwagger from '@fastify/swagger';
 import fastifySwaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
-import type { StoredSimTraceEvent, PersonaPromptConfig, PersonaOverride, NarrativeEvent, ConcernEntry, AmbientAnchorDef, AmbientNameListsFile, ScheduledPost, AuraConfig, PlayerProfile } from '@socialsim/shared';
+import type { StoredSimTraceEvent, VariableCard, CharacterVariablesFile, NarrativeEvent, ConcernEntry, AmbientAnchorDef, AmbientNameListsFile, ScheduledPost, AuraConfig, PlayerProfile } from '@socialsim/shared';
 import { readLlmPolicy, writeLlmPolicy } from './llm-policy-files.js';
 import { readAgentPrompts, writeAgentPrompts, type AgentPromptLayer } from './agent-prompts-files.js';
 import { aggregateTimeline } from './timeline-aggregator.js';
@@ -28,15 +28,15 @@ import {
   type PoolLayer,
   type PoolScope,
 } from './pool-files.js';
+import { readRelations, writeRelation } from './persona-files.js';
 import {
-  readPersonaPrompt,
-  writePersonaPrompt,
-  readPersonaOverrides,
-  writePersonaOverride,
-  readRelations,
-  writeRelation,
-} from './persona-files.js';
-import { readParams, writeWorldParam, deleteWorldParam, type RawParamEntry } from './param-files.js';
+  readVariables,
+  writeWorldVariable,
+  deleteWorldVariable,
+  writeVariablesExtra,
+  readNpcVariables,
+  writeNpcVariables,
+} from './variable-files.js';
 import { readNpcDoc, writeNpcDoc, readNpcFewshot, writeNpcFewshot, readNpcMacros, writeNpcMacros, isNpcDoc } from './npc-rp-files.js';
 
 /** 编辑器后端：renderer 的唯一数据源，聚合/代理社交站 admin API，承载布局存档等编辑器配置。
@@ -1502,15 +1502,21 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
   );
 
   app.post<{ Body: unknown }>(
-    '/api/npc-params',
-    { schema: { tags: ['npc'], summary: '读某 NPC 参数现值（状态参数运行值 + 性格细项派生/生效值，代理模拟器控制口）', operationId: 'getNpcParams' } },
-    (req, reply) => proxySim('/npc-params', req.body, reply),
+    '/api/npc-vars',
+    { schema: { tags: ['npc'], summary: '读某 NPC 变量现值（运行时变量视图 + 性格细项派生/生效值，代理模拟器控制口）', operationId: 'getNpcVars' } },
+    (req, reply) => proxySim('/npc-vars', req.body, reply),
   );
 
   app.post<{ Body: unknown }>(
-    '/api/npc-params/set',
-    { schema: { tags: ['npc'], summary: '写某 NPC 一个状态参数运行值（单写者原则：经模拟器落 npc-state.db）', operationId: 'setNpcParam' } },
-    (req, reply) => proxySim('/npc-params/set', req.body, reply),
+    '/api/npc-vars/set',
+    { schema: { tags: ['npc'], summary: '写某 NPC 一个运行时变量现值（单写者原则：经模拟器落 npc-state.db）', operationId: 'setNpcVar' } },
+    (req, reply) => proxySim('/npc-vars/set', req.body, reply),
+  );
+
+  app.post<{ Body: unknown }>(
+    '/api/var-log',
+    { schema: { tags: ['npc'], summary: '读某 NPC 变量值变化流水（代理模拟器控制口，新的在前）', operationId: 'getVarLog' } },
+    (req, reply) => proxySim('/var-log', req.body, reply),
   );
 
   // --- LLM 配置：代理社交站 admin llm-config（规范配置入口，与 server AgentRunner 同一份 data/llm-config.json）。 ---
@@ -1597,40 +1603,6 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     },
   );
 
-  // --- 人设话术：编辑器后端直读写文件（全局默认 + 世界级逐 NPC 覆盖）。模拟器每次生成时重读，存盘即热生效。 ---
-
-  app.get(
-    '/api/persona-prompt',
-    { schema: { tags: ['persona'], summary: '读全局人设话术', operationId: 'getPersonaPrompt' } },
-    () => readPersonaPrompt(DATA_DIR),
-  );
-
-  app.put<{ Body: PersonaPromptConfig }>(
-    '/api/persona-prompt',
-    { schema: { tags: ['persona'], summary: '写全局人设话术', operationId: 'putPersonaPrompt' } },
-    (req) => writePersonaPrompt(DATA_DIR, req.body),
-  );
-
-  app.get(
-    '/api/persona-overrides',
-    { schema: { tags: ['persona'], summary: '读活动世界全部 NPC 人设话术覆盖', operationId: 'getPersonaOverrides' } },
-    async (_req, reply) => {
-      const id = await requireWorld(reply);
-      if (!id) return reply;
-      return readPersonaOverrides(DATA_DIR, id);
-    },
-  );
-
-  app.put<{ Params: { handle: string }; Body: PersonaOverride }>(
-    '/api/persona-overrides/:handle',
-    { schema: { tags: ['persona'], summary: '写某 NPC 人设话术覆盖（空=删除）', operationId: 'putPersonaOverride' } },
-    async (req, reply) => {
-      const id = await requireWorld(reply);
-      if (!id) return reply;
-      return writePersonaOverride(DATA_DIR, id, req.params.handle, req.body ?? {});
-    },
-  );
-
   // --- 关系档（对指定某人，三层顺位最高层）：npcs/<handle>/relations/<对方handle>.json ---
 
   app.get<{ Params: { handle: string } }>(
@@ -1653,26 +1625,27 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     },
   );
 
-  // --- 参数注册表：全局（仓库管理，只读）+ 世界级（自定义/覆盖，可写）。写入过服务端三道闸校验。 ---
+  // --- 变量卡（docs/m5-variable-cards.md）：全局出厂卡（仓库管理，只读）+ 世界卡（自建/对出厂卡的世界级重写，可写）
+  //     + 世界级补充说明 + 角色变量文件（重写 + 私有卡）。写入过服务端落盘校验，原子落盘，模拟器 fs watch 即热载。 ---
 
   app.get(
-    '/api/params',
-    { schema: { tags: ['params'], summary: '读参数注册表（全局 + 活动世界两层）', operationId: 'getParams' } },
+    '/api/variables',
+    { schema: { tags: ['variables'], summary: '读变量卡（全局出厂卡 + 活动世界卡两层 + 两级补充说明）', operationId: 'getVariables' } },
     async (_req, reply) => {
       const id = await requireWorld(reply);
       if (!id) return reply;
-      return readParams(DATA_DIR, id);
+      return readVariables(DATA_DIR, id);
     },
   );
 
-  app.put<{ Params: { key: string }; Body: RawParamEntry }>(
-    '/api/params/:key',
-    { schema: { tags: ['params'], summary: '写世界级参数条目（自定义/覆盖内置；过校验）', operationId: 'putParam' } },
+  app.put<{ Params: { key: string }; Body: VariableCard }>(
+    '/api/variables/:key',
+    { schema: { tags: ['variables'], summary: '写世界卡（自建/对出厂卡的世界级重写；过校验）', operationId: 'putVariable' } },
     async (req, reply) => {
       const id = await requireWorld(reply);
       if (!id) return reply;
       try {
-        return await writeWorldParam(DATA_DIR, id, req.params.key, req.body ?? {});
+        return await writeWorldVariable(DATA_DIR, id, req.params.key, req.body ?? ({} as VariableCard));
       } catch (err) {
         return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
       }
@@ -1680,12 +1653,56 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
   );
 
   app.delete<{ Params: { key: string } }>(
-    '/api/params/:key',
-    { schema: { tags: ['params'], summary: '删世界级参数条目（自定义消失/覆盖回落全局）', operationId: 'deleteParam' } },
+    '/api/variables/:key',
+    { schema: { tags: ['variables'], summary: '删世界卡（自建卡消失/对出厂卡的重写回落全局）', operationId: 'deleteVariable' } },
     async (req, reply) => {
       const id = await requireWorld(reply);
       if (!id) return reply;
-      return deleteWorldParam(DATA_DIR, id, req.params.key);
+      return deleteWorldVariable(DATA_DIR, id, req.params.key);
+    },
+  );
+
+  app.get(
+    '/api/variables-extra',
+    { schema: { tags: ['variables'], summary: '读世界级补充说明（variables/_extra.json，含全局回落）', operationId: 'getVariablesExtra' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return { extra: (await readVariables(DATA_DIR, id)).extra };
+    },
+  );
+
+  app.put<{ Body: { extra?: string } }>(
+    '/api/variables-extra',
+    { schema: { tags: ['variables'], summary: '写世界级补充说明（variables/_extra.json，整文件替换）', operationId: 'putVariablesExtra' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return writeVariablesExtra(DATA_DIR, id, req.body?.extra ?? '');
+    },
+  );
+
+  app.get<{ Params: { handle: string } }>(
+    '/api/npc-variables/:handle',
+    { schema: { tags: ['variables'], summary: '读某角色变量文件（重写 + 私有卡 + 角色级补充说明）', operationId: 'getNpcVariables' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readNpcVariables(DATA_DIR, id, req.params.handle);
+    },
+  );
+
+  app.put<{ Params: { handle: string }; Body: CharacterVariablesFile }>(
+    '/api/npc-variables/:handle',
+    { schema: { tags: ['variables'], summary: '写某角色变量文件（整文件替换；过校验；空节剥除）', operationId: 'putNpcVariables' } },
+    async (req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      try {
+        return await writeNpcVariables(DATA_DIR, id, req.params.handle, req.body ?? {});
+      } catch (err) {
+        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+      }
     },
   );
 

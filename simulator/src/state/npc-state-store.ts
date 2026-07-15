@@ -14,6 +14,7 @@ import type {
   LifeLineEntry,
   LifeMediaRef,
   StatusEvent,
+  VariableChangeEntry,
 } from '@socialsim/shared';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { Entity } from '../ecs/types.js';
@@ -469,6 +470,17 @@ export class NpcStateStore {
           post_id TEXT NOT NULL,
           published_at_sim INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS var_change_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          handle TEXT NOT NULL,
+          at_sim INTEGER NOT NULL,
+          hand TEXT NOT NULL,
+          key TEXT NOT NULL,
+          before TEXT,
+          after TEXT NOT NULL,
+          note TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_var_log_handle ON var_change_log (handle, id);
       `);
       // v5：sim_post_meta 加 source 列（旧库 ALTER，新库建表已含）+ inventory_publish 打包发布进度表。
       if ((db.pragma('user_version', { simple: true }) as number) < 5) {
@@ -526,6 +538,10 @@ export class NpcStateStore {
         const casCols = db.pragma('table_info(cascade_reaction)') as Array<{ name: string }>;
         if (!casCols.some((c) => c.name === 'generic')) db.exec('ALTER TABLE cascade_reaction ADD COLUMN generic INTEGER NOT NULL DEFAULT 0');
         db.pragma('user_version = 13'); // v13=+cascade_reaction.generic（光环通用反应）
+      }
+      // v14：var_change_log（值变化流水，docs/m5-variable-cards.md §六）——表在上方建表块已建，此处仅记版本。
+      if ((db.pragma('user_version', { simple: true }) as number) < 14) {
+        db.pragma('user_version = 14'); // v14=+var_change_log（事件冲量/回写/手改/定义变更四只手的账）
       }
       this.upsertStmt = db.prepare(`
         INSERT INTO npc_state
@@ -1218,8 +1234,68 @@ export class NpcStateStore {
         for (const r of rows) upsert.run(r);
       });
       tx(entities.map((e) => this.toRow(e, realNow, simNow)));
+      this.drainVarLogs(entities);
     } catch (err) {
       logger.error('NPC state flush failed:', err);
+    }
+  }
+
+  /** 排空实体的值变化流水缓冲 → var_change_log，并按每角色环形上限清旧（docs/m5-variable-cards.md §六）。 */
+  private drainVarLogs(entities: Entity[]): void {
+    if (!this.db) return;
+    const dirty = entities.filter((e) => e.varLog.length > 0);
+    if (!dirty.length) return;
+    const cap = this.tuning.get<number>('vars.logCap') ?? 200;
+    const insert = this.db.prepare(
+      'INSERT INTO var_change_log (handle, at_sim, hand, key, before, after, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    );
+    const prune = this.db.prepare(
+      'DELETE FROM var_change_log WHERE handle = ? AND id NOT IN (SELECT id FROM var_change_log WHERE handle = ? ORDER BY id DESC LIMIT ?)',
+    );
+    const tx = this.db.transaction((list: Entity[]) => {
+      for (const e of list) {
+        const handle = e.profile.handle;
+        for (const entry of e.varLog) {
+          insert.run(
+            handle,
+            entry.atSim,
+            entry.hand,
+            entry.key,
+            entry.before === null ? null : String(entry.before),
+            String(entry.after),
+            entry.note ?? null,
+          );
+        }
+        prune.run(handle, handle, cap);
+        e.varLog = [];
+      }
+    });
+    tx(dirty);
+  }
+
+  /** 某角色的值变化流水（新在前；key 给了只看该变量）。供控制口只读端点。 */
+  listVarChanges(handle: string, key?: string, limit = 50): VariableChangeEntry[] {
+    if (!this.db) return [];
+    try {
+      const rows = (key
+        ? this.db.prepare('SELECT at_sim, hand, key, before, after, note FROM var_change_log WHERE handle = ? AND key = ? ORDER BY id DESC LIMIT ?').all(handle, key, limit)
+        : this.db.prepare('SELECT at_sim, hand, key, before, after, note FROM var_change_log WHERE handle = ? ORDER BY id DESC LIMIT ?').all(handle, limit)
+      ) as Array<{ at_sim: number; hand: string; key: string; before: string | null; after: string; note: string | null }>;
+      return rows.map((r) => {
+        const beforeNum = r.before === null ? null : Number(r.before);
+        const afterNum = Number(r.after);
+        return {
+          atSim: r.at_sim,
+          hand: r.hand as VariableChangeEntry['hand'],
+          key: r.key,
+          before: r.before === null ? null : Number.isNaN(beforeNum) ? r.before : beforeNum,
+          after: Number.isNaN(afterNum) ? r.after : afterNum,
+          ...(r.note ? { note: r.note } : {}),
+        };
+      });
+    } catch (err) {
+      logger.error('listVarChanges failed:', err);
+      return [];
     }
   }
 

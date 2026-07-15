@@ -1,0 +1,188 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Button, useI18n } from '@socialsim/ui';
+import type { VariableCard, VariableValueSource } from '@socialsim/shared';
+import type { PanelProps } from './types.js';
+import { api } from './npc/ui.js';
+import { infoOn } from '../state/info-store.js';
+import { useVariables, reloadVariables } from '../state/variables-bus.js';
+import { VariableCardEditor } from './variables/VariableCardEditor.js';
+import { NewVariableModal } from './variables/NewVariableModal.js';
+import { buildVarKnownRefs, unwrittenBandCount, type CardLite } from './variables/varcard-utils.js';
+
+/**
+ * 「变量」面板（设计 docs/m5-variable-cards.md §九，取代旧「参数」与「下行桥」两面板）：
+ * 左列卡片清单（出厂组 / 本世界组，标类型/来源/"还有 N 档没写话术"）；右侧选中卡编辑器 = 定义 + 适用范围 + 每档话术，一次填完。
+ * 出厂卡不可删（有世界覆盖时可清除覆盖）；自建世界卡可删。世界级补充说明放面板底部设置区。卡片数据走 variables-bus 与 NPC 变量页共用。
+ */
+
+function sourceOf(card: VariableCard | undefined): VariableValueSource {
+  return card?.source === 'profile' || card?.source === 'relation' ? card.source : 'runtime';
+}
+
+export function VariablesPanel(_props: PanelProps) {
+  const { t } = useI18n();
+  const { view, error } = useVariables();
+  const [sel, setSel] = useState<string | null>(null);
+  const [newOpen, setNewOpen] = useState(false);
+  const [extraDraft, setExtraDraft] = useState<string | null>(null);
+  const [extraMsg, setExtraMsg] = useState<string | null>(null);
+
+  useEffect(() => { void reloadVariables(); }, []);
+
+  const items = useMemo(() => {
+    if (!view) return [];
+    const out: Array<{
+      key: string; card: VariableCard; displayName: string; source: VariableValueSource;
+      origin: 'global' | 'world'; hasWorldOverride: boolean; deletable: boolean; showAppliesTo: boolean; unwritten: number;
+    }> = [];
+    for (const key of Object.keys(view.global)) {
+      const eff = view.world[key] ?? view.global[key]!;
+      out.push({
+        key, card: eff, displayName: eff.displayName ?? key, source: sourceOf(view.global[key]),
+        origin: 'global', hasWorldOverride: key in view.world, deletable: key in view.world, showAppliesTo: false,
+        unwritten: unwrittenBandCount(eff),
+      });
+    }
+    for (const key of Object.keys(view.world)) {
+      if (key in view.global) continue; // 出厂卡的世界级重写已并进出厂组
+      const eff = view.world[key]!;
+      out.push({
+        key, card: eff, displayName: eff.displayName ?? key, source: sourceOf(eff),
+        origin: 'world', hasWorldOverride: false, deletable: true, showAppliesTo: true,
+        unwritten: unwrittenBandCount(eff),
+      });
+    }
+    return out;
+  }, [view]);
+
+  const knownRefs = useMemo(() => {
+    const lite: CardLite[] = items.map((it) => ({ key: it.key, displayName: it.displayName, kind: it.card.kind, source: it.source }));
+    return buildVarKnownRefs(lite);
+  }, [items]);
+
+  const factoryItems = items.filter((x) => x.origin === 'global');
+  const worldItems = items.filter((x) => x.origin === 'world');
+  const cur = items.find((x) => x.key === sel) ?? items[0];
+
+  async function saveCard(key: string, card: VariableCard): Promise<string | null> {
+    const res = await api(`/api/variables/${encodeURIComponent(key)}`, 'PUT', card);
+    if (!res.ok) { const j = (await res.json().catch(() => ({}))) as { error?: string }; return j.error ?? t('variables.saveFail', { status: res.status }); }
+    await reloadVariables();
+    return null;
+  }
+  async function deleteCard(key: string): Promise<void> {
+    await api(`/api/variables/${encodeURIComponent(key)}`, 'DELETE');
+    if (sel === key) setSel(null);
+    await reloadVariables();
+  }
+
+  async function saveExtra(): Promise<void> {
+    const res = await api('/api/variables-extra', 'PUT', { extra: extraDraft ?? '' });
+    setExtraMsg(res.ok ? t('variables.extra.saved') : t('variables.saveFail', { status: res.status }));
+    await reloadVariables();
+  }
+
+  if (!view) return <div className="p-3 text-xs text-(--text-dim)">{error ?? t('variables.loading')}</div>;
+  const worldExtra = extraDraft ?? view.extra.world;
+
+  return (
+    <div className="flex h-full min-h-0 text-(--text)">
+      {/* 左：卡片清单 */}
+      <div className="w-60 shrink-0 border-r border-(--border) bg-(--glass-2) backdrop-blur-md flex flex-col">
+        <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-(--border) text-xs">
+          <i className="ri-stack-line text-(--accent)" />
+          <span className="font-semibold">{t('variables.title')}</span>
+          <span className="text-(--text-dim)">{items.length}</span>
+          <Button size="sm" icon="ri-add-line" className="ml-auto" onClick={() => setNewOpen(true)} {...infoOn(t('variables.new.info'))}>{t('variables.new')}</Button>
+        </div>
+        {error && <p className="px-3 py-1.5 text-(--crit) text-xs">{error}</p>}
+        <div className="flex-1 overflow-y-auto">
+          <CardGroup label={t('variables.group.factory')} items={factoryItems} curKey={cur?.key ?? null} onSelect={setSel} />
+          <CardGroup label={t('variables.group.world')} items={worldItems} curKey={cur?.key ?? null} onSelect={setSel} emptyHint={t('variables.group.world.empty')} />
+        </div>
+      </div>
+
+      {/* 右：选中卡编辑 + 世界级补充说明 */}
+      <div className="flex-1 min-w-0 overflow-y-auto p-3 space-y-4">
+        {cur ? (
+          <VariableCardEditor
+            key={cur.key}
+            card={cur.card}
+            origin={cur.origin}
+            source={cur.source}
+            knownRefs={knownRefs}
+            showAppliesTo={cur.showAppliesTo}
+            deletable={cur.deletable}
+            onSave={(next) => saveCard(cur.key, next)}
+            {...(cur.deletable ? { onDelete: () => deleteCard(cur.key) } : {})}
+          />
+        ) : (
+          <div className="text-(--text-dim) text-sm p-4">{t('variables.empty')}</div>
+        )}
+
+        {/* 世界级补充说明 */}
+        <div className="border-t border-(--border) pt-3">
+          <div className="flex items-center gap-2 mb-1">
+            <span className="text-[11px] text-(--text-dim) tracking-wide">{t('variables.extra.header')}</span>
+            <Button size="sm" icon="ri-save-line" className="ml-auto" onClick={() => void saveExtra()}>{t('variables.extra.save')}</Button>
+            {extraMsg && <span className="text-[11px] text-(--text-dim)">{extraMsg}</span>}
+          </div>
+          <textarea className="ui-input w-full min-h-16 resize-y" placeholder={t('variables.extra.ph')} value={worldExtra} onChange={(e) => setExtraDraft(e.target.value)} />
+          {view.extra.global.trim() && <div className="text-[11px] text-(--text-dim) mt-1">{t('variables.extra.globalPre')}{view.extra.global}</div>}
+        </div>
+      </div>
+
+      {newOpen && (
+        <NewVariableModal
+          titleKey="variables.new.title"
+          onCreate={(key, card) => {
+            setNewOpen(false);
+            void saveCard(key, card).then((err) => { if (!err) setSel(key); });
+          }}
+          onClose={() => setNewOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function CardGroup({ label, items, curKey, onSelect, emptyHint }: {
+  label: string;
+  items: Array<{ key: string; displayName: string; card: VariableCard; source: VariableValueSource; hasWorldOverride: boolean; unwritten: number }>;
+  curKey: string | null;
+  onSelect: (k: string) => void;
+  emptyHint?: string;
+}) {
+  const { t } = useI18n();
+  return (
+    <div>
+      <div className="px-3 pt-2 pb-1 text-[11px] text-(--text-dim) tracking-wide">{label} <span className="text-(--text-faint)">{items.length}</span></div>
+      {!items.length && emptyHint && <div className="px-3 pb-2 text-[11px] text-(--text-faint)">{emptyHint}</div>}
+      {items.map((it) => {
+        const on = it.key === curKey;
+        const kindLabel = it.card.kind === 'enum' ? t('variables.kind.enum') : it.card.kind === 'derived' ? t('variables.kind.derived') : t('variables.kind.cumulative');
+        return (
+          <button
+            key={it.key}
+            onClick={() => onSelect(it.key)}
+            className={`flex items-center gap-2 w-full px-3 py-1.5 text-left text-xs border-b border-(--border) cursor-pointer transition-colors ${on ? 'text-(--accent)' : 'hover:bg-(--surface)'}`}
+            style={on ? { background: 'color-mix(in oklab, var(--accent) 14%, transparent)' } : undefined}
+          >
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-semibold flex items-center gap-1">
+                {it.displayName}
+                {it.hasWorldOverride && <span className="text-[10px] text-(--warn) border border-(--warn) rounded px-1">{t('variables.tag.overridden')}</span>}
+              </div>
+              <div className="text-(--text-faint) text-[11px] truncate font-mono">{it.key}</div>
+            </div>
+            <div className="flex flex-col items-end gap-0.5 shrink-0">
+              <span className="text-[10px] text-(--text-faint)">{kindLabel} · {t(`variables.source.${it.source}`)}</span>
+              {it.unwritten > 0 && <span className="text-[10px] text-(--warn)">{t('variables.bands.missing', { n: it.unwritten })}</span>}
+              {it.unwritten < 0 && <span className="text-[10px] text-(--warn)">{t('variables.bands.none')}</span>}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

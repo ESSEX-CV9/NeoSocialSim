@@ -1,0 +1,12 @@
+{
+  "key": "socialNeed",
+  "displayName": "社交需求",
+  "kind": "derived",
+  "range": [
+    0,
+    100
+  ],
+  "llmAdjustable": false,
+  "source": "profile",
+  "bands": []
+}

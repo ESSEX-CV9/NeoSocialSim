@@ -1,8 +1,7 @@
-import type { PersonaTraits } from '@socialsim/shared';
+import type { PersonaTraits, ResolvedVariable } from '@socialsim/shared';
 import type { TuningService } from '../tuning/tuning-service.js';
 import type { Entity } from '../ecs/types.js';
 import type { Mood } from './inner-state.js';
-import type { ParamMeta } from './param-registry.js';
 import { evalExpr } from '../tuning/expr.js';
 import { clamp, req } from '../systems/sm/util.js';
 
@@ -30,13 +29,13 @@ interface EnergyDyn {
   wakeThreshold: number;
 }
 
-/** 把值夹到参数声明范围。 */
-export function clampToRange(meta: ParamMeta, v: number): number {
+/** 把值夹到变量卡声明范围。 */
+export function clampToRange(meta: Pick<ResolvedVariable, 'range'>, v: number): number {
   return clamp(v, meta.range[0], meta.range[1]);
 }
 
-/** 单个参数的基线：常数 / evalDerive 对象式规则（base+Σ系数×persona）/ 受限算式字符串（可 {引用}），夹到范围。 */
-export function paramBaseline(meta: ParamMeta, ctx: Record<string, number>, tuning: TuningService): number {
+/** 单个变量的基线：常数 / evalDerive 对象式规则（base+Σ系数×persona）/ 受限算式字符串（可 {引用}），夹到范围。 */
+export function paramBaseline(meta: ResolvedVariable, ctx: Record<string, number>, tuning: TuningService): number {
   let raw: number;
   if (typeof meta.baseline === 'number') raw = meta.baseline;
   else if (typeof meta.baseline === 'string') raw = evalExpr(meta.baseline, ctx);
@@ -63,23 +62,24 @@ export function signalCtx(entity: Entity, simNow: number, tuning: TuningService)
 }
 
 /**
- * 全部累积型参数的基线表（供 init、energy 回血上限、content.ts 等读「相对基线」用）。
- * 返回的对象以注册表驱动构建（运行时含情绪五维种子），故安全 cast 为 Mood。
+ * 全部累积型变量的基线表（供 init、energy 回血上限、content.ts 等读「相对基线」用）。
+ * 按该角色的变量视图构建（运行时含情绪五维出厂卡），故安全 cast 为 Mood。
  */
-export function moodBaseline(persona: PersonaTraits, tuning: TuningService): Mood {
+export function moodBaseline(handle: string, persona: PersonaTraits, tuning: TuningService): Mood {
   const ctx = persona as unknown as Record<string, number>;
   const out: Record<string, number> = {};
-  for (const meta of tuning.params().cumulative()) out[meta.name] = paramBaseline(meta, ctx, tuning);
+  for (const meta of tuning.viewFor(handle).cumulative()) out[meta.key] = paramBaseline(meta, ctx, tuning);
   return out as Mood;
 }
 
-/** 新 NPC 的初始参数池：累积型=基线；派生型=按公式从基线现算。 */
-export function initParams(persona: PersonaTraits, tuning: TuningService): Mood {
+/** 新 NPC 的初始变量池：累积型=基线；派生型=按公式从基线现算。 */
+export function initParams(handle: string, persona: PersonaTraits, tuning: TuningService): Mood {
+  const view = tuning.viewFor(handle);
   const personaCtx = persona as unknown as Record<string, number>;
   const out: Record<string, number> = {};
-  for (const meta of tuning.params().cumulative()) out[meta.name] = paramBaseline(meta, personaCtx, tuning);
-  for (const meta of tuning.params().derived()) {
-    out[meta.name] = meta.formula
+  for (const meta of view.cumulative()) out[meta.key] = paramBaseline(meta, personaCtx, tuning);
+  for (const meta of view.derived()) {
+    out[meta.key] = meta.formula
       ? clampToRange(meta, evalExpr(meta.formula, { ...out, ...personaCtx }))
       : clampToRange(meta, 0);
   }
@@ -93,7 +93,7 @@ export function applyEnergyDynamics(entity: Entity, simMinutes: number, tuning: 
   if (cost !== undefined) {
     entity.mood.energy = Math.max(0, (entity.mood.energy ?? 0) - cost * simMinutes);
   } else {
-    const cap = moodBaseline(entity.profile.persona, tuning).energy ?? 100;
+    const cap = moodBaseline(entity.profile.handle, entity.profile.persona, tuning).energy ?? 100;
     entity.mood.energy = Math.min(cap, (entity.mood.energy ?? 0) + dyn.restRegenPerMin * simMinutes);
   }
 }
@@ -119,34 +119,34 @@ function regressLinear(cur: number, target: number, step: number): number {
  * 公式求值上下文 = 上一拍参数快照 + persona 细项 + 计数信号（simNow 供信号计算）。
  */
 export function tickParams(entity: Entity, simMinutes: number, tuning: TuningService, simNow: number): void {
-  const reg = tuning.params();
+  const view = tuning.viewFor(entity.profile.handle);
   const personaCtx = entity.profile.persona as unknown as Record<string, number>;
   const signals = signalCtx(entity, simNow, tuning);
 
-  // 缺省补齐：blob 里没有的参数（如世界新增的自定义参数）按基线补入。
-  for (const meta of reg.cumulative()) {
-    if (typeof entity.mood[meta.name] !== 'number') {
-      entity.mood[meta.name] = paramBaseline(meta, { ...personaCtx, ...signals }, tuning);
+  // 缺省补齐：blob 里没有的变量（如世界新增的卡）按基线补入（§七调和：新卡按初始值补）。
+  for (const meta of view.cumulative()) {
+    if (typeof entity.mood[meta.key] !== 'number') {
+      entity.mood[meta.key] = paramBaseline(meta, { ...personaCtx, ...signals }, tuning);
     }
   }
-  // 枚举参数缺省补齐（文本池；无衰减无公式，每 tick 只补缺不动值——变更全来自回写/手改）。
-  for (const meta of reg.enums()) {
-    if (typeof entity.vars[meta.name] !== 'string') entity.vars[meta.name] = meta.enumDefault ?? meta.values?.[0] ?? '';
+  // 文本卡缺省补齐（文本池；无衰减无公式，每 tick 只补缺不动值——变更全来自回写/手改）。
+  for (const meta of view.enums()) {
+    if (typeof entity.vars[meta.key] !== 'string') entity.vars[meta.key] = meta.enumDefault ?? meta.values?.[0] ?? '';
   }
 
   const snapshot: Mood = { ...entity.mood };
   const exprCtx: Record<string, number> = { ...snapshot, ...personaCtx, ...signals };
 
   // ① 内置自衰减与动态（基线目标读快照上下文，与单遍原则一致）
-  for (const meta of reg.cumulative()) {
+  for (const meta of view.cumulative()) {
     const d = meta.decay;
     if (d.mode === 'linear') {
       const target = paramBaseline(meta, exprCtx, tuning);
-      entity.mood[meta.name] = regressLinear(entity.mood[meta.name]!, target, d.ratePerSimMin * simMinutes);
+      entity.mood[meta.key] = regressLinear(entity.mood[meta.key]!, target, d.ratePerSimMin * simMinutes);
     } else if (d.mode === 'ease') {
       const target = paramBaseline(meta, exprCtx, tuning);
-      const cur = entity.mood[meta.name]!;
-      entity.mood[meta.name] = cur + (target - cur) * Math.min(1, d.ratePerSimMin * simMinutes);
+      const cur = entity.mood[meta.key]!;
+      entity.mood[meta.key] = cur + (target - cur) * Math.min(1, d.ratePerSimMin * simMinutes);
     } else if (d.mode === 'builtin') {
       if (d.dynamic === 'energy') applyEnergyDynamics(entity, simMinutes, tuning);
       else if (d.dynamic === 'boredom') applyBoredomDynamics(entity, simMinutes, tuning);
@@ -154,23 +154,25 @@ export function tickParams(entity: Entity, simMinutes: number, tuning: TuningSer
   }
 
   // ② 作者累积公式（速率/每模拟分钟，读上一 tick 快照 + 信号）
-  for (const meta of reg.cumulative()) {
+  for (const meta of view.cumulative()) {
     if (!meta.formula) continue;
     const rate = evalExpr(meta.formula, exprCtx);
-    entity.mood[meta.name] = (entity.mood[meta.name] ?? 0) + rate * simMinutes;
+    entity.mood[meta.key] = (entity.mood[meta.key] ?? 0) + rate * simMinutes;
   }
 
   // ④ 重算派生型（累积型已定值；派生型之间读上一 tick 快照，单遍）
-  if (reg.derived().length) {
+  const derivedCards = view.derived();
+  if (derivedCards.length) {
     const derivedCtx: Record<string, number> = { ...entity.mood, ...personaCtx, ...signals };
-    for (const meta of reg.derived()) derivedCtx[meta.name] = snapshot[meta.name] ?? 0; // 派生互引读快照
-    for (const meta of reg.derived()) {
-      entity.mood[meta.name] = meta.formula ? evalExpr(meta.formula, derivedCtx) : 0;
+    for (const meta of derivedCards) derivedCtx[meta.key] = snapshot[meta.key] ?? 0; // 派生互引读快照
+    for (const meta of derivedCards) {
+      entity.mood[meta.key] = meta.formula ? evalExpr(meta.formula, derivedCtx) : 0;
     }
   }
 
-  // 夹取所有参数到声明范围
-  for (const meta of reg.list()) {
-    if (typeof entity.mood[meta.name] === 'number') entity.mood[meta.name] = clampToRange(meta, entity.mood[meta.name]!);
+  // 夹取所有运行时数值变量到声明范围
+  for (const meta of view.runtime()) {
+    if (meta.kind === 'enum') continue;
+    if (typeof entity.mood[meta.key] === 'number') entity.mood[meta.key] = clampToRange(meta, entity.mood[meta.key]!);
   }
 }

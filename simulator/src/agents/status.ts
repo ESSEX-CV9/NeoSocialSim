@@ -149,21 +149,22 @@ export function buildStatusUserMessage(
   input: StatusInput,
   ov?: AgentPromptOverride,
 ): string {
-  const params = tuning.params();
+  const view = tuning.viewFor(entity.profile.handle);
   const paramLines = options.map((o) => {
-    const def = params.get(o.param);
+    const def = view.get(o.param);
     const zh = def?.displayName ?? o.param;
-    // 枚举参数行：现值 + set 候选值 + 作者更新规则（docs/m5-enum-params.md §5）。
+    const hint = def?.updateHint ? `; when to update: ${def.updateHint}` : '';
+    // 文本卡行：现值 + set 候选值 + 作者更新规则（docs/m5-enum-params.md §5）。
     if (o.setValues) {
       const curV = entity.vars[o.param] ?? def?.enumDefault ?? '';
       const pool = o.freeText ? `${o.setValues.join('/')} (free text also allowed)` : o.setValues.join('/');
-      const hint = def?.updateHint ? `; when to update: ${def.updateHint}` : '';
       return `- ${zh} (${o.param}): current "${curV}"; set one of: ${pool}${hint}`;
     }
+    // 数值卡行：现值 + 档位闭集 + 作者更新规则（docs/m5-variable-cards.md §三：更新规则对所有可调卡开放）。
     const cur = entity.mood[o.param];
     const range = def?.range ? ` (range ${def.range[0]}..${def.range[1]})` : '';
     const curDesc = typeof cur === 'number' ? `current ${cur.toFixed(1)}${range}` : 'current value unknown';
-    return `- ${zh} (${o.param}): ${curDesc}; delta levels: ${o.levels.join('/')}; state anchors: ${o.anchors.join('/')}`;
+    return `- ${zh} (${o.param}): ${curDesc}; delta levels: ${o.levels.join('/')}; state anchors: ${o.anchors.join('/')}${hint}`;
   });
   const blocks: PromptBlock[] = [];
   if (input.personaText) blocks.push(blk('subject', '这个角色是谁', 'dynamic', input.personaText, 'subject'));
@@ -193,7 +194,7 @@ export async function runStatusManage(
   input: StatusInput,
   ov?: AgentPromptOverride,
 ): Promise<ParamOp[]> {
-  const options = upBridgeOptions(tuning);
+  const options = upBridgeOptions(tuning.viewFor(entity.profile.handle));
   if (!options.length) return [];
   const eff = ov ?? (tuning.worldId ? resolveAgentOverride(tuning.root, tuning.worldId, 'status') : undefined);
   const tool = buildEmitTool(options);

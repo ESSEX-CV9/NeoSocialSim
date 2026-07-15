@@ -1,0 +1,57 @@
+{
+  "key": "confidence",
+  "displayName": "自信",
+  "kind": "cumulative",
+  "range": [
+    0,
+    100
+  ],
+  "baseline": {
+    "base": 0,
+    "egoSize": 1
+  },
+  "decay": {
+    "mode": "ease",
+    "ratePerSimMin": 0.025
+  },
+  "llmAdjustable": true,
+  "amplitudeLadder": {
+    "小": 5,
+    "中": 15,
+    "大": 30
+  },
+  "stateAnchors": {
+    "爆棚": 95,
+    "偏高": 70,
+    "中性": 50,
+    "偏低": 30,
+    "扫地": 5
+  },
+  "bands": [
+    {
+      "min": 0,
+      "max": 35,
+      "name": "有点虚",
+      "behavior": "有点虚、发言会收着点，倾向少说或先观望，被怼容易退、不硬刚。",
+      "extra": {
+        "语气/话题/禁忌": "收着、观望"
+      }
+    },
+    {
+      "min": 35,
+      "max": 65,
+      "name": "正常发挥",
+      "behavior": "状态正常：该说说、该判断判断，观点直给但不咄咄逼人，被质疑就正常讨论，不飘也不虚。",
+      "tone": "平稳"
+    },
+    {
+      "min": 65,
+      "max": 100,
+      "name": "状态足",
+      "behavior": "状态足、说话有底气，敢抛观点、敢接话，不怕被反驳，语气稳。",
+      "extra": {
+        "语气/话题/禁忌": "有底气、稳"
+      }
+    }
+  ]
+}

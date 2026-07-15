@@ -1,0 +1,12 @@
+{
+  "key": "insecurity",
+  "displayName": "玻璃心",
+  "kind": "derived",
+  "range": [
+    0,
+    100
+  ],
+  "llmAdjustable": false,
+  "source": "profile",
+  "bands": []
+}
