@@ -237,9 +237,12 @@ export function VariableCardEditor({
     <div className="flex flex-col gap-3 text-(--text)">
       {/* 头：显示名 + 键 + 类型/来源标签 */}
       <div className="flex items-baseline gap-2 flex-wrap">
-        {lockDef ? <span className="text-base font-bold">{d.displayName || key}</span> : (
-          <input className="ui-input w-40 font-semibold" value={d.displayName} onChange={(e) => set({ displayName: e.target.value })} />
-        )}
+        <input
+          className="ui-input w-40 font-semibold"
+          value={d.displayName}
+          onChange={(e) => set({ displayName: e.target.value })}
+          title={t('variables.nameEditable')}
+        />
         <span className="text-[11px] text-(--text-dim) font-mono" title={t('variables.keyLock')}>{key} 🔒</span>
         <span className="text-[10px] text-(--text-dim) border border-(--border) rounded px-1">{kindLabel}</span>
         <span className="text-[10px] text-(--text-dim) border border-(--border) rounded px-1">{t(`variables.source.${source}`)}</span>

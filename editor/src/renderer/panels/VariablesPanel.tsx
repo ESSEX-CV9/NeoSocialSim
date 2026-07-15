@@ -26,6 +26,8 @@ export function VariablesPanel(_props: PanelProps) {
   const [newOpen, setNewOpen] = useState(false);
   const [extraDraft, setExtraDraft] = useState<string | null>(null);
   const [extraMsg, setExtraMsg] = useState<string | null>(null);
+  const [filter, setFilter] = useState('');
+  const [collapsed, setCollapsed] = useState<{ world: boolean; builtin: boolean }>({ world: false, builtin: false });
 
   useEffect(() => { void reloadVariables(); }, []);
 
@@ -60,9 +62,13 @@ export function VariablesPanel(_props: PanelProps) {
     return buildVarKnownRefs(lite);
   }, [items]);
 
-  const factoryItems = items.filter((x) => x.origin === 'global');
-  const worldItems = items.filter((x) => x.origin === 'world');
-  const cur = items.find((x) => x.key === sel) ?? items[0];
+  const q = filter.trim().toLowerCase();
+  const match = (x: { key: string; displayName: string }): boolean =>
+    !q || x.displayName.toLowerCase().includes(q) || x.key.toLowerCase().includes(q);
+  const builtinItems = items.filter((x) => x.origin === 'global' && match(x));
+  const worldItems = items.filter((x) => x.origin === 'world' && match(x));
+  // 本世界组排上面（作者自己的东西优先），内置组在下、可折叠。
+  const cur = items.find((x) => x.key === sel) ?? worldItems[0] ?? builtinItems[0] ?? items[0];
 
   async function saveCard(key: string, card: VariableCard): Promise<string | null> {
     const res = await api(`/api/variables/${encodeURIComponent(key)}`, 'PUT', card);
@@ -96,9 +102,24 @@ export function VariablesPanel(_props: PanelProps) {
           <Button size="sm" icon="ri-add-line" className="ml-auto" onClick={() => setNewOpen(true)} {...infoOn(t('variables.new.info'))}>{t('variables.new')}</Button>
         </div>
         {error && <p className="px-3 py-1.5 text-(--crit) text-xs">{error}</p>}
+        <div className="px-2 py-1.5 border-b border-(--border)">
+          <input
+            className="ui-input w-full text-xs"
+            placeholder={t('variables.search.ph')}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        </div>
         <div className="flex-1 overflow-y-auto">
-          <CardGroup label={t('variables.group.factory')} items={factoryItems} curKey={cur?.key ?? null} onSelect={setSel} />
-          <CardGroup label={t('variables.group.world')} items={worldItems} curKey={cur?.key ?? null} onSelect={setSel} emptyHint={t('variables.group.world.empty')} />
+          <CardGroup
+            label={t('variables.group.world')} items={worldItems} curKey={cur?.key ?? null} onSelect={setSel}
+            emptyHint={t('variables.group.world.empty')}
+            collapsed={collapsed.world} onToggle={() => setCollapsed((c) => ({ ...c, world: !c.world }))}
+          />
+          <CardGroup
+            label={t('variables.group.builtin')} items={builtinItems} curKey={cur?.key ?? null} onSelect={setSel}
+            collapsed={collapsed.builtin} onToggle={() => setCollapsed((c) => ({ ...c, builtin: !c.builtin }))}
+          />
         </div>
       </div>
 
@@ -146,17 +167,26 @@ export function VariablesPanel(_props: PanelProps) {
   );
 }
 
-function CardGroup({ label, items, curKey, onSelect, emptyHint }: {
+function CardGroup({ label, items, curKey, onSelect, emptyHint, collapsed, onToggle }: {
   label: string;
   items: Array<{ key: string; displayName: string; card: VariableCard; source: VariableValueSource; hasWorldOverride: boolean; unwritten: number }>;
   curKey: string | null;
   onSelect: (k: string) => void;
   emptyHint?: string;
+  collapsed?: boolean;
+  onToggle?: () => void;
 }) {
   const { t } = useI18n();
   return (
     <div>
-      <div className="px-3 pt-2 pb-1 text-[11px] text-(--text-dim) tracking-wide">{label} <span className="text-(--text-faint)">{items.length}</span></div>
+      <button
+        onClick={onToggle}
+        className="flex items-center gap-1 w-full px-3 pt-2 pb-1 text-[11px] text-(--text-dim) tracking-wide cursor-pointer hover:text-(--text)"
+      >
+        <i className={collapsed ? 'ri-arrow-right-s-line' : 'ri-arrow-down-s-line'} />
+        {label} <span className="text-(--text-faint)">{items.length}</span>
+      </button>
+      {collapsed ? null : (<>
       {!items.length && emptyHint && <div className="px-3 pb-2 text-[11px] text-(--text-faint)">{emptyHint}</div>}
       {items.map((it) => {
         const on = it.key === curKey;
@@ -183,6 +213,7 @@ function CardGroup({ label, items, curKey, onSelect, emptyHint }: {
           </button>
         );
       })}
+      </>)}
     </div>
   );
 }
