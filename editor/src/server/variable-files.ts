@@ -361,6 +361,25 @@ export async function readNpcVariables(dataDir: string, worldId: string, handle:
   };
 }
 
+/** 读全部角色的变量文件（handle → 文件；没有文件的角色不出现）。「变量」面板的「按角色定制」总览用。 */
+export async function readAllNpcVariables(dataDir: string, worldId: string): Promise<Record<string, CharacterVariablesFile>> {
+  const npcsDir = join(dataDir, 'worlds', worldId, 'npcs');
+  const out: Record<string, CharacterVariablesFile> = {};
+  let entries: string[] = [];
+  try {
+    entries = await readdir(npcsDir);
+  } catch {
+    return out;
+  }
+  for (const h of entries) {
+    const file = await readJson<CharacterVariablesFile | null>(npcVariablesPath(dataDir, worldId, h), null);
+    if (file && typeof file === 'object') {
+      out[h] = { overrides: file.overrides ?? {}, cards: file.cards ?? {}, extra: typeof file.extra === 'string' ? file.extra : '' };
+    }
+  }
+  return out;
+}
+
 /** 写某角色的变量文件（先校验；空节剥除保持文件干净）。 */
 export async function writeNpcVariables(dataDir: string, worldId: string, handle: string, file: CharacterVariablesFile): Promise<CharacterVariablesFile> {
   const view = await readRawView(dataDir, worldId);

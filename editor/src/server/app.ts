@@ -34,6 +34,7 @@ import {
   writeWorldVariable,
   deleteWorldVariable,
   writeVariablesExtra,
+  readAllNpcVariables,
   readNpcVariables,
   writeNpcVariables,
 } from './variable-files.js';
@@ -1679,6 +1680,16 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
       const id = await requireWorld(reply);
       if (!id) return reply;
       return writeVariablesExtra(DATA_DIR, id, req.body?.extra ?? '');
+    },
+  );
+
+  app.get(
+    '/api/npc-variables',
+    { schema: { tags: ['variables'], summary: '读全部角色的变量文件（handle → 文件；「按角色定制」总览）', operationId: 'listNpcVariables' } },
+    async (_req, reply) => {
+      const id = await requireWorld(reply);
+      if (!id) return reply;
+      return readAllNpcVariables(DATA_DIR, id);
     },
   );
 

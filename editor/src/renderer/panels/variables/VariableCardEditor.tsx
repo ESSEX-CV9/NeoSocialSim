@@ -460,14 +460,13 @@ export function VariableCardEditor({
               {!d.appliesList.length && <span className="text-[11px] text-(--text-dim)">{t('variables.scope.empty')}</span>}
             </div>
           )}
-          <div className="text-[11px] text-(--text-dim)">{t('variables.scope.hint')}</div>
         </div>
       )}
 
       {/* 每档话术区 */}
       <div className="space-y-2">
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-(--text-dim) tracking-wide">{t('variables.bands.header')}</span>
+          <span className="text-[11px] text-(--text-dim) tracking-wide">{isEnum ? t('variables.bands.header.enum') : t('variables.bands.header.numeric')}</span>
           <span className="text-[11px] text-(--text-dim)">{isEnum ? t('variables.bands.enumHint', { n: d.values.filter((v) => v.trim()).length }) : t('variables.bands.rangeHint', { lo: d.min, hi: d.max })}</span>
           {!isEnum && <Button size="sm" icon="ri-add-line" className="ml-auto" onClick={addBand}>{t('variables.bands.add')}</Button>}
         </div>

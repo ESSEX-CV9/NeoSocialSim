@@ -44,15 +44,20 @@ export function BandEditor({
   return (
     <div className={`flex flex-col gap-3 ${readOnly ? 'opacity-50 pointer-events-none' : ''}`}>
       <div className="flex items-center gap-2">
-        <input
-          className="ui-input w-44 font-semibold"
-          placeholder={t('bridge.band.name.ph')}
-          value={band.name ?? ''}
-          onChange={(e) => patch({ name: e.target.value || undefined })}
-        />
-        <span className="text-(--text-dim) text-xs tabular-nums">
-          {band.value !== undefined ? `= ${band.value}` : `${band.min ?? '−∞'} ~ ${band.max ?? '+∞'}`}
-        </span>
+        {band.value !== undefined ? (
+          // 文本变量：值本身就是这段提示词的身份，不需要档名。
+          <span className="font-semibold text-sm">「{band.value}」</span>
+        ) : (
+          <>
+            <input
+              className="ui-input w-44 font-semibold"
+              placeholder={t('bridge.band.name.ph')}
+              value={band.name ?? ''}
+              onChange={(e) => patch({ name: e.target.value || undefined })}
+            />
+            <span className="text-(--text-dim) text-xs tabular-nums">{band.min ?? '−∞'} ~ {band.max ?? '+∞'}</span>
+          </>
+        )}
         <Button size="sm" className="ml-auto" onClick={onDelete} title={t('bridge.band.delete.title')}>{t('bridge.band.delete')}</Button>
       </div>
 

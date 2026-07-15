@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button, useI18n } from '@socialsim/ui';
-import type { VariableCard, VariableValueSource } from '@socialsim/shared';
+import type { CharacterVariablesFile, VariableCard, VariableCardOverride, VariableValueSource } from '@socialsim/shared';
 import type { PanelProps } from './types.js';
 import { api } from './npc/ui.js';
 import { infoOn } from '../state/info-store.js';
 import { useVariables, reloadVariables } from '../state/variables-bus.js';
 import { VariableCardEditor } from './variables/VariableCardEditor.js';
 import { NewVariableModal } from './variables/NewVariableModal.js';
+import { OverrideEditor } from './variables/OverrideEditor.js';
+import { AccountPicker } from './variables/AccountPicker.js';
 import { buildVarKnownRefs, unwrittenBandCount, type CardLite } from './variables/varcard-utils.js';
 
 /**
@@ -126,17 +128,20 @@ export function VariablesPanel(_props: PanelProps) {
       {/* 右：选中卡编辑 + 世界级补充说明 */}
       <div className="flex-1 min-w-0 overflow-y-auto p-3 space-y-4">
         {cur ? (
-          <VariableCardEditor
-            key={cur.key}
-            card={cur.card}
-            origin={cur.origin}
-            source={cur.source}
-            knownRefs={knownRefs}
-            showAppliesTo={cur.showAppliesTo}
-            deletable={cur.deletable}
-            onSave={(next) => saveCard(cur.key, next)}
-            {...(cur.deletable ? { onDelete: () => deleteCard(cur.key) } : {})}
-          />
+          <>
+            <VariableCardEditor
+              key={cur.key}
+              card={cur.card}
+              origin={cur.origin}
+              source={cur.source}
+              knownRefs={knownRefs}
+              showAppliesTo={cur.showAppliesTo}
+              deletable={cur.deletable}
+              onSave={(next) => saveCard(cur.key, next)}
+              {...(cur.deletable ? { onDelete: () => deleteCard(cur.key) } : {})}
+            />
+            <PerCharacterSection varKey={cur.key} card={cur.card} />
+          </>
         ) : (
           <div className="text-(--text-dim) text-sm p-4">{t('variables.empty')}</div>
         )}
@@ -161,6 +166,85 @@ export function VariablesPanel(_props: PanelProps) {
             void saveCard(key, card).then((err) => { if (!err) setSel(key); });
           }}
           onClose={() => setNewOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * 「按角色定制」区：选中一个变量，直接看到哪些角色定制了它、就地编辑、就地给新角色加定制。
+ * 数据落各角色的 variables.json（与 NPC 设计器变量页同一份，两边都能到）。
+ */
+function PerCharacterSection({ varKey, card }: { varKey: string; card: VariableCard }) {
+  const { t } = useI18n();
+  const [files, setFiles] = useState<Record<string, CharacterVariablesFile> | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [pickOpen, setPickOpen] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function load(): Promise<void> {
+    try {
+      const r = await api('/api/npc-variables', 'GET');
+      setFiles((await r.json().catch(() => ({}))) as Record<string, CharacterVariablesFile>);
+    } catch {
+      setFiles({});
+    }
+  }
+  useEffect(() => { void load(); }, []);
+  useEffect(() => { setEditing(null); setErr(null); }, [varKey]);
+
+  const withOverride = Object.entries(files ?? {}).filter(([, f]) => f.overrides && varKey in (f.overrides ?? {})).map(([h]) => h);
+
+  /** 存/清某角色对本变量的定制：取该角色最新文件、只动这一个键、整文件写回。 */
+  async function saveFor(handle: string, ov: VariableCardOverride | null): Promise<string | null> {
+    const r = await api(`/api/npc-variables/${encodeURIComponent(handle)}`, 'GET');
+    const file = (await r.json().catch(() => ({}))) as CharacterVariablesFile;
+    const overrides = { ...(file.overrides ?? {}) };
+    if (ov && Object.keys(ov).length) overrides[varKey] = ov; else delete overrides[varKey];
+    const res = await api(`/api/npc-variables/${encodeURIComponent(handle)}`, 'PUT', { overrides, cards: file.cards ?? {}, extra: file.extra ?? '' });
+    if (!res.ok) { const j = (await res.json().catch(() => ({}))) as { error?: string }; return j.error ?? t('npc.vars.saveFail', { status: res.status }); }
+    await load();
+    await reloadVariables();
+    return null;
+  }
+
+  return (
+    <div className="border-t border-(--border) pt-3 space-y-2">
+      <div className="flex items-center gap-2">
+        <span className="text-[11px] text-(--text-dim) tracking-wide">{t('variables.percharacter.header')}</span>
+        <Button size="sm" icon="ri-user-add-line" className="ml-auto" onClick={() => setPickOpen(true)} {...infoOn(t('variables.percharacter.info'))}>
+          {t('variables.percharacter.add')}
+        </Button>
+      </div>
+      {err && <div className="text-(--crit) text-[11px]">{err}</div>}
+      {!withOverride.length && !editing && <div className="text-[11px] text-(--text-dim)">{t('variables.percharacter.empty')}</div>}
+      {!editing && withOverride.map((h) => (
+        <div key={h} className="flex items-center gap-2 border border-(--border) rounded-lg px-2 py-1.5 bg-(--surface) text-xs">
+          <span className="font-mono">@{h}</span>
+          <Button size="sm" className="ml-auto" onClick={() => setEditing(h)}>{t('variables.percharacter.edit')}</Button>
+          <Button size="sm" onClick={() => { void saveFor(h, null).then((e) => setErr(e)); }}>{t('variables.percharacter.clear')}</Button>
+        </div>
+      ))}
+      {editing && (
+        <div className="border border-(--border) rounded-[10px] p-3 space-y-2">
+          <button className="text-(--accent) text-xs cursor-pointer" onClick={() => setEditing(null)}>
+            <i className="ri-arrow-left-line" /> @{editing} · {t('variables.percharacter.back')}
+          </button>
+          <OverrideEditor
+            base={card}
+            override={files?.[editing]?.overrides?.[varKey] ?? {}}
+            hasOverride={!!files?.[editing]?.overrides?.[varKey]}
+            onSave={(ov) => saveFor(editing, ov)}
+            onClear={async () => { await saveFor(editing, null); setEditing(null); }}
+          />
+        </div>
+      )}
+      {pickOpen && (
+        <AccountPicker
+          exclude={withOverride}
+          onPick={(h) => { setPickOpen(false); setEditing(h); }}
+          onClose={() => setPickOpen(false)}
         />
       )}
     </div>
@@ -207,7 +291,7 @@ function CardGroup({ label, items, curKey, onSelect, emptyHint, collapsed, onTog
             </div>
             <div className="flex flex-col items-end gap-0.5 shrink-0">
               <span className="text-[10px] text-(--text-faint)">{kindLabel} · {t(`variables.source.${it.source}`)}</span>
-              {it.unwritten > 0 && <span className="text-[10px] text-(--warn)">{t('variables.bands.missing', { n: it.unwritten })}</span>}
+              {it.unwritten > 0 && <span className="text-[10px] text-(--warn)">{t(it.card.kind === 'enum' ? 'variables.bands.missing.enum' : 'variables.bands.missing.numeric', { n: it.unwritten })}</span>}
               {it.unwritten < 0 && <span className="text-[10px] text-(--warn)">{t('variables.bands.none')}</span>}
             </div>
           </button>
