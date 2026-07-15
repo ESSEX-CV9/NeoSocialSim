@@ -8,7 +8,7 @@ import { AccountPicker } from './AccountPicker.js';
 import { cardRange } from './varcard-utils.js';
 
 /**
- * 变量卡编辑器（一张卡一次填完）：定义区 + 适用范围区 + 每档话术区 + 保存/删除。
+ * 变量面板编辑器（一张卡一次填完）：定义区 + 适用范围区 + 每档话术区 + 保存/删除。
  * 「变量」面板（世界卡 / 出厂卡的世界级重写）与 NPC 设计器变量页（私有卡）共用。
  * 稳定键/类型/值来源创建后不可改（作为只读标签展示）；出厂卡 source≠runtime 时定义区只读，只放开话术；
  * 内置动态（decay.mode='builtin'）的自变区只读。保存把整张卡经 onSave 落盘（PUT /api/variables/:key 或角色文件）。

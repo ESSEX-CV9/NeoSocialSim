@@ -29,7 +29,7 @@ interface EnergyDyn {
   wakeThreshold: number;
 }
 
-/** 把值夹到变量卡声明范围。 */
+/** 把值夹到变量面板声明范围。 */
 export function clampToRange(meta: Pick<ResolvedVariable, 'range'>, v: number): number {
   return clamp(v, meta.range[0], meta.range[1]);
 }

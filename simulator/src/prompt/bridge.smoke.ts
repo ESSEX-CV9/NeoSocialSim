@@ -9,9 +9,9 @@ import type { PromptLiveContext } from './live-context.js';
 import { applyParamOps, upBridgeOptions, type ParamOp } from './up-bridge.js';
 
 /**
- * 双向桥模块冒烟（纯本地，变量卡形态）：
+ * 双向桥模块冒烟（纯本地，变量面板形态）：
  *  下行桥——读 character.yaml(宏)/fewshot + 角色变量文件(overrides/extra)，按当前数值拼出完整 RP 提示词（非一句话）；
- *  话术从卡取——各变量卡命中档的完整模块进人设卡（块 source 前缀「变量卡 <key>」）；
+ *  话术从卡取——各变量面板命中档的完整模块进人设卡（块 source 前缀「变量面板 <key>」）；
  *  例帖库——全量分组渲染（本次体裁组在前、band 例帖并组、examplesCharCap 安全闸、json 优先于旧 yaml）；
  *  extra 三级回落——角色 extra > 世界 _extra > 全局 _extra；
  *  关系下行桥——有对象动作按 指定对象文件 → 卡通用档 两层取材（层内值命中、缺口回落）；
@@ -81,7 +81,7 @@ try {
   ok(prompt.sections.some((s) => s.title === '基础人设') && prompt.sections.some((s) => s.title === '例帖库') && prompt.sections.some((s) => s.title === '任务'), '提示词含基础人设/例帖库/任务分块');
   ok(prompt.system.includes('<identity>') && prompt.system.includes('<output_rules>'), '身份包裹与输出规则块进系统提示词');
   ok(prompt.system.includes('idiomatic Chinese') && !prompt.system.includes('{{contentLanguage}}'), '输出语言占位符按世界默认回填（Chinese）');
-  const bandSection = prompt.sections.find((s) => s.source.startsWith('变量卡 valence'));
+  const bandSection = prompt.sections.find((s) => s.source.startsWith('变量面板 valence'));
   ok(!!bandSection && bandSection.text.length > 15, '命中档是写满的模块、非一句话空壳');
   ok(prompt.system.length > 200, `提示词成段非一句话（${prompt.system.length} 字）`);
   // 话术从卡取：标题=中文显示名·档名（不再是英文引擎键）；三字段拼一行；结构化例帖带体裁与场景，宏展开。
@@ -250,11 +250,11 @@ try {
   const eE = new EntityRegistry().register({ userId: '7001', displayName: 'Aeri', profile }, tuningE);
   eE.vars['当前着装'] = '浴衣';
   const pE = buildPersonaPrompt(dataDir, WORLD, eE, '发一条顶层帖', tuningE);
-  const enumSec = pE.sections.find((s) => s.source.startsWith('变量卡 当前着装'));
+  const enumSec = pE.sections.find((s) => s.source.startsWith('变量面板 当前着装'));
   ok(!!enumSec && enumSec.title === '当前着装·泡汤中' && enumSec.text.includes('温泉浴衣'), '枚举命中值的作者段进人设卡（标题=显示名·档名）');
   eE.vars['当前着装'] = '常服';
   const pE2 = buildPersonaPrompt(dataDir, WORLD, eE, '发一条顶层帖', tuningE);
-  ok(!pE2.sections.some((s) => s.source.startsWith('变量卡 当前着装')), '没写提示词段的值命中时静默不注入');
+  ok(!pE2.sections.some((s) => s.source.startsWith('变量面板 当前着装')), '没写提示词段的值命中时静默不注入');
 } finally {
   rmSync(worldDir, { recursive: true, force: true });
 }

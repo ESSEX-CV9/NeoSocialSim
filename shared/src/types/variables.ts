@@ -1,5 +1,5 @@
 /**
- * 变量卡契约（设计 docs/m5-variable-cards.md）：作者眼里唯一的状态建模单元——
+ * 变量面板契约（设计 docs/m5-variable-cards.md）：作者眼里唯一的状态建模单元——
  * 一张卡 = 一个变量的 定义 + 每档话术，可属于全世界、指定名单或单个角色，角色可重写卡内容（一层）。
  * 编辑器写卡文件、模拟器读卡合成「每角色变量视图」，属跨进程契约故放 shared。
  * （旧 Param* 与 PersonaPromptConfig 家族已随迁移退役删除。）
@@ -40,7 +40,7 @@ export type VariableValueSource = 'runtime' | 'profile' | 'relation';
 export type VariableBaseline = number | string | Record<string, number>;
 
 /**
- * 一张变量卡（文件形态）。一卡一文件、文件名即 key；文件内 key 可省略（加载方按文件名回填），
+ * 一张变量面板（文件形态）。一卡一文件、文件名即 key；文件内 key 可省略（加载方按文件名回填），
  * 写了则必须与文件名一致。
  */
 export interface VariableCard {

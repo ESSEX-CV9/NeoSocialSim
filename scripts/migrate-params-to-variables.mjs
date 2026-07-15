@@ -1,5 +1,5 @@
 // 一次性迁移：参数系统 v1（params.json + persona-prompt.json + persona-overrides.json）
-//   → 变量卡 v2（variables/<key>.json 一卡一文件 + npcs/<handle>/variables.json）。
+//   → 变量面板 v2（variables/<key>.json 一卡一文件 + npcs/<handle>/variables.json）。
 // 设计 docs/m5-variable-cards.md §五收编、§八落点；契约 shared/src/types/variables.ts。
 //
 // 产出：
@@ -73,7 +73,7 @@ function retire(file) {
   renameSync(file, `${file}.migrated`);
 }
 
-// params.json 一条参数 → 变量卡（字段名转换 + 原样搬运）。
+// params.json 一条参数 → 变量面板（字段名转换 + 原样搬运）。
 function paramToCard(key, p, extra = {}) {
   const card = { key };
   if (p.displayName != null) card.displayName = p.displayName;

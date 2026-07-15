@@ -188,7 +188,7 @@ export class Simulator {
         this.scheduleVarsReload();
       });
     } catch (err) {
-      logger.warn('监视全局变量卡目录失败（改出厂卡需重启生效）:', err);
+      logger.warn('监视全局变量面板目录失败（改出厂卡需重启生效）:', err);
     }
   }
 
@@ -202,13 +202,13 @@ export class Simulator {
   }
 
   /**
-   * 变量卡热载（docs/m5-variable-cards.md §七）：重建三层卡与视图缓存，随后对在跑实体做值调和——
+   * 变量面板热载（docs/m5-variable-cards.md §七）：重建三层卡与视图缓存，随后对在跑实体做值调和——
    * 新卡补初始值由 tickParams 缺省补齐天然覆盖；被删卡的值保留闲置（读取忽略）；
    * 数值卡范围收紧则现值夹回并记一条 hand='definition' 流水。
    */
   private reloadVariables(): void {
     this.tuning.vars().invalidate();
-    logger.info('变量卡热重载：三层卡与视图缓存已重建');
+    logger.info('变量面板热重载：三层卡与视图缓存已重建');
     if (!this.session) return;
     const entities = this.session.registry.getAll();
     const simNow = this.simNow();
@@ -861,7 +861,7 @@ export class Simulator {
             }, 400);
             return;
           }
-          // 变量卡热载（docs/m5-variable-cards.md §七）：世界卡目录 + 各角色的 variables.json。
+          // 变量面板热载（docs/m5-variable-cards.md §七）：世界卡目录 + 各角色的 variables.json。
           if (f.startsWith('variables/') || (f.startsWith('npcs/') && f.endsWith('/variables.json'))) {
             this.scheduleVarsReload();
             return;

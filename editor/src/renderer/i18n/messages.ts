@@ -647,7 +647,7 @@ export const messages: Messages = {
     'params.note.post': '在「建角色 → 下行桥」写。',
     'params.empty': '左侧选一个参数看它的运作设置，或点「新建」定义一个。',
 
-    // ---- 变量卡（VariablesPanel / VariableCardEditor / NewVariableModal / VariablesSection） ----
+    // ---- 变量面板（VariablesPanel / VariableCardEditor / NewVariableModal / VariablesSection） ----
     'variables.loading': '加载变量…',
     'variables.title': '变量',
     'variables.new': '新建',

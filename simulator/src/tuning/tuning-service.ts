@@ -38,7 +38,7 @@ export class TuningService {
     this.varReg.load(worldId);
   }
 
-  /** 变量注册表（变量卡三层加载，docs/m5-variable-cards.md）。热载 watcher 调 vars().invalidate()。 */
+  /** 变量注册表（变量面板三层加载，docs/m5-variable-cards.md）。热载 watcher 调 vars().invalidate()。 */
   vars(): VariableRegistry {
     return this.varReg;
   }

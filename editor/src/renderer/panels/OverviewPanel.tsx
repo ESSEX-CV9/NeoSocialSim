@@ -40,7 +40,7 @@ async function detect(backend: string): Promise<{ worldName: string | null; chec
   const npcN = ((npc as { profiles?: unknown[] } | null)?.profiles ?? []).length;
   const p = pools as { components?: unknown[]; grammars?: unknown[]; pools?: unknown[] } | null;
   const poolN = (p?.components?.length ?? 0) + (p?.grammars?.length ?? 0) + (p?.pools?.length ?? 0);
-  // "有没有自建变量卡"：世界层里不与出厂卡同键的卡（同键 = 对出厂卡的世界级重写，不算自建）。
+  // "有没有自建变量面板"：世界层里不与出厂卡同键的卡（同键 = 对出厂卡的世界级重写，不算自建）。
   const vv = variables as { global?: Record<string, unknown>; world?: Record<string, unknown> } | null;
   const paramN = Object.keys(vv?.world ?? {}).filter((k) => !(k in (vv?.global ?? {}))).length;
   const traceN = ((trace as { events?: unknown[] } | null)?.events ?? []).length;

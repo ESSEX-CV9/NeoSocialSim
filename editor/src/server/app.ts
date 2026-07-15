@@ -1626,12 +1626,12 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     },
   );
 
-  // --- 变量卡（docs/m5-variable-cards.md）：全局出厂卡（仓库管理，只读）+ 世界卡（自建/对出厂卡的世界级重写，可写）
+  // --- 变量面板（docs/m5-variable-cards.md）：全局出厂卡（仓库管理，只读）+ 世界卡（自建/对出厂卡的世界级重写，可写）
   //     + 世界级补充说明 + 角色变量文件（重写 + 私有卡）。写入过服务端落盘校验，原子落盘，模拟器 fs watch 即热载。 ---
 
   app.get(
     '/api/variables',
-    { schema: { tags: ['variables'], summary: '读变量卡（全局出厂卡 + 活动世界卡两层 + 两级补充说明）', operationId: 'getVariables' } },
+    { schema: { tags: ['variables'], summary: '读变量面板（全局出厂卡 + 活动世界卡两层 + 两级补充说明）', operationId: 'getVariables' } },
     async (_req, reply) => {
       const id = await requireWorld(reply);
       if (!id) return reply;

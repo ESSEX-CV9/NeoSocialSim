@@ -91,7 +91,7 @@ export function readCharacterProfile(dataDir: string, worldId: string, handle: s
   return expandMacros(raw.trim(), macros);
 }
 
-/** 该角色的文件级素材（宏与 npc 目录）。话术分档已随变量卡迁走（tuning.viewFor）。 */
+/** 该角色的文件级素材（宏与 npc 目录）。话术分档已随变量面板迁走（tuning.viewFor）。 */
 function loadNpcFiles(dataDir: string, worldId: string, handle: string): { npcDir: string; macros: Record<string, string> } {
   const npcDir = path.join(dataDir, 'worlds', worldId, 'npcs', handle);
   const macros = readJsonFile<Record<string, string>>(path.join(npcDir, 'macros.json'), {});
@@ -305,7 +305,7 @@ export function buildPersonaPrompt(
     blocks.push(blk('rp.persona', '基础人设', 'dynamic', expandMacros(charRaw.trim(), macros), 'role', `npcs/${handle}/character.yaml`));
   }
 
-  // 2) 各变量卡当前命中档的完整模块（docs/m5-variable-cards.md §五：话术直接从该角色视图的卡上取，
+  // 2) 各变量面板当前命中档的完整模块（docs/m5-variable-cards.md §五：话术直接从该角色视图的卡上取，
   //    「mood 组」结构消亡）。数值卡按区间命中、文本卡按值全等命中；哪档没写话术哪档等于不存在。
   //    关系卡（source='relation'）不在此消费——只在有对象的动作里走 2b。
   const bandExamples: BandExample[] = [];
@@ -331,7 +331,7 @@ export function buildPersonaPrompt(
       'dynamic',
       renderBand(band),
       'current_state',
-      `变量卡 ${card.key}（${valueDesc}，${card.origin}）`,
+      `变量面板 ${card.key}（${valueDesc}，${card.origin}）`,
     ));
     for (const ex of band.examples ?? []) bandExamples.push(ex);
   }

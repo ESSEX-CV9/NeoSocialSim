@@ -1,7 +1,7 @@
 /**
  * 人设话术分档与例帖（作者资产）：把角色的数值翻成"怎么演"的自然语言喂给 LLM。引擎只按数值命中档，
  * 说出来的每句话都是作者写的；裸数字只给引擎、不给 LLM。这是编辑器↔模拟器的跨进程契约，故类型放 shared。
- * 话术档（PersonaBand）随变量卡存放（variables.ts，docs/m5-variable-cards.md）；对指定某人的关系专属档
+ * 话术档（PersonaBand）随变量面板存放（variables.ts，docs/m5-variable-cards.md）；对指定某人的关系专属档
  * 仍存 npcs/<handle>/relations/<对方>.json（维度 → PersonaBand[]）。
  */
 

@@ -3,7 +3,7 @@ import { Button, useI18n } from '@socialsim/ui';
 import type { VariableCard, VariableKind } from '@socialsim/shared';
 
 /**
- * 新建变量卡弹窗：最小几项（名字 / 稳定键 / 类型 / 范围或候选值）；细节创建后在卡编辑器里一次填完。
+ * 新建变量面板弹窗：最小几项（名字 / 稳定键 / 类型 / 范围或候选值）；细节创建后在卡编辑器里一次填完。
  * 不自持久化——按类型拼一张最小卡交给调用方（世界卡走 PUT /api/variables/:key、私有卡进角色文件 cards 节）。
  */
 export function NewVariableModal({ onCreate, onClose, titleKey }: {

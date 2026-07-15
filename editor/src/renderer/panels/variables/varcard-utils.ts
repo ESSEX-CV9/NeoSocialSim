@@ -1,7 +1,7 @@
 import type { VariableCard, VariableKind, VariableOrigin, VariableValueSource } from '@socialsim/shared';
 import { buildKnownRefs, type RefEntry } from '../bridge/expr-utils.js';
 
-/** 变量卡编辑器共用小件：引用集、话术缺口计数、来源/归属人话标签。 */
+/** 变量面板编辑器共用小件：引用集、话术缺口计数、来源/归属人话标签。 */
 
 export interface CardLite {
   key: string;

@@ -18,7 +18,7 @@ import { readPlayerFile, writePlayerFile, listPlayerHandles } from './player-fil
 import { readAmbientNameLists, writeAmbientNameLists } from './ambient-files.js';
 
 /**
- * 编辑器后端文件层冒烟（纯本地）：变量卡读写 + 服务端落盘校验（撞名/枚举/公式作用域/世界级重写/角色文件）
+ * 编辑器后端文件层冒烟（纯本地）：变量面板读写 + 服务端落盘校验（撞名/枚举/公式作用域/世界级重写/角色文件）
  * + 关系档读写 + 旁白文件读写（校验/规范化落盘/往返）+ 生活线基线文档（lifeline.yaml 原文读写）
  * + 自动导演配置（gm.json 读写与规范化）等。
  * 跑：npm run smoke:files -w @socialsim/editor
@@ -45,9 +45,9 @@ const worldDir = path.join(dataDir, 'worlds', WORLD);
 rmSync(worldDir, { recursive: true, force: true });
 
 async function run(): Promise<void> {
-  // ---- 变量卡：读两层 + 写世界卡 ----
+  // ---- 变量面板：读两层 + 写世界卡 ----
   const v0 = await readVariables(dataDir, WORLD);
-  ok('valence' in v0.global && Object.keys(v0.global).length === 17 && Object.keys(v0.world).length === 0, '读变量卡：全局出厂 17 张（_extra.json 不计卡）、世界层为空');
+  ok('valence' in v0.global && Object.keys(v0.global).length === 17 && Object.keys(v0.world).length === 0, '读变量面板：全局出厂 17 张（_extra.json 不计卡）、世界层为空');
 
   const card = { displayName: '恰饭压力', range: [0, 100], kind: 'cumulative', baseline: '20', decay: { mode: 'none' }, formula: '8 + (100 - {精力}) * 0.05', llmAdjustable: true } as never;
   const v1 = await writeWorldVariable(dataDir, WORLD, 'sponsorPressure', card);

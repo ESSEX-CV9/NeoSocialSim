@@ -21,8 +21,8 @@ import { api } from './ui.js';
 import { VariablesSection } from './VariablesSection.js';
 
 /**
- * 变量页：引擎用的旋钮 + 这个角色可见的变量卡现值。善恶/秩序双轴呈现维度本身 + 实时显示「这数会被翻成哪句人话」
- * （话术取自变量卡的分档，来源=变量卡系统）。变量的定义与每档话术在「变量」面板编，这里管档案数值与角色级现值/重写/私有卡。
+ * 变量页：引擎用的旋钮 + 这个角色可见的变量面板现值。善恶/秩序双轴呈现维度本身 + 实时显示「这数会被翻成哪句人话」
+ * （话术取自变量面板的分档，来源=变量面板系统）。变量的定义与每档话术在「变量」面板编，这里管档案数值与角色级现值/重写/私有卡。
  */
 
 type OverrideKey = 'postsPerActiveDay' | 'postRealizeProb' | 'reactLike' | 'reactRepost' | 'reactReply' | 'stanceTolerance';
@@ -204,7 +204,7 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
     }
   }
 
-  // 实时人话：立场双轴现在是出厂变量卡（source=profile），话术取该卡分档（世界重写优先）。
+  // 实时人话：立场双轴现在是出厂变量面板（source=profile），话术取该卡分档（世界重写优先）。
   const bandsOf = (key: string) => (vars?.world[key] ?? vars?.global[key])?.bands;
   const lawText = pickBand(form.lawfulness, bandsOf('lawfulness'))?.behavior ?? '';
   const moralText = pickBand(form.morality, bandsOf('morality'))?.behavior ?? '';

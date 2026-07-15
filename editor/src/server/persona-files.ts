@@ -4,7 +4,7 @@
  * 关系下行桥三层顺位的最高层（见 simulator persona-prompt）；模拟器每次生成时重读，存盘即热生效。
  *
  * 注：旧的人设话术全局默认（persona-prompt.json）与逐 NPC 覆盖（persona-overrides.json）随
- * 「变量卡」重构退役（迁入 variable-files.ts 的世界卡/角色文件），本模块只留关系专属档。
+ * 「变量面板」重构退役（迁入 variable-files.ts 的世界卡/角色文件），本模块只留关系专属档。
  */
 import { readFile, writeFile, readdir, mkdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
