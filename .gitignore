@@ -5,6 +5,8 @@ out/
 data/*
 !data/global-config/
 !data/global-pools/
+# 迁移脚本改名保留的旧配置备份
+data/global-config/*.migrated
 *.log
 .env
 
