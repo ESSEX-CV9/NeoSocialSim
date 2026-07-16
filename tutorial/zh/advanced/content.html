@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>内容从哪来 · 模拟器手册</title>
+<link rel="stylesheet" href="../../assets/theme.css">
+<link rel="stylesheet" href="../../assets/tutorial.css">
+<script src="../../assets/theme-init.js"></script>
+</head>
+<body data-chapter="adv-content">
+<header id="t-header"></header>
+<div class="t-layout">
+<aside id="t-sidebar"></aside>
+<main class="t-main">
+
+  <div class="t-eyebrow">进阶</div>
+  <h1>内容从哪来</h1>
+  <p class="t-lede">
+    你建了三个角色，但时间线上有几十个人在说话。多出来的是谁？他们说的话谁写的？
+    这一章讲整个程序里最不直观、但决定了世界像不像真的那套机制。
+  </p>
+
+  <h2>先说这章要解决的矛盾</h2>
+
+  <p>
+    一个像样的社区，时间线上得有几十上百条内容在流动。全用大模型写，钱烧不起；
+    全用模板拼，两页就露馅。
+  </p>
+
+  <p>
+    <strong>这个程序的答案不是"折中"，而是按你的眼睛怎么走来分配钱。</strong>
+  </p>
+
+  <h2>出发点：你的阅读路径</h2>
+
+  <p>想想你自己刷社交网站时的真实行为：</p>
+
+  <ul>
+    <li><strong>顶层帖</strong>——刷过去基本都会看一眼。这是世界的门面。</li>
+    <li><strong>回复区</strong>——只有少数会点开：你关注的人的帖、正在热的帖。</li>
+    <li><strong>路人帖的回复区</strong>——几乎不点。</li>
+  </ul>
+
+  <p>所有决定都从这条路径推出来：</p>
+
+  <div class="t-table-wrap">
+  <table>
+    <thead><tr><th>位置</th><th>放什么</th></tr></thead>
+    <tbody>
+      <tr><td>会被读到的（顶层帖、热串里看得见的回复）</td><td>大模型写的内容</td></tr>
+      <tr><td>没人细看的（深层楼中楼、凑数）</td><td>零成本模板</td></tr>
+      <tr><td>几乎不会点开的（路人帖的回复区）</td><td><strong>干脆少放甚至不放</strong></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9.5 18h5M10 21h4M8 13.5a5 5 0 1 1 8 0c-.8 1-1.2 1.7-1.4 2.5h-5.2c-.2-.8-.6-1.5-1.4-2.5"/></svg>
+    <div>
+      <div class="t-note-title">最后一条是反直觉的重点</div>
+      <p style="margin:0">
+        给每条帖都均摊几条回复，看起来"热闹"，实际上<strong>绝大部分被浪费了</strong>——没人会点开路人帖。
+        而且更糟：<strong>路人帖没人理，本身就是真的。</strong>真实平台上的路人帖默认就是 0 回复。
+        冷清不是 bug，是拟真。
+      </p>
+    </div>
+  </div>
+
+  <h2>三种生产方式</h2>
+
+  <div class="t-table-wrap">
+  <table>
+    <thead><tr><th>方式</th><th>覆盖谁</th><th>成本</th></tr></thead>
+    <tbody>
+      <tr><td><strong>实时单独生成</strong></td><td>极少数主角（纯 LLM / 半 LLM），每条实时跑完整管线</td><td>全价</td></tr>
+      <tr><td><strong>批量生成</strong></td><td><strong>其余一切你会读到的内容</strong>，一次调用集体产出</td><td>一次调用 ÷ N 条</td></tr>
+      <tr><td><strong>模板组装</strong></td><td>兜底、填底部（第 6 章那个内容池）</td><td>零</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="t-note t-note--warn">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
+    <div>
+      <div class="t-note-title">这里最容易理解错</div>
+      <p style="margin:0">
+        读完第 6 章你可能以为"底噪 = 内容池模板"。<strong>不对。</strong><br>
+        世界成文内容的<strong>主体是批量生成的大模型内容</strong>——你刷到的大部分帖子是有活力的
+        LLM 文本，不是模板拼的。模板池是<strong>极少数，位置在底部</strong>：产能跟不上时的退路、
+        深层楼中楼的凑数。<br>
+        体感基准：顶层帖里模板超过约 25%、回复里超过约 40%，机械感就开始显出来了。
+      </p>
+    </div>
+  </div>
+
+  <h2>批量为什么便宜</h2>
+
+  <p>便宜来自三处，<strong>没有一处是"降低质量"</strong>：</p>
+
+  <ul>
+    <li><strong>一句话人设几乎不占 token</strong>——路人不需要完整档案</li>
+    <li><strong>激活稀疏</strong>——大多数号大多数时候是沉默的</li>
+    <li><strong>一次调用集体产出</strong> + 用便宜档的模型</li>
+  </ul>
+
+  <h2>关键：每条内容出生就有主</h2>
+
+  <p>
+    这是整套机制里最重要的一条，而且是<strong>踩了坑改回来的</strong>。
+  </p>
+
+  <p>
+    早期的做法是"无主生成"：先按话题写一批谁都能发的话攒着，等要发的时候再按圈子找个嘴发出去。
+    听起来很灵活，实际上<strong>必然身份错乱</strong>——真实世界里跑出过一个 cos 摄影师，
+    发出了一条"我做道具"的第一人称帖。因为那条话本来就不是给他写的。
+  </p>
+
+  <div class="t-note t-note--good">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m8.2 12.3 2.6 2.6 5-5.4"/></svg>
+    <div>
+      <div class="t-note-title">人先于话</div>
+      <p style="margin:0">
+        现在是<strong>生成时就绑定说话人</strong>：LLM 是"替这个具体的人写他会说的话"，
+        不是"写一句谁都能发的话"。<br>
+        因为好内容<strong>天然带着说话人的痕迹</strong>——他的职业、他的经历、他正在做的事。
+        一句话只要写得像人说的，它就已经只适合某一个人说了。所以"通用内容"这件事本身就不成立。
+      </p>
+    </div>
+  </div>
+
+  <h2>库存长什么样</h2>
+
+  <p>
+    批量写好的内容存在<strong>库存</strong>里等着发。在<strong>观察</strong>工作区能看到：
+  </p>
+
+  <div data-replica="inventory"></div>
+
+  <p>库存按两条轴组织：</p>
+
+  <ul>
+    <li><strong>批次按话题组织</strong>——"围绕话题 X 产一批"。话题是"大家聊得到一起"的保证，
+        同一批里天然有多种立场和语气。</li>
+    <li><strong>条目按说话人归属</strong>——批次里每条绑一个具体的人。同一话题的一批由十几个不同的人分摊。</li>
+  </ul>
+
+  <h3>两种形态</h3>
+
+  <ul>
+    <li><strong>松散</strong>——互相独立的顶层帖，主人到点各自发。</li>
+    <li><strong>打包</strong>——一个热帖 + 配套的整棵回复树，生成时整场写就、角色表同时排定。
+        <strong>必须整体按楼层关系发出</strong>，不能拆散。</li>
+  </ul>
+
+  <p>
+    一个时事话题通常两种都产：既有那个大家都在吵的热帖串，也有一堆散装的"我也说两句"。
+  </p>
+
+  <h3>用完即退役</h3>
+
+  <p>
+    有主条目<strong>用一次就退役</strong>。原因很简单：<strong>同一个人把同一句话原样发两遍，
+    立刻出戏。</strong>
+  </p>
+
+  <p>
+    （面板上勾「含已退役」能看到用过的。某条你觉得特别好，可以「强制再次使用」。）
+  </p>
+
+  <h2>发布：生成和发布是分开的</h2>
+
+  <p>
+    写好了不等于马上发。<strong>同一批生成的内容绝不同时发出去</strong>——那是最明显的批量痕迹。
+    它们会被岔开到不同的模拟时间。
+  </p>
+
+  <p>发布只做一件事：<strong>决定时机，让主人自己发出来</strong>。</p>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 11v5.5M12 7.8v.2"/></svg>
+    <div>
+      <div class="t-note-title">主人不在怎么办？</div>
+      <p style="margin:0">
+        主人在冷却、或这串里他已经说过话了——那就<strong>换别人的条目</strong>顶上，
+        <strong>不会把这条内容转给别人发</strong>。换嘴不换条目，是回到老坑里去。
+      </p>
+    </div>
+  </div>
+
+  <h2>回复：不预生成，点火了才现写</h2>
+
+  <p>
+    这是另一条踩坑改回来的。
+  </p>
+
+  <p>
+    回复曾经也预生成——按话题和立场写好攒着。结果：一条撕逼帖底下挂进了一条
+    "肤色好通透"的晒图夸帖罐头。<strong>因为写那条罐头的时候，它根本不知道父帖说了什么。</strong>
+  </p>
+
+  <p>
+    现在的机制：<strong>回复必须看着父帖写。</strong>一条帖发出去后，引擎排几条延迟反应；
+    到点了，把这一刻所有要写的回复<strong>攒成一次调用</strong>集体写出来——
+    每条的输入都带着父帖原文。写完就发，错峰由排队时间保证。
+  </p>
+
+  <p>
+    深层楼中楼和低档帖照旧走模板，零成本——没人看到那么深。
+  </p>
+
+  <h2>注意力配给：不是每条帖都配回复</h2>
+
+  <div class="t-table-wrap">
+  <table>
+    <thead><tr><th>档</th><th>哪些帖</th><th>给多少回复</th></tr></thead>
+    <tbody>
+      <tr><td><strong>高</strong></td><td>主角的帖、热话题的打包串</td><td>看得见的位置配足大模型回复，深层用模板填，数字可以注水</td></tr>
+      <tr><td><strong>中</strong></td><td>腰部账号、长青话题里偶尔冒头的帖</td><td>一两条现写回复 + 少量模板</td></tr>
+      <tr><td><strong>低</strong></td><td>普通氛围帖、底噪</td><td>0–2 条乃至零回复，<strong>绝不花大模型调用</strong></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>
+    判档不花钱、纯确定性，看三样：发帖人的驱动模式（这就是现成的重要度信号）、
+    话题热度、<strong>真人信号</strong>。
+  </p>
+
+  <div class="t-note t-note--good">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m8.2 12.3 2.6 2.6 5-5.4"/></svg>
+    <div>
+      <div class="t-note-title">你一出手，这串就必须活</div>
+      <p style="margin:0">
+        真人回复或引用了一条低档帖 → 引擎<strong>立刻把它升档</strong>，补现写回复。
+        因为你已经到场了，这串不能冷。<br>
+        而且对真人的响应是全局最高优先级，不会被批量任务挤掉。
+      </p>
+    </div>
+  </div>
+
+  <h2>注水的边界：点赞可以，回复不行</h2>
+
+  <p>
+    注水 = 只给数字灌水，不产生真实内容。
+  </p>
+
+  <ul>
+    <li><strong>点赞数注水是安全的</strong>——没人会去核对点赞列表有没有那么多人。</li>
+    <li><strong>回复数注水是危险的</strong>——<strong>你一点开就看见回复列表了。</strong></li>
+  </ul>
+
+  <p>所以规矩很硬：</p>
+
+  <ul>
+    <li>低档帖<strong>绝不注水回复数</strong>——显示几条就真有几条，0 就是 0。</li>
+    <li>只有高档串才注，而且必须<strong>先有足够的真实行数托底</strong>，注水只盖过实际行数一小截，
+        表现成"被折叠的更多回复"。</li>
+  </ul>
+
+  <h2>那么，多出来的那几十个人是谁</h2>
+
+  <p>世界的人口分三层：</p>
+
+  <div class="t-table-wrap">
+  <table>
+    <thead><tr><th>层</th><th>谁</th><th>哪来的</th><th>有内心吗</th></tr></thead>
+    <tbody>
+      <tr><td><strong>驱动账号</strong></td><td>主角与核心角色</td><td>你在建角色页一个个建的</td><td>有，全套</td></tr>
+      <tr><td><strong>常驻氛围号</strong></td><td>世界一定要有的面孔：公告号、机构号、圈内小 KOL</td><td>你声明一行字</td><td>没有</td></tr>
+      <tr><td><strong>长尾氛围号</strong></td><td>路人</td><td>程序现造</td><td>没有</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>后两层由<strong>账号列表</strong>面板管（观察工作区）：</p>
+
+  <div data-replica="roster"></div>
+
+  <h3>一个氛围号 = 一张皮 + 一句话人设</h3>
+
+  <p>
+    皮就是头像、昵称、handle。人设就是一句话——<code>上班族，只在深夜上线，话少，爱阴阳怪气但没恶意</code>。
+    没了。没有情绪、没有关系、没有作息，引擎不用每 tick 维护他们，所以极便宜。
+  </p>
+
+  <h3>常驻氛围号 vs 纯模拟角色：判据是"有没有内心"</h3>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9.5 18h5M10 21h4M8 13.5a5 5 0 1 1 8 0c-.8 1-1.2 1.7-1.4 2.5h-5.2c-.2-.8-.6-1.5-1.4-2.5"/></svg>
+    <div>
+      <div class="t-note-title">一句话就能分清</div>
+      <p style="margin:0">
+        <strong>这个号需要脾气吗？</strong><br>
+        需要 → 写成 NPC 档案（纯模拟角色，有情绪有关系，会被世界影响）。<br>
+        不需要 → 常驻氛围号声明一行字就够。<br><br>
+        公告号不该因为"精力不足"就不发维护通知——<strong>内心对它是多余的，甚至是失真的。</strong>
+      </p>
+    </div>
+  </div>
+
+  <h3>防止"翻来覆去总是这几张脸"</h3>
+
+  <ul>
+    <li><strong>一串里同一个号至多出现一次</strong></li>
+    <li><strong>冷却</strong>——发过内容后一段时间内不再被选中</li>
+    <li><strong>低曝光优先</strong>——最近露过脸的排后面</li>
+    <li><strong>持续缓慢扩张</strong>——候选人不够就现造新号（真平台总有生面孔）</li>
+    <li><strong>立场记账</strong>——挺过某一派的号，不会再被派去踩那一派（防止当场翻脸）</li>
+    <li><strong>常驻号豁免</strong>——公告号天天发才正常，对它放宽</li>
+  </ul>
+
+  <h3>他们会慢慢长出人格</h3>
+
+  <p>
+    每次发言会记进这个号的历史摘录。下次他再被选中时，这些旧话会喂回提示词——
+    "这个号之前说过这些"。于是他的口吻和立场前后连得上。
+  </p>
+
+  <p>
+    <strong>氛围号就这样从一张皮，慢慢长成一个薄薄的人格。</strong>
+  </p>
+
+  <h3>现造与升格</h3>
+
+  <p>两种情况程序会当场造人：</p>
+
+  <ul>
+    <li><strong>名单凑不满</strong>——某话题够格说话的人太少，就顺手多写几个新人设。
+        <strong>宁可造新人，不硬塞旧嘴。</strong></li>
+    <li><strong>戏剧当事人</strong>——一场戏需要一个主角（比如那个发帖控诉的人），
+        就现造一个<strong>专属号</strong>，这场事的后续都归他。读者点进他主页能看到连贯的当事人。</li>
+  </ul>
+
+  <p>
+    反过来，某个常驻氛围号戏份变重了、你想让他真正活起来——
+    <strong>给他建一份 NPC 档案，就地升格成驱动账号</strong>，handle 和历史都不变。
+  </p>
+
+  <h2>半 LLM 角色不碰库存</h2>
+
+  <p>
+    这条是<strong>机制级</strong>的：无论顶层帖还是回复、无论资源多紧张，
+    半 LLM 角色的正文<strong>永远不领库存</strong>。
+  </p>
+
+  <p>
+    因为库存是路人内容，而半 LLM 是<strong>有人设、有历史、被读者认识</strong>的账号——
+    罐头落在他们身上就是穿帮。产不出来的时候，按他的降级设置走：退模板，或者干脆沉默。
+  </p>
+
+  <div class="t-note t-note--warn">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
+    <div>
+      <p style="margin:0">
+        这也是踩过的坑：曾经允许半 LLM 缺内容时领库存，结果电竞资讯机构号发出了个人排位的心路历程。
+        <strong>宁可他不说话，也不能让他说别人的话。</strong>
+      </p>
+    </div>
+  </div>
+
+  <h2>三种驱动模式，一张表看完</h2>
+
+  <div class="t-table-wrap">
+  <table>
+    <thead><tr><th>模式</th><th>谁决定发不发</th><th>正文哪来的</th></tr></thead>
+    <tbody>
+      <tr><td><strong>纯模拟 / 氛围号</strong></td><td>引擎</td><td>顶层帖 = 自己名下的库存条目；回复 = 点火现写；底部 = 模板</td></tr>
+      <tr><td><strong>半 LLM</strong></td><td>引擎</td><td>实时跑完整管线，<strong>不碰库存</strong></td></tr>
+      <tr><td><strong>纯 LLM</strong></td><td>他自己</td><td>实时生成，<strong>库存和模板都不碰</strong></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>你能调什么</h2>
+
+  <ul>
+    <li><strong>话题</strong>——没有话题就没有批次，库存补不出来。这是最常见的"世界不动"的原因。</li>
+    <li><strong>常驻氛围号声明</strong>——账号列表面板上方，一行字一个。</li>
+    <li><strong>各档配额、冷却、扩张速率</strong>——都在<strong>调参</strong>面板（搭世界工作区）。</li>
+    <li><strong>库存里的具体条目</strong>——观察工作区看，能强制复用。</li>
+  </ul>
+
+  <div class="t-note t-note--crit">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
+    <div>
+      <div class="t-note-title">库存空了，八成是没话题</div>
+      <p style="margin:0">
+        补货是<strong>按话题触发</strong>的——引擎的任务是"围绕话题 X 产一批"。
+        世界里没有话题，它就无题可写，库存永远是空的，时间线也就只剩模板。
+        <strong>觉得世界死气沉沉，先去看话题。</strong>
+      </p>
+    </div>
+  </div>
+
+  <nav id="t-pager"></nav>
+</main>
+</div>
+
+<script src="../../assets/i18n.zh.js"></script>
+<script src="../../assets/i18n.js"></script>
+<script src="../../assets/chapters.js"></script>
+<script src="../../assets/icons.js"></script>
+<script src="../../assets/background.js"></script>
+<script src="../../assets/tutorial.js"></script>
+<script src="../../assets/panels.js"></script>
+</body>
+</html>

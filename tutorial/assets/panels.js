@@ -783,6 +783,146 @@
     render();
   };
 
+  // ===== 库存 =====
+  PANELS['inventory'] = function (el) {
+    var ITEMS = [
+      { topic: '那个老游戏', stance: 'earnest', owner: '@xiaowang_ot', ownerKind: 'sim',
+        text: '打了三年了还在打，图啥呢。图便宜。', kind: 'loose' },
+      { topic: '那个老游戏', stance: 'mock', owner: '@pinelight_22', ownerKind: 'ambient',
+        text: '这游戏的新手引导还是十年前那个，笑死', kind: 'loose' },
+      { topic: '手办晒柜', stance: 'support', owner: '@boxbox_hoard', ownerKind: 'ambient',
+        text: '柜子第四层终于满了，下一个买柜子', kind: 'loose' },
+      { topic: '砍套路风波', stance: 'attack', owner: '', ownerKind: 'new', topical: true,
+        text: '玩了三年的东西一句话没了，补偿呢？', kind: 'package', replies: 6 },
+      { topic: '手办晒柜', stance: 'neutral', owner: '@mint_shelf', ownerKind: 'ambient',
+        text: '灯打斜一点，质感差很多', kind: 'loose', retired: true },
+    ];
+    var kind = 'all';
+    var withRetired = false;
+
+    function render() {
+      var list = ITEMS.filter(function (i) {
+        if (kind !== 'all' && i.kind !== kind) return false;
+        if (!withRetired && i.retired) return false;
+        return true;
+      });
+      el.innerHTML = shell({
+        rail: 'observe',
+        cols: [{ label: t('rp.col.inventory'), html:
+          '<div class="rp-h"><span class="title">' + t('rp.inv.title') + '</span>' +
+            '<span class="count">' + t('rp.inv.count', { n: list.length }) + '</span>' +
+            '<span class="grow"></span>' +
+            '<span class="ui-chip">' + t('rp.inv.waterline', { standalone: 4, reply: 0 }) + '</span></div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">' +
+            '<select class="ui-input"><option>' + t('rp.inv.topic.all') + '</option></select>' +
+            '<div class="ui-seg">' +
+              [['all', 'rp.inv.kind.all'], ['loose', 'rp.inv.kind.loose'], ['package', 'rp.inv.kind.package']].map(function (k) {
+                return '<button data-act="kind" data-k="' + k[0] + '" aria-pressed="' + (kind === k[0]) + '">' + t(k[1]) + '</button>';
+              }).join('') +
+            '</div>' +
+            '<label class="rp-hint" style="display:flex;gap:5px;align-items:center">' +
+              '<input type="checkbox" data-act="retired"' + (withRetired ? ' checked' : '') + '> ' + t('rp.inv.includeRetired') + '</label>' +
+          '</div>' +
+          (list.length ? '<div class="rp-list">' + list.map(function (i) {
+            return '<div class="rp-section" style="margin-bottom:6px' + (i.retired ? ';opacity:.55' : '') + '">' +
+              '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:5px">' +
+                '<span class="ui-chip">' + esc(i.topic) + '</span>' +
+                (i.topical ? '<span class="ui-chip ui-chip--warn">' + t('rp.inv.topical') + '</span>' : '') +
+                '<span class="ui-chip">' + t('rp.inv.stance.' + i.stance) + '</span>' +
+                (i.kind === 'package' ? '<span class="ui-chip ui-chip--good">' + t('rp.inv.kind.package') + '</span>' : '') +
+                (i.retired ? '<span class="ui-chip">' + t('rp.inv.retired') + '</span>' : '') +
+              '</div>' +
+              '<div style="font-size:12px;line-height:1.55">' + esc(i.text) + '</div>' +
+              '<div class="rp-hint" style="margin-top:5px" title="' + t('rp.inv.owner.title') + '">' +
+                '归属 ' + (i.ownerKind === 'new' ? t('rp.inv.newPersona') : esc(i.owner)) +
+                (i.kind === 'package' ? ' · ' + t('rp.inv.replyTree', { n: i.replies }) : '') +
+              '</div>' +
+              (i.retired ? '<div style="margin-top:6px">' + btn(t('rp.inv.revive'), 'ghost') + '</div>' : '') +
+            '</div>';
+          }).join('') + '</div>' : '<div class="rp-empty">' + t('rp.inv.empty') + '</div>'),
+        }],
+      });
+    }
+
+    el.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-act="kind"]');
+      if (b) { kind = b.getAttribute('data-k'); render(); }
+    });
+    el.addEventListener('change', function (e) {
+      if (e.target.getAttribute('data-act') === 'retired') { withRetired = e.target.checked; render(); }
+    });
+
+    render();
+  };
+
+  // ===== 账号列表（人口册） =====
+  PANELS['roster'] = function (el) {
+    var ANCHORS = [
+      { handle: 'pixelbar_news', name: '像素酒馆日报', sketch: '社区的公告号，通报体，只发活动和维护通知，从不掺和吵架' },
+    ];
+    var ENTRIES = [
+      { handle: 'pinelight_22', name: '松灯', anchor: false, activity: 'night', used: 3, pro: '老玩家',
+        sketch: '上班族，只在深夜上线，话少，爱阴阳怪气但没恶意' },
+      { handle: 'boxbox_hoard', name: '盒子怪', anchor: false, activity: 'day', used: 1, pro: '',
+        sketch: '手办入坑半年，什么都想买，感叹号多' },
+      { handle: 'pixelbar_news', name: '像素酒馆日报', anchor: true, activity: 'all', used: 12, pro: '',
+        sketch: '社区的公告号，通报体，只发活动和维护通知，从不掺和吵架' },
+    ];
+    var layer = 'all';
+
+    function render() {
+      var list = ENTRIES.filter(function (e2) {
+        return layer === 'all' || (layer === 'anchor' ? e2.anchor : !e2.anchor);
+      });
+      el.innerHTML = shell({
+        rail: 'observe',
+        cols: [{ label: t('rp.col.roster'), html:
+          '<div class="rp-h"><span class="title">' + t('rp.roster.title') + '</span>' +
+            '<span class="count">' + t('rp.roster.stats', { anchor: 1, longtail: 2 }) + '</span></div>' +
+          '<div class="rp-section">' +
+            '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">' +
+              '<span class="rp-section-title" style="margin:0">' + t('rp.roster.anchors.title') + '</span>' +
+              '<span class="grow" style="flex:1"></span>' + btn(t('rp.roster.anchors.add')) + btn(t('rp.roster.anchors.sync'), 'primary') +
+            '</div>' +
+            '<div class="rp-hint" style="margin-bottom:7px">' + t('rp.roster.anchors.subtitle', { n: ANCHORS.length }) + '</div>' +
+            ANCHORS.map(function (a) {
+              return '<div style="border:1px solid var(--border);border-radius:var(--r-sm);padding:7px 9px">' +
+                '<div style="font-size:12px;font-weight:620">' + esc(a.name) + ' <span style="color:var(--text-dim);font-weight:400">@' + esc(a.handle) + '</span></div>' +
+                '<div class="rp-hint">' + esc(a.sketch) + '</div></div>';
+            }).join('') +
+          '</div>' +
+          '<div class="ui-seg" style="margin-bottom:8px">' +
+            [['all', 'rp.roster.layer.all'], ['anchor', 'rp.roster.layer.anchor'], ['longtail', 'rp.roster.layer.longtail']].map(function (l) {
+              return '<button data-act="layer" data-l="' + l[0] + '" aria-pressed="' + (layer === l[0]) + '">' + t(l[1]) + '</button>';
+            }).join('') +
+          '</div>' +
+          '<input class="ui-input" placeholder="' + t('rp.roster.search') + '" style="width:100%;margin-bottom:8px">' +
+          '<div class="rp-group-label">' + t('rp.roster.entries.count', { n: list.length }) + '</div>' +
+          '<div class="rp-list">' + list.map(function (e2) {
+            return '<div class="rp-section" style="margin-bottom:6px">' +
+              '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:4px">' +
+                '<span style="font-size:12px;font-weight:620">' + esc(e2.name) + '</span>' +
+                '<span style="font-size:11px;color:var(--text-dim)">@' + esc(e2.handle) + '</span>' +
+                (e2.anchor ? '<span class="ui-chip ui-chip--good">' + t('rp.roster.badge.anchor') + '</span>' : '') +
+                '<span class="ui-chip">' + t('rp.roster.activity.' + e2.activity) + '</span>' +
+              '</div>' +
+              '<div class="rp-hint">' + esc(e2.sketch) + '</div>' +
+              '<div class="rp-hint" style="margin-top:4px">' + t('rp.roster.entry.faceCount', { n: e2.used }) +
+                (e2.pro ? ' · ' + t('rp.roster.entry.pro', { f: e2.pro }) : '') + '</div>' +
+            '</div>';
+          }).join('') + '</div>',
+        }],
+      });
+    }
+
+    el.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-act="layer"]');
+      if (b) { layer = b.getAttribute('data-l'); render(); }
+    });
+
+    render();
+  };
+
   // ---------------- 扫描并渲染 ----------------
   function boot() {
     var nodes = document.querySelectorAll('[data-replica]');

@@ -27,6 +27,8 @@
 
   /** 进阶章（不计进度）。 */
   var ADVANCED = [
+    // 内容经济排在进阶第一篇：铺历史/排剧情都建立在"批量生成 + 有主 + 氛围号"之上。
+    { key: 'adv-content',  file: 'advanced/content.html'  },
     { key: 'adv-history',  file: 'advanced/history.html'  },
     { key: 'adv-story',    file: 'advanced/story.html'    },
     { key: 'adv-player',   file: 'advanced/player.html'   },
