@@ -38,6 +38,7 @@
     close: '<path ' + S + ' d="M6 6l12 12M18 6 6 18"/>',
     lock: '<rect ' + S + ' x="4.5" y="10.5" width="15" height="10" rx="2"/><path ' + S + ' d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/>',
     clock: '<circle ' + S + ' cx="12" cy="12" r="8.5"/><path ' + S + ' d="M12 7v5.2l3.2 2"/>',
+    image: '<rect ' + S + ' x="3.5" y="5" width="17" height="14" rx="2"/><circle ' + S + ' cx="8.8" cy="10" r="1.6"/><path ' + S + ' d="m4.5 17.5 4.6-4.3 3.2 2.8 3.4-3.3 4.3 4"/>',
   };
 
   /** 拿一个图标的完整 <svg>。 */

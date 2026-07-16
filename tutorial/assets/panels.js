@@ -689,35 +689,98 @@
     render();
   };
 
-  // ===== 时间轴 =====
-  PANELS['timeline'] = function (el) {
+  // ===== 时间轴（+ 检视栏：点方块看「为什么」） =====
+  // 时间轴的方块此前是死的——点了没反应，而「点开看为什么」恰恰是这个面板存在的理由。
+  // 现在点方块 → 右栏检视器出这条帖的来龙去脉。
+  PANELS['timeline'] = function (el, opts) {
     var POSTS = [
-      { row: 0, at: 8, w: 20, text: '又是被血月支配的一晚' },
-      { row: 0, at: 42, w: 16, text: '这平衡性真没救了' },
-      { row: 1, at: 22, w: 24, text: '新到的那只，柜子满了' },
-      { row: 1, at: 66, w: 14, text: '灯一开就是不一样' },
-      { row: 2, at: 54, w: 22, text: '加班到现在，就想上线摸两把' },
+      { row: 0, at: 6, w: 21, text: '又是被血月支配的一晚', time: '03-14 22:41', src: '大模型现写',
+        mood: -18, energy: 62, trigger: '到点了，没人惹他——自己想发',
+        why: '生活线里写着他这周在冲那个成就，连着几晚失败。心情偏低但没到低落档，所以语气是自嘲不是发火。' },
+      { row: 0, at: 44, w: 17, text: '这平衡性真没救了', time: '03-15 01:12', src: '大模型现写',
+        mood: -55, energy: 24, trigger: '摩卡回了他上一条，提到官方改动',
+        why: '心情掉进「低落」档 + 精力进「累」档，两段提示词都进了人设卡——所以这条又短又冲。' },
+      { row: 1, at: 20, w: 25, text: '新到的那只，柜子满了', time: '03-14 20:05', src: '大模型现写',
+        mood: 41, energy: 78, trigger: '到点了，自己想发',
+        why: '心情在「高兴」档。半 LLM：引擎定了「发个晒图帖」，措辞归模型。' },
+      { row: 1, at: 68, w: 15, text: '灯一开就是不一样', time: '03-15 21:30', src: '大模型现写',
+        mood: 35, energy: 55, trigger: '被老陈的帖勾起来了',
+        why: '老陈那条提到了摆位，正好撞上她的兴趣词，于是她接了话。' },
+      { row: 2, at: 52, w: 23, text: '加班到现在，就想上线摸两把', time: '03-15 23:48', src: '内容池模板',
+        mood: 0, energy: 30, trigger: '到点了（他的活跃时段刚开始）',
+        why: '纯模拟角色不调模型：从「日常水贴」池里拼了一句。这就是底噪——它不重要，但它得在。' },
     ];
     var names = DEMO.npcs.map(function (n) { return '@' + n.handle; });
+    var sel = typeof opts.select === 'number' ? opts.select : -1;
 
-    el.innerHTML = shell({
-      rail: 'observe',
-      cols: [{ label: t('rp.col.timeline'), html:
-        '<div class="rp-h"><span class="title">' + t('rp.col.timeline') + '</span><span class="grow"></span>' +
-          '<label class="rp-hint" style="display:flex;gap:5px;align-items:center"><input type="checkbox"> ' + t('rp.tl.longtail') + '</label></div>' +
-        '<div style="border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden">' +
-          names.map(function (nm, r) {
-            return '<div class="rp-track">' +
-              '<div class="rp-track-name">' + esc(nm) + '</div>' +
-              POSTS.filter(function (p) { return p.row === r; }).map(function (p) {
-                return '<div class="rp-post" style="left:calc(92px + ' + p.at + '%);width:' + p.w + '%" title="' + esc(p.text) + '">' + esc(p.text) + '</div>';
-              }).join('') +
-            '</div>';
-          }).join('') +
+    function inspector() {
+      if (sel < 0) {
+        return '<div class="rp-empty">点左边任意一个方块，这里会显示他当时<strong>为什么</strong>发那条。</div>';
+      }
+      var p = POSTS[sel];
+      return '<div class="rp-section" style="margin-bottom:10px">' +
+          '<div style="font-size:12.5px;line-height:1.5">' + esc(p.text) + '</div>' +
+          '<div class="rp-hint" style="margin-top:5px">' + esc(names[p.row]) + ' · ' + esc(p.time) + '</div>' +
         '</div>' +
-        '<div class="rp-hint" style="margin-top:8px">横轴是世界的时间。每个方块是一条帖子——点开能看到他当时为什么发这条。</div>',
-      }],
+        '<div class="rp-section">' +
+          '<div class="rp-section-title">当时的状态</div>' +
+          bar('心情', p.mood, -100, 100) + bar('精力', p.energy, 0, 100) +
+        '</div>' +
+        '<div class="rp-section">' +
+          '<div class="rp-section-title">为什么是这时候</div>' +
+          '<div class="rp-hint">' + esc(p.trigger) + '</div>' +
+        '</div>' +
+        '<div class="rp-section">' +
+          '<div class="rp-section-title">内容哪来的</div>' +
+          '<span class="ui-chip ' + (p.src === '内容池模板' ? '' : 'ui-chip--good') + '">' + esc(p.src) + '</span>' +
+          '<div class="rp-hint" style="margin-top:6px">' + esc(p.why) + '</div>' +
+        '</div>';
+    }
+
+    function bar(label, v, lo, hi) {
+      var pct = Math.round(((v - lo) / (hi - lo)) * 100);
+      return '<div style="margin-bottom:7px">' +
+        '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-dim)">' +
+          '<span>' + label + '</span><span style="font-family:var(--font-num)">' + v + '</span></div>' +
+        '<div style="height:4px;border-radius:var(--r-pill);background:var(--glass-2);margin-top:3px">' +
+          '<div style="height:100%;width:' + pct + '%;border-radius:var(--r-pill);background:var(--grad-accent)"></div>' +
+        '</div></div>';
+    }
+
+    function render() {
+      el.innerHTML = shell({
+        rail: 'observe',
+        cols: [
+          { label: t('rp.col.timeline'), html:
+            '<div class="rp-h"><span class="title">' + t('rp.col.timeline') + '</span><span class="grow"></span>' +
+              '<label class="rp-hint" style="display:flex;gap:5px;align-items:center"><input type="checkbox"> ' + t('rp.tl.longtail') + '</label></div>' +
+            '<div style="border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden">' +
+              names.map(function (nm, r) {
+                return '<div class="rp-track">' +
+                  '<div class="rp-track-name">' + esc(nm) + '</div>' +
+                  POSTS.map(function (p, i) {
+                    if (p.row !== r) return '';
+                    return '<button class="rp-post" data-act="post" data-i="' + i + '"' +
+                      (i === sel ? ' aria-selected="true"' : '') +
+                      ' style="left:calc(92px + ' + p.at + '%);width:' + p.w + '%" title="' + esc(p.text) + '">' + esc(p.text) + '</button>';
+                  }).join('') +
+                '</div>';
+              }).join('') +
+            '</div>' +
+            '<div class="rp-hint" style="margin-top:8px">横轴是世界的时间，每行一个账号，每个方块一条帖子。<strong>点一个方块试试。</strong></div>' },
+          { label: t('rp.col.inspect'), width: 260, html: inspector() },
+        ],
+      });
+    }
+
+    el.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-act="post"]');
+      if (!b) return;
+      sel = +b.getAttribute('data-i');
+      render();
     });
+
+    render();
   };
 
   // ---------------- 扫描并渲染 ----------------

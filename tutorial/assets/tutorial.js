@@ -67,11 +67,23 @@
       '</a>' +
       '<span class="t-header-spacer"></span>' +
       '<span class="t-header-tools">' + langBtn +
+        '<span class="t-pop-host">' +
+          '<button class="ui-iconbtn" id="t-bg" title="' + t('bg.title') + '" aria-label="' + t('bg.title') + '" aria-expanded="false">' + icon('image') + '</button>' +
+          '<span class="t-pop" id="t-bg-pop" hidden>' +
+            '<span class="t-pop-title">' + t('bg.title') + '</span>' +
+            '<button class="t-pop-item" data-bg="default">' + t('bg.default') + '</button>' +
+            '<button class="t-pop-item" data-bg="custom">' + t('bg.custom') + '</button>' +
+            '<button class="t-pop-item" data-bg="none">' + t('bg.none') + '</button>' +
+            '<input type="file" accept="image/*" id="t-bg-file" hidden>' +
+          '</span>' +
+        '</span>' +
         '<button class="ui-iconbtn" id="t-mode" title="' + t(mode === 'dark' ? 'theme.toLight' : 'theme.toDark') + '" ' +
           'aria-label="' + t(mode === 'dark' ? 'theme.toLight' : 'theme.toDark') + '">' +
           icon(mode === 'dark' ? 'sun' : 'moon') +
         '</button>' +
       '</span>';
+
+    wireBackgroundMenu();
 
     document.getElementById('t-mode').addEventListener('click', function () {
       var next = document.documentElement.getAttribute('data-mode') === 'dark' ? 'light' : 'dark';
@@ -93,16 +105,56 @@
     if (burger) burger.addEventListener('click', function () { toggleSidebar(true); });
   }
 
+  // ---- 背景菜单 ----
+  function wireBackgroundMenu() {
+    var btn = document.getElementById('t-bg');
+    var pop = document.getElementById('t-bg-pop');
+    var file = document.getElementById('t-bg-file');
+    if (!btn || !pop || !file) return;
+
+    function close() { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+    function mark() {
+      var m = window.TUT_BG ? window.TUT_BG.get().mode : 'default';
+      pop.querySelectorAll('[data-bg]').forEach(function (b) {
+        b.setAttribute('aria-current', b.getAttribute('data-bg') === m ? 'true' : 'false');
+      });
+    }
+
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      pop.hidden = !pop.hidden;
+      btn.setAttribute('aria-expanded', pop.hidden ? 'false' : 'true');
+      if (!pop.hidden) mark();
+    });
+    pop.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-bg]');
+      if (!b) return;
+      var m = b.getAttribute('data-bg');
+      if (m === 'custom') { file.click(); return; }
+      if (m === 'default') void window.TUT_BG.restoreDefault().then(mark);
+      if (m === 'none') void window.TUT_BG.clear().then(mark);
+      close();
+    });
+    file.addEventListener('change', function () {
+      if (file.files && file.files[0]) void window.TUT_BG.setFile(file.files[0]).then(mark);
+      file.value = '';
+      close();
+    });
+    document.addEventListener('click', close);
+  }
+
   // ---- 侧栏 ----
   function tocRow(ch, read) {
     var isCur = ch.key === currentKey;
     var isDone = read.indexOf(ch.key) !== -1;
     var n = CH.numberOf(ch.key);
+    // 序号槽一律占位：序显示「序」、进阶章留空——不然那些行的标题会比别人往左窜、对不齐。
+    var num = n ? String(n) : ch.preface ? t('nav.preface') : '';
     return '<li><a href="' + hrefFor(ch) + '"' +
       (isCur ? ' aria-current="page"' : '') +
       (isDone ? ' class="is-done"' : '') + '>' +
       '<span class="tick">' + icon(isDone ? 'checkCircle' : 'circle') + '</span>' +
-      (n ? '<span class="num">' + n + '</span>' : '') +
+      '<span class="num">' + num + '</span>' +
       '<span class="label">' + t('ch.' + ch.key + '.title') + (ch.star ? ' ★' : '') + '</span>' +
       '</a></li>';
   }
@@ -111,8 +163,9 @@
     var host = document.getElementById('t-sidebar');
     if (!host) return;
     var read = readSet();
-    var total = CH.main.length;
-    var done = CH.main.filter(function (c) { return read.indexOf(c.key) !== -1; }).length;
+    // 分母只数「章」——序不是章，不该被算成 1/9。
+    var total = CH.counted.length;
+    var done = CH.counted.filter(function (c) { return read.indexOf(c.key) !== -1; }).length;
     var pct = total ? Math.round((done / total) * 100) : 0;
 
     host.className = 't-sidebar' + (host.classList.contains('is-open') ? ' is-open' : '');
@@ -184,6 +237,13 @@
 
   // ---- 起 ----
   document.documentElement.setAttribute('lang', I18N.htmlLang);
+  // 背景层由外壳注入，章节页不用各写一遍（加一章少一件要记的事）。
+  if (!document.querySelector('.t-bg')) {
+    var bg = document.createElement('div');
+    bg.className = 't-bg';
+    document.body.insertBefore(bg, document.body.firstChild);
+  }
+  if (window.TUT_BG) void window.TUT_BG.apply();
   renderHeader();
   renderSidebar();
   renderPager();

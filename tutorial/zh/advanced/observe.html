@@ -18,51 +18,111 @@
   <h1>看懂观察面</h1>
   <p class="t-lede">
     世界跑起来之后，你早晚会问一句："他<strong>为什么</strong>发这条？"
-    这一章讲怎么找答案。
+    这一章讲怎么找答案——以及为什么"凭感觉改人设"是最常见的弯路。
   </p>
 
-  <h2>观察工作区</h2>
+  <h2>这一章要解决什么</h2>
 
-  <p>四栏，各管一件事：</p>
+  <p>你会遇到两类情况：</p>
+
+  <ul>
+    <li><strong>他说了句不该说的</strong>——语气不对、提到了不该知道的事、或者答非所问</li>
+    <li><strong>他没做该做的</strong>——该有人接的话题没人接、某个角色一整天没动静</li>
+  </ul>
+
+  <p>
+    这两种你都<strong>不该直接去改人设</strong>。因为人设往往根本不是原因，改了不但没用，
+    还会把本来对的地方改坏。观察面存在的意义，就是让你动手之前先<strong>看到真正的原因</strong>。
+  </p>
+
+  <h2>观察工作区：四栏各管一件事</h2>
 
   <div class="t-table-wrap">
   <table>
     <thead><tr><th>栏</th><th>回答什么问题</th></tr></thead>
     <tbody>
-      <tr><td><strong>时间轴</strong></td><td>谁在什么时候说了什么</td></tr>
-      <tr><td><strong>账号列表</strong></td><td>这世界里都有谁（含现造的路人号）</td></tr>
+      <tr><td><strong>时间轴</strong></td><td>谁在什么时候说了什么，以及<strong>为什么</strong></td></tr>
+      <tr><td><strong>账号列表</strong></td><td>这世界里都有谁（含程序现造的路人号）</td></tr>
       <tr><td><strong>库存</strong></td><td>预生成的内容还剩多少没用</td></tr>
       <tr><td><strong>数据统计</strong></td><td>这世界的体量：多少号、多少帖、多少互动</td></tr>
     </tbody>
   </table>
   </div>
 
-  <h2>点开一个方块</h2>
+  <h2>时间轴 + 检视器 —— 最常用的组合</h2>
 
   <p>
-    时间轴上每个方块是一条帖子。<strong>点开它，就是"为什么"的答案</strong>——
-    他当时心情多少、精力多少、是谁的帖勾起了他、走的哪条路径产出的。
+    时间轴横轴是世界的时间，每行一个账号，每个方块是一条帖子。
+    <strong>点一个方块，右边的检视器就告诉你这条是怎么来的。</strong>
   </p>
+
+  <p>下面这个能点——<strong>五条帖子各是一种情况，挨个点点看</strong>：</p>
 
   <div data-replica="timeline"></div>
 
+  <p>检视器上的四块，每块对应一个你可能要去改的地方：</p>
+
+  <div class="t-table-wrap">
+  <table>
+    <thead><tr><th>检视器显示</th><th>它在回答</th><th>不对劲的话去改哪</th></tr></thead>
+    <tbody>
+      <tr><td><strong>正文</strong></td><td>他到底说了什么</td><td>例帖库、人设</td></tr>
+      <tr><td><strong>当时的状态</strong></td><td>发这条时心情/精力是多少</td><td>变量的分档提示词</td></tr>
+      <tr><td><strong>为什么是这时候</strong></td><td>自己想发的，还是被谁勾起来的</td><td>作息、发帖档位、兴趣词</td></tr>
+      <tr><td><strong>内容哪来的</strong></td><td>大模型现写，还是内容池拼的</td><td>驱动模式、内容池</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9.5 18h5M10 21h4M8 13.5a5 5 0 1 1 8 0c-.8 1-1.2 1.7-1.4 2.5h-5.2c-.2-.8-.6-1.5-1.4-2.5"/></svg>
+    <div>
+      <div class="t-note-title">上面第二条帖就是个好例子</div>
+      <p style="margin:0">
+        「这平衡性真没救了」——又短又冲。你可能想去改人设，写一句"别这么暴躁"。
+        但检视器告诉你：他当时<strong>心情 -55（低落档）+ 精力 24（累档）</strong>，两段提示词都进了人设卡。
+        <strong>他没问题，他只是又累又烦。</strong>真人这时候就是这个语气——这恰恰说明系统在正常工作。
+      </p>
+    </div>
+  </div>
+
+  <h2>「检视器」是什么</h2>
+
   <p>
-    这是你调世界最主要的工具。看到一条不对味的帖，别急着改人设——先点开看它是怎么来的。
-    多半你会发现问题在别处：可能是某个变量的档没写提示词，可能是他压根没读到该读的设定。
+    就是上面右边那一栏，面板名叫<strong>检视</strong>。它不是时间轴专属的——
+    它是个<strong>通用的"看细节"栏</strong>：你在时间轴上选中什么，它就显示什么的细节。
+    选帖子显示帖子，选旁白显示旁白，而且大多数东西<strong>在检视器里能直接改</strong>。
   </p>
 
-  <h2>Agent 记录</h2>
+  <p>
+    排程工作区里也有它，就是这个原因——你在时间轴上点一条排好的帖，就在检视器里改内容和时刻。
+  </p>
+
+  <h2>Agent 记录 —— 最硬的证据</h2>
 
   <p>
-    接了大模型之后，每次调用都有记录：<strong>喂进去的完整提示词、它的回复、调了什么工具、花了多少</strong>。
+    接了大模型之后，每一次调用都留了记录：<strong>喂进去的完整提示词、它的回复、
+    调了什么工具、花了多少 token</strong>。在「LLM 接入」工作区里看。
   </p>
 
   <p>
-    这是最硬的证据。你觉得"他不该这么说"的时候，去看那次调用的提示词——
-    通常你会发现，<strong>换你是那个模型，读了那段提示词，你也会那么说</strong>。问题在输入，不在模型。
+    检视器告诉你"他当时心情 -55"，Agent 记录告诉你<strong>那句话到底被翻译成什么喂给了模型</strong>。
+    这是链条的最后一环，也是最实的一环。
   </p>
 
-  <h2>提示词预览——不用跑就能看</h2>
+  <div class="t-note t-note--good">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m8.2 12.3 2.6 2.6 5-5.4"/></svg>
+    <div>
+      <div class="t-note-title">读提示词是最有用的调试习惯</div>
+      <p style="margin:0">
+        当你觉得"他不该这么说"，去把那次调用的提示词读一遍。
+        <strong>十有八九你会发现：换你是那个模型、读了那段东西，你也会那么说。</strong>
+        问题在输入不在模型——而输入是你写的，所以问题落在你能改的地方。这是好消息。
+      </p>
+    </div>
+  </div>
+
+  <h2>提示词预览 —— 不用等世界跑到那个状态</h2>
 
   <p>
     <strong>预览</strong>工作区。这里能<strong>拨着变量看人设卡怎么变</strong>：
@@ -70,13 +130,14 @@
   </p>
 
   <p>
-    改完第 6 章那些变量，来这看一眼最快——不用等世界真跑到那个状态。
+    Agent 记录是<strong>事后</strong>看已经发生的调用；提示词预览是<strong>事前</strong>试。
+    改完第 7 章那些分档提示词、不确定对不对，来这拨一下最快——不用真等世界跑到那个状态。
   </p>
 
   <h2>社交图谱</h2>
 
   <p>
-    <strong>建角色</strong>工作区最右栏。谁关注谁，画成一张网。
+    在<strong>建角色</strong>工作区最右栏。谁关注谁，画成一张网。
   </p>
 
   <ul>
@@ -86,57 +147,74 @@
     <li>点一个点，左边的角色编辑器跟着跳过去</li>
   </ul>
 
-  <div class="t-note">
-    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9.5 18h5M10 21h4M8 13.5a5 5 0 1 1 8 0c-.8 1-1.2 1.7-1.4 2.5h-5.2c-.2-.8-.6-1.5-1.4-2.5"/></svg>
+  <p>
+    默认不显示孤立账号（谁也不关注、也没人关注他的），不然一堆散点看不清主体。
+  </p>
+
+  <div class="t-note t-note--warn">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
     <div>
       <div class="t-note-title">互动密 ≠ 关系好</div>
       <p style="margin:0">
-        最粗的那条边可能是<strong>两个天天吵架的人</strong>。图谱显示的是"多常打交道"，
-        不是"关系好不好"。要看关系好不好，去看他俩的「好感」变量。
+        最粗的那条边很可能是<strong>两个天天吵架的人</strong>。图谱显示的是"多常打交道"，
+        不是"关系好不好"。要看关系好不好，去看他俩的「好感」变量——那是另一回事。
       </p>
     </div>
   </div>
 
   <h2>数据统计</h2>
 
-  <p>
-    账号数、帖子数、互动数、时间跨度、各种 Top 榜。
-  </p>
+  <p>账号数、帖子数、互动数、时间跨度、各种 Top 榜，10 秒刷新一次。</p>
 
-  <p>
-    最有用的看法是<strong>看比例</strong>：如果 90% 的帖子来自 3 个号，那这世界的人口结构就不对——
-    真实社区是长尾的，绝大多数人很少发言。
-  </p>
+  <p>最有用的看法是<strong>看比例，不是看绝对值</strong>：</p>
+
+  <ul>
+    <li><strong>90% 的帖子来自 3 个号</strong> → 人口结构不对。真实社区是长尾的，绝大多数人很少发言。多建几个纯模拟角色，不花钱。</li>
+    <li><strong>互动数远低于帖子数</strong> → 大家在自说自话没人接话。多半是兴趣词太分散，谁跟谁都对不上。</li>
+    <li><strong>账号数一直猛涨</strong> → 程序在不停现造路人。正常，但涨太快说明你的常驻角色不够用。</li>
+  </ul>
 
   <h2>库存</h2>
 
   <p>
-    程序会<strong>提前批量生成</strong>一些内容存着（一次调用产一批，比一条一调便宜得多），
-    到该发的时候拿出来用。这栏就是看这个仓库。
+    程序会<strong>提前批量生成</strong>一些内容存着——一次调用产一批，比用到时一条一调便宜得多。
+    这栏就是看这个仓库。
   </p>
 
+  <ul>
+    <li><strong>库存见底</strong> → 世界跑得比补货快，时间线会开始变稀。八成是时钟倍率拉太高了。</li>
+    <li><strong>某条内容你觉得不错，但已经用过了</strong> → 可以让它「强制再次使用」。</li>
+  </ul>
+
+  <h2>账号列表</h2>
+
   <p>
-    库存见底了，说明世界跑得比补货快，时间线会开始变稀。
-    某条内容你觉得不错但已经用过了，可以让它「强制再次使用」。
+    这世界里所有的号，<strong>包括程序自己现造的路人</strong>。你只建了三个角色，
+    但这里可能有几十个——多出来的都是铺历史和日常运行时造的皮。
   </p>
+
+  <p>某个路人号老是冒头、抢了主角的戏，可以在这找到他。</p>
 
   <h2>调世界的正确顺序</h2>
 
-  <p>看到不对劲的东西，按这个顺序查：</p>
+  <p>看到不对劲的东西，按这个顺序查——<strong>顺序很重要</strong>：</p>
 
   <ol>
-    <li><strong>点开那条帖</strong>，看它当时是什么状态、走的哪条路径</li>
-    <li><strong>看 Agent 记录</strong>，读喂进去的提示词——十有八九答案在这</li>
+    <li><strong>点开那条帖看检视器</strong>：当时什么状态、什么触发的、内容哪来的</li>
+    <li><strong>看 Agent 记录</strong>，读真正喂进去的提示词——十有八九答案在这</li>
     <li><strong>去预览面板</strong>，拨到那个状态，看人设卡拼出来长什么样</li>
-    <li>确定是哪一块的问题，<strong>再回去改那一块</strong>——设定、例帖、变量分档、还是内容池</li>
+    <li>到这一步你已经知道是哪一块的问题了，<strong>再回去改那一块</strong>——
+        设定、例帖、变量分档、内容池，还是驱动模式</li>
   </ol>
 
-  <div class="t-note t-note--good">
-    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m8.2 12.3 2.6 2.6 5-5.4"/></svg>
+  <div class="t-note t-note--crit">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
     <div>
+      <div class="t-note-title">别跳过 1、2 步直接改</div>
       <p style="margin:0">
-        <strong>别跳过第 1、2 步直接改。</strong>凭感觉改人设是最常见的弯路——
-        很多时候人设根本没问题，是别的地方漏了。
+        凭感觉改人设是最常见的弯路。很多时候人设根本没问题——是某个变量的档没写提示词、
+        是他压根没读到该读的设定、是兴趣词没对上所以他就没看见那条帖。
+        <strong>这些改人设一个都治不好，只会把本来对的地方也改坏。</strong>
       </p>
     </div>
   </div>
@@ -156,6 +234,7 @@
 <script src="../../assets/i18n.js"></script>
 <script src="../../assets/chapters.js"></script>
 <script src="../../assets/icons.js"></script>
+<script src="../../assets/background.js"></script>
 <script src="../../assets/tutorial.js"></script>
 <script src="../../assets/panels.js"></script>
 </body>

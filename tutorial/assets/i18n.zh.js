@@ -13,6 +13,7 @@ window.TUT_MESSAGES.zh = {
   'nav.progress.sub': '读完一章自动打钩。进度只存在你自己的浏览器里。',
   'nav.progress.count': '{done}/{total} 章',
   'nav.advanced': '进阶',
+  'nav.preface': '序',
   'nav.prev': '上一章',
   'nav.next': '下一章',
   'nav.open': '打开目录',
@@ -22,6 +23,11 @@ window.TUT_MESSAGES.zh = {
   'theme.toLight': '切到浅色',
   'theme.toDark': '切到深色',
   'lang.switch': '切换语言',
+
+  'bg.title': '背景',
+  'bg.default': '默认背景',
+  'bg.custom': '换一张图…',
+  'bg.none': '不要背景',
 
   'panel.replica': '编辑器界面复刻 · 可以点，但不连后端',
   'panel.demo': '示意',
@@ -43,6 +49,8 @@ window.TUT_MESSAGES.zh = {
   'ch.lore.desc': '这个世界是什么样、有什么规矩。',
   'ch.npc.title': '建第一个角色',
   'ch.npc.desc': '身份、数值、人设，以及他怎么说话。',
+  'ch.llm.title': '接上 AI',
+  'ch.llm.desc': '让角色真的自己写内容——不接这步，主角不会开口。',
   'ch.pools.title': '备内容池底噪',
   'ch.pools.desc': '不花钱的兜底内容，让世界不至于空着。',
   'ch.variables.title': '给角色装上会变的状态',
@@ -50,8 +58,6 @@ window.TUT_MESSAGES.zh = {
   'ch.run.title': '跑起来，看它活',
   'ch.run.desc': '开钟、放模拟器，然后看时间线。',
 
-  'ch.adv-llm.title': '接上 AI',
-  'ch.adv-llm.desc': '让角色真的自己写内容。',
   'ch.adv-history.title': '铺一段历史',
   'ch.adv-history.desc': '新世界不必从空白开始。',
   'ch.adv-story.title': '排一段剧情',

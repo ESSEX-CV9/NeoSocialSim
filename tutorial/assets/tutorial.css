@@ -12,13 +12,33 @@ body {
   margin: 0;
   font-family: var(--font-ui);
   background: var(--page);
-  background-image: var(--canvas);
-  background-attachment: fixed;
   color: var(--text);
   font-size: 15px;
   line-height: 1.75;
   -webkit-font-smoothing: antialiased;
 }
+
+/* 背景层（与编辑器同一口径，见 editor/src/renderer/state/editor-bg.ts）：
+   主题画布打底；有背景图时叠一层主题色淡罩 + 图片铺满，玻璃件半透覆盖它。
+
+   为什么是个固定定位的独立元素、而不是 body 的 background-attachment: fixed：
+   fixed 背景会被提到独立合成层，后代的 backdrop-filter 就模糊不到它——编辑器
+   index.css 里专门为此写过警告（打包后磨砂全灭即此因）。用真实元素铺底则磨砂正常。 */
+.t-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--canvas);
+  pointer-events: none;
+}
+.t-bg[data-bg] {
+  background:
+    linear-gradient(color-mix(in oklab, var(--page) 34%, transparent), color-mix(in oklab, var(--page) 34%, transparent)),
+    var(--bg-image) center / cover no-repeat;
+}
+
+/* 图标兜底：不给尺寸的话 SVG 会按 flex 容器撑到巨大（页脚上下章的箭头即栽在这）。 */
+svg { width: 16px; height: 16px; flex: none; }
 
 /* ---------------- 页头 ---------------- */
 
@@ -50,6 +70,34 @@ body {
 
 .t-header-spacer { flex: 1; }
 .t-header-tools { display: flex; align-items: center; gap: var(--s2); }
+
+/* 弹出小菜单（背景设置） */
+.t-pop-host { position: relative; display: inline-flex; }
+.t-pop {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 70;
+  min-width: 168px; padding: var(--s2);
+  display: flex; flex-direction: column; gap: 2px;
+  border-radius: var(--r-md); border: 1px solid var(--border);
+  background: var(--elev); box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+.t-pop[hidden] { display: none; }
+.t-pop-title {
+  font-size: 10.5px; font-weight: 640; color: var(--text-faint);
+  padding: 2px 8px 5px; letter-spacing: 0.04em;
+}
+.t-pop-item {
+  display: flex; align-items: center; gap: 7px;
+  padding: 7px 9px; border-radius: var(--r-sm); border: 1px solid transparent;
+  background: none; color: var(--text); cursor: pointer;
+  font: inherit; font-size: 12.5px; text-align: left;
+}
+.t-pop-item:hover { background: var(--glass-2); }
+.t-pop-item[aria-current='true'] {
+  background: color-mix(in oklab, var(--accent) 16%, transparent);
+  border-color: color-mix(in oklab, var(--accent) 40%, transparent);
+  color: var(--accent); font-weight: 600;
+}
 
 /* 汉堡（窄屏开侧栏） */
 .t-burger { display: none; }
@@ -116,9 +164,11 @@ body {
 .t-toc a.is-done .tick { color: var(--good); }
 .t-toc a.is-done .label { color: var(--text-faint); }
 
+/* 序号槽：固定宽 + 居中，所有行（含「序」和留空的进阶章）的标题都从同一条竖线起排。 */
 .t-toc .num {
-  flex: none; min-width: 16px; font-family: var(--font-num);
-  font-size: 11px; color: var(--text-faint); margin-top: 2px;
+  flex: none; width: 16px; text-align: center;
+  font-family: var(--font-num); font-size: 11px;
+  color: var(--text-faint); margin-top: 2px;
 }
 .t-toc .label { flex: 1; min-width: 0; }
 .t-toc .opt {
@@ -134,7 +184,17 @@ body {
 
 /* ---------------- 正文 ---------------- */
 
-.t-main { min-width: 0; }
+/* 正文也是一块磨砂玻璃面板（与侧栏同一套做法，也与编辑器"玻璃面板浮在画布上"一致）：
+   背景图上直接铺长文根本没法读。正文承载的是成段的字，所以比侧栏再实一点。 */
+.t-main {
+  min-width: 0;
+  padding: clamp(20px, 3vw, 40px);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--elev) 92%, transparent);
+  backdrop-filter: blur(20px) saturate(1.15);
+  box-shadow: var(--shadow-sm);
+}
 
 .t-eyebrow {
   display: inline-flex; align-items: center; gap: 7px;
@@ -373,10 +433,17 @@ body {
   position: absolute; top: 9px; height: 26px;
   border-radius: var(--r-xs); border: 1px solid color-mix(in oklab, var(--accent) 45%, transparent);
   background: color-mix(in oklab, var(--accent) 18%, transparent);
-  font-size: 10.5px; color: var(--text);
+  font-size: 10.5px; color: var(--text); font-family: var(--font-ui);
   padding: 0 6px; display: flex; align-items: center;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  cursor: pointer;
+  cursor: pointer; text-align: left;
+  transition: background 0.16s var(--ease), box-shadow 0.16s var(--ease);
+}
+.rp-post:hover { background: color-mix(in oklab, var(--accent) 30%, transparent); }
+.rp-post[aria-selected='true'] {
+  background: color-mix(in oklab, var(--accent) 42%, transparent);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--ring);
 }
 .rp-post--sched { border-style: dashed; background: transparent; }
 
