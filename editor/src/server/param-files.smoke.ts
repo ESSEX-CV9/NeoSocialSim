@@ -16,6 +16,7 @@ import { readGmFile, writeGmFile } from './gm-files.js';
 import { readAuraFile, writeAuraFile } from './aura-files.js';
 import { readPlayerFile, writePlayerFile, listPlayerHandles } from './player-files.js';
 import { readAmbientNameLists, writeAmbientNameLists } from './ambient-files.js';
+import { TUTORIAL_FOR_CHECK } from '../renderer/state/tutorial.js';
 
 /**
  * 编辑器后端文件层冒烟（纯本地）：变量面板读写 + 服务端落盘校验（撞名/枚举/公式作用域/世界级重写/角色文件）
@@ -217,6 +218,17 @@ async function run(): Promise<void> {
     'id 重复',
     '拒绝名单 id 重复',
   );
+
+  // ---- 手册链接（顶栏问号 + 世界总览进度清单每项的「看教程」）----
+  // 编辑器这边写死了手册的章节文件名。手册那边一改名，这些链接就静默变 404——
+  // 没人会去点，等用户点到才发现。所以这里把两边对一遍。
+  {
+    const tutorialZh = path.resolve(process.cwd(), '..', 'tutorial', 'zh');
+    ok(existsSync(path.join(tutorialZh, 'index.html')), '手册首页存在（顶栏问号指向它）');
+    for (const [checkKey, page] of Object.entries(TUTORIAL_FOR_CHECK)) {
+      ok(existsSync(path.join(tutorialZh, page)), `进度清单「${checkKey}」的教程页存在：zh/${page}`);
+    }
+  }
 }
 
 run()

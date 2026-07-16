@@ -10,6 +10,7 @@ import { useActiveWorld } from './hooks/useActiveWorld.js';
 import { loadShellLayout, resetWorkspaceLayout, hasWorkspaceOverride, useShellState, setWorkspace } from './state/layout-store.js';
 import { applyEditorBackground } from './state/editor-bg.js';
 import { infoOn } from './state/info-store.js';
+import { openTutorial } from './state/tutorial.js';
 import { workspaceById } from './workspaces/workspaces.js';
 import logoUrl from './assets/logo.png';
 
@@ -113,6 +114,16 @@ export function App() {
             }`}
           >
             <i className="ri-layout-grid-line" /> {t('shell.resetLayout')}
+          </button>
+          {/* 手册：常驻入口，任何工作区任何时候都在这。逐章入口另在世界总览的进度清单上。 */}
+          <button
+            className="ui-iconbtn"
+            onClick={() => openTutorial(locale)}
+            title={t('shell.help')}
+            aria-label={t('shell.help')}
+            {...infoOn(t('shell.help.info'))}
+          >
+            <i className="ri-question-line" />
           </button>
         </div>
         <WindowControls />

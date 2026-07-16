@@ -3,6 +3,7 @@ import { Button, useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import { setWorkspace } from '../state/layout-store.js';
 import { infoOn } from '../state/info-store.js';
+import { openTutorial, TUTORIAL_FOR_CHECK } from '../state/tutorial.js';
 
 /**
  * 世界总览进度清单（docs/editor-redesign.md §4，VS Code Walkthrough 范式）：
@@ -58,7 +59,7 @@ async function detect(backend: string): Promise<{ worldName: string | null; chec
 }
 
 export function OverviewPanel(_props: PanelProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const backend = window.editor.backendUrl;
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [worldName, setWorldName] = useState<string | null>(null);
@@ -92,6 +93,15 @@ export function OverviewPanel(_props: PanelProps) {
       <div className="flex items-baseline gap-2 mb-1">
         <h2 className="text-base font-bold">{t('overview.title')}</h2>
         {worldName && <span className="text-(--text-dim) text-xs">· {worldName}</span>}
+        <span className="flex-1" />
+        {/* 从头读一遍的入口；逐项的「看教程」在每一行上。 */}
+        <button
+          className="text-(--accent) text-xs hover:underline cursor-pointer shrink-0"
+          onClick={() => openTutorial(locale)}
+          {...infoOn(t('overview.manual.info'))}
+        >
+          {t('overview.manual')} ↗
+        </button>
       </div>
       <p className="text-(--text-dim) text-xs mb-4">
         {t('overview.progress', { done: doneN, total: required.length })}
@@ -119,8 +129,9 @@ export function OverviewPanel(_props: PanelProps) {
 }
 
 function CheckRow({ c }: { c: Check }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const hint = t(`overview.check.${c.key}.hint`);
+  const tutorialPage = TUTORIAL_FOR_CHECK[c.key];
   return (
     <div
       className={`flex items-start gap-2.5 rounded-[12px] border px-3 py-2 transition-colors ${c.done ? 'border-(--border) opacity-70' : 'border-(--accent)'}`}
@@ -137,6 +148,16 @@ function CheckRow({ c }: { c: Check }) {
         </div>
         <div className="text-(--text-dim) text-xs mt-0.5">{hint}</div>
       </div>
+      {/* 手册里讲这一步的那一章——卡住了就在这一行上直接看，不用自己去翻整本。 */}
+      {tutorialPage && (
+        <button
+          className="shrink-0 text-(--text-dim) hover:text-(--accent) text-xs cursor-pointer whitespace-nowrap"
+          onClick={() => openTutorial(locale, tutorialPage)}
+          {...infoOn(t('overview.tutorial.info'))}
+        >
+          {t('overview.tutorial')}
+        </button>
+      )}
       {!c.done && c.go && (
         <Button variant="primary" size="sm" className="shrink-0" onClick={() => setWorkspace(c.go!)} {...infoOn(t('overview.go.info'))}>
           {t('overview.go')}
