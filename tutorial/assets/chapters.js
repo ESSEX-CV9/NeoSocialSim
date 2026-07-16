@@ -13,7 +13,8 @@
    */
   var MAIN = [
     // 序不是「章」：不编号、也不计进进度分母（分母是 8 章）。
-    { key: 'intro',     file: 'index.html', preface: true },
+    // index.html 让给手册首页——直接把人扔进一篇长文，第一眼全是字，会劝退。
+    { key: 'intro',     file: 'intro.html', preface: true },
     { key: 'boot',      file: 'boot.html'      },
     { key: 'world',     file: 'world.html'     },
     { key: 'lore',      file: 'lore.html'      },

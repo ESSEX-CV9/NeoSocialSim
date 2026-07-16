@@ -33,8 +33,11 @@ window.TUT_MESSAGES.zh = {
   'panel.demo': '示意',
 
   'home.title': '把一个世界从零建起来',
-  'home.lede': '这是 NeoSocialSim 的上手手册。按顺序读下来，你会建好一个能自己跑起来的世界——有角色、有设定、有人发帖。每一章都配一个能点的界面复刻，照着做就行。',
+  'home.lede': '八章，跟着做完，你会有一个能自己跑起来的世界——有角色、有设定、有人发帖。每章都配一个能点的界面复刻，照着做就行。',
   'home.start': '从头开始读',
+  'home.resume': '接着上次读',
+  'home.time': '八章正文 · 大约一小时读完',
+  'home.free': '不必按顺序——想解决哪个问题就点哪章。',
   'home.chapters': '章节',
   'home.advanced': '读完之后',
 

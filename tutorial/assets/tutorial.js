@@ -60,9 +60,16 @@
 
     host.className = 't-header';
     host.innerHTML =
-      '<button class="ui-iconbtn t-burger" id="t-burger" aria-label="' + t('nav.open') + '" aria-expanded="false">' + icon('menu') + '</button>' +
-      '<a class="t-wordmark" href="' + hrefFor(CH.main[0]) + '">' +
-        '<span class="mark">N</span><span>' + t('site.wordmark') + '</span>' +
+      // 手册首页没有侧栏，汉堡就不该出现（点了什么也不会发生）
+      (document.getElementById('t-sidebar')
+        ? '<button class="ui-iconbtn t-burger" id="t-burger" aria-label="' + t('nav.open') + '" aria-expanded="false">' + icon('menu') + '</button>'
+        : '') +
+      // 字标点回项目主页（手册在站点的 tutorial/ 下，主页在上一级）。
+      // 指到 index.html 而不是目录：file:// 没有「目录默认找 index.html」这回事，
+      // 指目录的话，从硬盘打开时会看到一个文件夹列表。
+      '<a class="t-wordmark" href="' + tutorialRoot + '../index.html">' +
+        '<img class="mark" src="' + tutorialRoot + '../assets/logo.png" alt="" width="24" height="24" draggable="false">' +
+        '<span>' + t('site.wordmark') + '</span>' +
         '<span class="sub">' + t('site.name') + '</span>' +
       '</a>' +
       '<span class="t-header-spacer"></span>' +
@@ -204,6 +211,41 @@
     }
   }
 
+  // ---- 手册首页的章节卡 ----
+  // 先给一张地图（几章、每章讲什么、读到哪了），再让人进正文。
+  function renderIndexCards() {
+    var host = document.getElementById('t-chapter-grid');
+    if (!host) return;
+    var read = readSet();
+
+    function card(ch) {
+      var n = CH.numberOf(ch.key);
+      var isDone = read.indexOf(ch.key) !== -1;
+      // 只有序显示「序」；进阶章没有编号，留空（别把它们也标成序）。
+      var num = n ? String(n) : ch.preface ? t('nav.preface') : '';
+      return '<a class="t-card' + (isDone ? ' is-done' : '') + '" href="' + hrefFor(ch) + '">' +
+        '<span class="n">' + num +
+          (isDone ? '<span class="tick">' + icon('checkCircle') + '</span>' : '') + '</span>' +
+        '<span class="h">' + t('ch.' + ch.key + '.title') + (ch.star ? ' ★' : '') + '</span>' +
+        '<span class="d">' + t('ch.' + ch.key + '.desc') + '</span>' +
+        '</a>';
+    }
+
+    host.innerHTML =
+      '<div class="t-cards">' + CH.main.map(card).join('') + '</div>' +
+      '<div class="t-index-sep">' + t('nav.advanced') + '</div>' +
+      '<div class="t-cards">' + CH.advanced.map(card).join('') + '</div>';
+
+    // 「从头开始读 / 接着读」：读过就指向第一章没读完的
+    var cta = document.getElementById('t-start');
+    if (cta) {
+      var next = CH.all.filter(function (c) { return read.indexOf(c.key) === -1; })[0];
+      var resumed = next && next.key !== CH.main[0].key;
+      cta.href = hrefFor(next || CH.main[0]);
+      cta.textContent = resumed ? t('home.resume') : t('home.start');
+    }
+  }
+
   // ---- 上下章 ----
   function renderPager() {
     var host = document.getElementById('t-pager');
@@ -237,6 +279,14 @@
 
   // ---- 起 ----
   document.documentElement.setAttribute('lang', I18N.htmlLang);
+  // 站标由外壳注入，章节页不用各写一行。
+  // 注意别叫 icon——本文件上头的 var icon 是取 SVG 图标的函数，重名会把它盖掉、整个外壳挂掉。
+  if (!document.querySelector('link[rel="icon"]')) {
+    var iconLink = document.createElement('link');
+    iconLink.rel = 'icon';
+    iconLink.href = tutorialRoot + '../assets/logo.png';
+    document.head.appendChild(iconLink);
+  }
   // 背景层由外壳注入，章节页不用各写一遍（加一章少一件要记的事）。
   if (!document.querySelector('.t-bg')) {
     var bg = document.createElement('div');
@@ -246,6 +296,7 @@
   if (window.TUT_BG) void window.TUT_BG.apply();
   renderHeader();
   renderSidebar();
+  renderIndexCards();
   renderPager();
 
   window.addEventListener('resize', function () {

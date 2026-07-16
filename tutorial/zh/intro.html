@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>这程序由三部分组成 · 模拟器手册</title>
+<meta name="description" content="NeoSocialSim 上手手册：从零建起一个能自己跑起来的世界。">
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="../assets/theme-init.js"></script>
+</head>
+<body data-chapter="intro">
+<header id="t-header"></header>
+<div class="t-layout">
+<aside id="t-sidebar"></aside>
+<main class="t-main">
+
+  <div class="t-eyebrow">序</div>
+  <h1>这程序由三部分组成</h1>
+  <p class="t-lede">
+    在动手之前，先花两分钟弄清你面前是什么。后面每一步要改的东西，都能在这三部分里找到位置——
+    知道了位置，你就不会在十几个面板里迷路。
+  </p>
+
+  <h2>你要做的事，一句话</h2>
+
+  <p>
+    这个程序让你<strong>造一个社交网站，网站上的人是虚拟的</strong>。你写好他们是谁、什么脾气、在乎什么，
+    然后按下开始——他们自己发帖、互相回复、吵架、和好。你可以在旁边看，也可以自己注册个号下场跟他们聊。
+  </p>
+
+  <p>
+    所以你的工作不是"写内容"，而是<strong>搭一个会自己长出内容的地方</strong>。这份手册就是教你怎么搭。
+  </p>
+
+  <h2>三部分</h2>
+
+  <h3>一、社交网站</h3>
+  <p>
+    就是个仿 X（推特）的站点：能发帖、点赞、转发、关注、私信、发图。
+    它是这个世界的<strong>正面</strong>——虚拟角色发的帖出现在这里，你自己下场发的帖也出现在这里。两边走的是同一个入口，网站分不出谁是谁。
+  </p>
+  <p>
+    它内部又分两块：<strong>后端服务器</strong>（数据都存在它那，是一切的地基）和<strong>前端网站</strong>（浏览器里看到的界面）。
+    你在控制中心里会看到它们分开列着。
+  </p>
+
+  <h3>二、模拟器</h3>
+  <p>
+    推着虚拟角色动的那个程序。它<strong>单独跑</strong>，不停地问："现在几点了？谁该醒了？谁心情不好？谁该发条帖了？"
+    然后<strong>跟真人走同一个入口</strong>去发帖、点赞、回复。
+  </p>
+  <p>
+    这点很关键：模拟器没有后门。它对网站来说就是一群用户，跟你没两样。
+  </p>
+
+  <h3>三、编辑器</h3>
+  <p>
+    你现在打开的这个桌面程序，作者的工作台。世界怎么建、角色是谁、他们什么脾气——全在这里编。
+    它同时也是<strong>总控</strong>：上面那些程序的启动、停止，都在它的「主页」里点。
+  </p>
+  <p>
+    这份手册里的每一步，都是在编辑器里做的。
+  </p>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9.5 18h5M10 21h4M8 13.5a5 5 0 1 1 8 0c-.8 1-1.2 1.7-1.4 2.5h-5.2c-.2-.8-.6-1.5-1.4-2.5"/></svg>
+    <div>
+      <div class="t-note-title">为什么要分这么多个程序？</div>
+      <p>
+        因为要保证虚拟角色<strong>没有特权</strong>。如果模拟器能直接改数据库，它就能做出真人做不到的事，这个世界立刻就假了。
+        让它跟真人走同一个门，它能做的就恰好是一个用户能做的——这是整个项目的地基。
+      </p>
+    </div>
+  </div>
+
+  <h2>编辑器长什么样</h2>
+
+  <p>
+    编辑器左边是一条竖着的<strong>工作区栏</strong>，按你干活的顺序从上往下排：先起系统（主页），
+    看进度（世界总览），搭世界，建角色，预览，排程，观察。下面用分隔线隔开的是接入与调试用的。
+  </p>
+
+  <p>
+    每个工作区点进去，是已经给你排好的几栏面板——不用自己拼窗口。栏之间可以拖宽，
+    栏头的下拉可以换成别的面板。<strong>拖乱了不要紧</strong>，顶栏有「恢复默认布局」。
+  </p>
+
+  <div data-replica="control-center"></div>
+
+  <p>
+    上面这个就是编辑器的「主页」，能点。这份手册里所有带这种边框的都是界面复刻——<strong>可以随便点，
+    但它不连后端，点了不会真的启动什么，也不会存下来</strong>。用来对照你屏幕上的真界面。
+  </p>
+
+  <h2>接下来</h2>
+
+  <p>
+    我们会一起建一个叫「<strong>像素酒馆</strong>」的世界：一个几百人的中文游戏圈小社区，
+    里面有个不温不火的主播、一个爱晒手办的收藏宅、一个天天加班的上班族。这三个人会贯穿整份手册。
+  </p>
+
+  <p>八章，顺着做完，这个世界就活了。</p>
+
+  <div class="t-note t-note--good">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m8.2 12.3 2.6 2.6 5-5.4"/></svg>
+    <div>
+      <p style="margin:0">
+        左边侧栏会跟着你的阅读进度自动打钩，读到哪了一眼看得见。进度只存在你自己的浏览器里。
+      </p>
+    </div>
+  </div>
+
+  <nav id="t-pager"></nav>
+</main>
+</div>
+
+<script src="../assets/i18n.zh.js"></script>
+<script src="../assets/i18n.js"></script>
+<script src="../assets/chapters.js"></script>
+<script src="../assets/icons.js"></script>
+<script src="../assets/background.js"></script>
+<script src="../assets/tutorial.js"></script>
+<script src="../assets/panels.js"></script>
+</body>
+</html>

@@ -51,18 +51,17 @@ svg { width: 16px; height: 16px; flex: none; }
   backdrop-filter: blur(18px) saturate(1.2);
 }
 
-/* 字标：logo 图片 379KB 太重不内嵌，用排版做 */
+/* 字标：logo 图标 + 站名，点回项目主页 */
 .t-wordmark {
-  display: flex; align-items: baseline; gap: 7px;
+  display: flex; align-items: center; gap: 7px;
   font-weight: 680; font-size: 15px; letter-spacing: -0.01em;
   color: var(--text); text-decoration: none; white-space: nowrap;
 }
 .t-wordmark .mark {
-  display: inline-grid; place-items: center;
-  width: 24px; height: 24px; border-radius: var(--r-xs);
-  background: var(--grad-accent); color: var(--accent-ink);
-  font-size: 13px; font-weight: 800; transform: translateY(3px);
+  width: 24px; height: 24px; border-radius: var(--r-xs); flex: none;
+  transition: transform 0.4s var(--ease-spring);
 }
+.t-wordmark:hover .mark { transform: rotate(-8deg) scale(1.1); }
 .t-wordmark .sub {
   font-weight: 500; font-size: 12.5px; color: var(--text-dim);
   padding-left: 7px; border-left: 1px solid var(--border-2);
@@ -469,33 +468,104 @@ svg { width: 16px; height: 16px; flex: none; }
 .t-pager .name { font-size: 14px; font-weight: 620; }
 .t-pager .next { text-align: right; }
 
-/* ---------------- 落地页 ---------------- */
+/* ---------------- 手册首页 ----------------
+   先给一张地图再进正文：上来就是一篇长文，第一眼全是字，会劝退。 */
+
+.t-index { max-width: 1000px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 32px) 96px; }
+
+/* 首页的字直接落在背景图上（不像章节页有块玻璃兜着），得加一层罩子压住底图，
+   否则标题和说明会跟图搅在一起看不清。z-index 与 .t-bg 同级但在其后，故盖在它上面。 */
+.t-index::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--page) 82%, transparent) 0%,
+    color-mix(in oklab, var(--page) 62%, transparent) 46%,
+    color-mix(in oklab, var(--page) 74%, transparent) 100%);
+}
 
 .t-hero {
-  max-width: 760px; margin: 0 auto; padding: clamp(48px, 11vh, 104px) 24px 64px;
+  max-width: 720px; margin: 0 auto;
+  padding: clamp(44px, 10vh, 92px) 0 clamp(32px, 6vh, 56px);
   text-align: center;
 }
 .t-hero h1 {
-  font-size: clamp(32px, 6vw, 50px); line-height: 1.14; letter-spacing: -0.03em;
+  font-size: clamp(30px, 5.4vw, 46px); line-height: 1.14; letter-spacing: -0.03em;
   font-weight: 740; margin: 0 0 var(--s4);
+  animation: heroIn 0.7s var(--ease) both;
 }
-.t-hero p { font-size: 17px; color: var(--text-dim); margin: 0 0 var(--s5); }
-.t-hero-actions { display: flex; gap: var(--s3); justify-content: center; flex-wrap: wrap; }
+.t-hero p {
+  font-size: 16.5px; color: var(--text-dim); margin: 0 0 var(--s5);
+  animation: heroIn 0.7s var(--ease) 0.08s both;
+}
+.t-hero-actions {
+  display: flex; gap: var(--s3); justify-content: center; flex-wrap: wrap;
+  animation: heroIn 0.7s var(--ease) 0.16s both;
+}
+/* text-faint 是给实心面板调的，压在背景图上会糊掉——这行用 text-dim。 */
+.t-hero-meta {
+  font-size: 12.5px !important; color: var(--text-dim) !important;
+  margin: var(--s4) 0 0 !important;
+  animation: heroIn 0.7s var(--ease) 0.24s both;
+}
+@keyframes heroIn {
+  from { filter: blur(10px); opacity: 0; transform: translateY(12px); }
+  to { filter: blur(0); opacity: 1; transform: none; }
+}
+
+.t-index-sep {
+  display: flex; align-items: center; gap: var(--s3);
+  margin: var(--s6) 0 var(--s3);
+  font-size: 11px; font-weight: 640; letter-spacing: 0.08em;
+  color: var(--text-faint); text-transform: uppercase;
+}
+.t-index-sep::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 
 .t-cards {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: var(--s3); max-width: 900px; margin: 0 auto; padding: 0 24px 96px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(228px, 1fr));
+  gap: var(--s3);
 }
 .t-card {
-  display: block; padding: var(--s4); border-radius: var(--r-md);
-  border: 1px solid var(--border); background: var(--card);
+  display: flex; flex-direction: column;
+  padding: var(--s4); border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  backdrop-filter: blur(12px);
   text-decoration: none; color: var(--text);
-  transition: border-color 0.2s var(--ease), transform 0.2s var(--ease);
+  transition: border-color 0.22s var(--ease), transform 0.22s var(--ease), box-shadow 0.22s var(--ease);
+  animation: cardIn 0.6s var(--ease) both;
 }
-.t-card:hover { border-color: var(--accent); transform: translateY(-2px); }
-.t-card .n { font-family: var(--font-num); font-size: 11px; color: var(--accent); }
-.t-card .h { font-size: 14.5px; font-weight: 640; margin: 3px 0 4px; }
+.t-card:hover { border-color: var(--accent); transform: translateY(-3px); box-shadow: var(--shadow-md); }
+/* 卡片依次浮现，不要齐刷刷一整片 */
+.t-cards .t-card:nth-child(1) { animation-delay: 0.30s; }
+.t-cards .t-card:nth-child(2) { animation-delay: 0.36s; }
+.t-cards .t-card:nth-child(3) { animation-delay: 0.42s; }
+.t-cards .t-card:nth-child(4) { animation-delay: 0.48s; }
+.t-cards .t-card:nth-child(5) { animation-delay: 0.54s; }
+.t-cards .t-card:nth-child(6) { animation-delay: 0.60s; }
+.t-cards .t-card:nth-child(7) { animation-delay: 0.66s; }
+.t-cards .t-card:nth-child(8) { animation-delay: 0.72s; }
+.t-cards .t-card:nth-child(9) { animation-delay: 0.78s; }
+@keyframes cardIn {
+  from { filter: blur(8px); opacity: 0; transform: translateY(14px); }
+  to { filter: blur(0); opacity: 1; transform: none; }
+}
+
+.t-card .n {
+  display: flex; align-items: center; gap: 6px;
+  font-family: var(--font-num); font-size: 11px; color: var(--accent); font-weight: 700;
+}
+.t-card .n .tick { display: inline-flex; color: var(--good); }
+.t-card .n .tick svg { width: 13px; height: 13px; }
+.t-card .h { font-size: 14.5px; font-weight: 640; margin: 5px 0 5px; }
 .t-card .d { font-size: 12.5px; color: var(--text-dim); line-height: 1.6; }
+/* 读过的卡淡下去，让没读的显出来 */
+.t-card.is-done { opacity: 0.62; }
+.t-card.is-done:hover { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .t-hero h1, .t-hero p, .t-hero-actions, .t-hero-meta, .t-card { animation: none; }
+}
 
 /* ---------------- 窄屏 ---------------- */
 
