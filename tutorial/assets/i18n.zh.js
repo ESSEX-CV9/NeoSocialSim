@@ -60,6 +60,8 @@ window.TUT_MESSAGES.zh = {
 
   'ch.adv-content.title': '内容从哪来',
   'ch.adv-content.desc': '库存、批量生成、氛围号——世界大部分内容的产地。',
+  'ch.adv-topics.title': '话题',
+  'ch.adv-topics.desc': '大家在聊什么——决定了程序有什么可写。',
   'ch.adv-history.title': '铺一段历史',
   'ch.adv-history.desc': '新世界不必从空白开始。',
   'ch.adv-story.title': '排一段剧情',

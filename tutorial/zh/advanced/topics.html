@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>话题 · 模拟器手册</title>
+<link rel="stylesheet" href="../../assets/theme.css">
+<link rel="stylesheet" href="../../assets/tutorial.css">
+<script src="../../assets/theme-init.js"></script>
+</head>
+<body data-chapter="adv-topics">
+<header id="t-header"></header>
+<div class="t-layout">
+<aside id="t-sidebar"></aside>
+<main class="t-main">
+
+  <div class="t-eyebrow">进阶</div>
+  <h1>话题</h1>
+  <p class="t-lede">
+    上一章末尾说"库存空着八成是没话题"。这一章讲话题是什么、怎么建、建好之后程序拿它干嘛。
+  </p>
+
+  <h2>话题是什么</h2>
+
+  <p>
+    就是<strong>大家在聊什么</strong>。像素酒馆里大概是这几样：那个老游戏、手办晒柜、显示器和外设、
+    半夜加班。
+  </p>
+
+  <p>
+    对程序来说话题还多一层用处：<strong>它是"一次写一批"的题目</strong>。
+  </p>
+
+  <p>
+    程序要写一批内容之前，得先知道围绕什么写。它的任务是"围绕<em>手办晒柜</em>这个话题，
+    替这十几个人各写一条"。<strong>没有话题，这句任务就说不出口</strong>，一批也就无从写起。
+  </p>
+
+  <div class="t-note t-note--warn">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
+    <div>
+      <div class="t-note-title">所以话题不是装饰</div>
+      <p style="margin:0">
+        一个话题都没有的世界，会是这样：老陈（纯 LLM）自己想发什么发什么，还能动；
+        但加班小王和所有路人<strong>一句话都发不出来</strong>——他们的内容全靠一批一批写，
+        而程序没题目可写。<br>
+        时间线于是只剩老陈一个人在自言自语。
+      </p>
+    </div>
+  </div>
+
+  <h2>两种话题</h2>
+
+  <div class="t-table-wrap">
+  <table>
+    <thead><tr><th></th><th>是什么</th><th>例子</th><th>会消失吗</th></tr></thead>
+    <tbody>
+      <tr><td><strong>长期话题</strong></td><td>这个圈子一直在聊的日常题材</td><td>手办晒柜、那个老游戏</td><td>不会，一直在</td></tr>
+      <tr><td><strong>一时话题</strong></td><td>突然出的事，大家聊一阵</td><td>官方砍了个玩了三年的套路</td><td>会，热度退了就没人聊了</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>
+    建世界时你主要建长期话题——它们是这个社区的底色。一时话题多数是后来发生的事带出来的。
+  </p>
+
+  <h2>在哪建</h2>
+
+  <p>
+    <strong>搭世界</strong>工作区里的<strong>话题</strong>。长期和一时在一个列表里列出来，
+    一时话题旁边带着热度。
+  </p>
+
+  <h2>一个话题要写什么</h2>
+
+  <p>
+    最少只要一个名字就能建。但<strong>只给名字，写出来的东西会很水</strong>——
+    大模型对这个话题的全部了解就是那几个字，它只能写出谁都能写的空话。
+  </p>
+
+  <p>
+    所以话题下面可以写一份资料。除了"谁会聊"以外<strong>全都可选</strong>，写多少喂多少，
+    以后想起来再补也行。
+  </p>
+
+  <h3>1. 谁会聊（必填）</h3>
+
+  <p>
+    这是唯一必须写的。填的是一组词，比如 <code>手办</code> <code>收藏</code>。
+    账号档案里的兴趣、圈子标签跟这些词对得上，才有资格聊这个话题。
+  </p>
+
+  <div class="t-note t-note--crit">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
+    <div>
+      <p style="margin:0">
+        <strong>不填 = 谁都没资格聊 = 这个话题建了也不产内容。</strong><br>
+        这是最容易踩的空：话题建好了，摆在那，就是不出内容——回来看看这一栏是不是空的。
+      </p>
+    </div>
+  </div>
+
+  <h3>2. 背景介绍</h3>
+
+  <p>
+    一段话，把这个话题讲清楚：这是怎么回事、圈子现在什么状况、圈里人默认都知道什么、
+    最近气氛如何。
+  </p>
+
+  <p>差的写法：</p>
+
+  <blockquote style="margin:0 0 var(--s3);padding:10px 14px;border-left:3px solid var(--crit);background:var(--card);border-radius:var(--r-sm)">
+    <p style="margin:0">大家聊手办的话题。</p>
+  </blockquote>
+
+  <p>好的写法：</p>
+
+  <blockquote style="margin:0 0 var(--s4);padding:10px 14px;border-left:3px solid var(--good);background:var(--card);border-radius:var(--r-sm)">
+    <p style="margin:0">
+      像素酒馆里玩手办的大概二三十号人，大多是上班之后才有钱买的，所以对价格很敏感。
+      晒柜是最常见的帖子，但标价格会被说——大家心照不宣地只晒不谈钱。
+      灯光和摆位是永恒话题，有人专门研究，也有人觉得这帮人走火入魔。
+      盗版和二手是灰色地带，聊的时候都绕着走。
+    </p>
+  </blockquote>
+
+  <p>写得越具体，产出越像这个世界里的人说的话。</p>
+
+  <h3>3. 大家常聊的角度</h3>
+
+  <p>
+    这个话题下反复出现的几种帖子。每种写三样：<strong>叫什么、一般怎么聊、大概占多大比重</strong>。
+  </p>
+
+  <p>比如手办晒柜：</p>
+
+  <ul>
+    <li><strong>晒图</strong>（比重 4）：拍完发几张，配上灯光和摆位的说明；想被夸但不明说。</li>
+    <li><strong>问哪买</strong>（比重 2）：看到喜欢的问渠道、问价位；回答的人有热心的也有含糊的。</li>
+    <li><strong>吐槽</strong>（比重 1）：柜子不够、钱不够、老婆有意见。自嘲多于抱怨。</li>
+  </ul>
+
+  <p>
+    这一栏治的是"一批帖子全在聊同一件事"。写了比重，程序就知道十条里该有几条晒图、
+    几条问哪买。
+  </p>
+
+  <h3>4. 几种典型看法</h3>
+
+  <p>
+    同一个话题，不同的人看法不一样，聊法也不一样。这一栏把这几种人分别写出来，每种写满一块：
+  </p>
+
+  <ul>
+    <li>这种人怎么想、发帖什么口吻、爱说什么、绝不会说什么</li>
+    <li>对别的看法的人什么态度</li>
+    <li>大概占多少人</li>
+    <li>允许他们用哪几种态度（认真、支持、玩梗、嘲讽、敌意）</li>
+  </ul>
+
+  <p>比如「那个老游戏」下面：</p>
+
+  <blockquote style="margin:0 0 var(--s4);padding:10px 14px;border-left:3px solid var(--accent-2);background:var(--card);border-radius:var(--r-sm)">
+    <p style="margin:0 0 8px"><strong>老玩家</strong>（占 3，允许：认真 / 支持 / 中立）——
+      玩了很多年，对现在的样子有意见但还是在玩。爱回忆以前，说"当年怎样怎样"。
+      对新人客气，会认真答疑。</p>
+    <p style="margin:0 0 8px"><strong>看乐子的</strong>（占 2，允许：玩梗 / 中立）——
+      不太投入，就爱看这游戏出笑话。官方一出事就来一句"经典"。没恶意，就是欠。</p>
+    <p style="margin:0"><strong>劝退党</strong>（占 1，允许：认真 / 嘲讽 / 中立）——
+      "别玩了，早退坑早超生"。对还在玩的人一半调侃一半真心。</p>
+  </blockquote>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9.5 18h5M10 21h4M8 13.5a5 5 0 1 1 8 0c-.8 1-1.2 1.7-1.4 2.5h-5.2c-.2-.8-.6-1.5-1.4-2.5"/></svg>
+    <div>
+      <div class="t-note-title">大多数话题里没人吵架</div>
+      <p style="margin:0">
+        上面三种看法互相看不太顺眼，但谁也没骂谁——<strong>这是常态</strong>。
+        真实社区里绝大多数帖子是晒图、提问、安利、吐槽自己，不是对线。<br>
+        吵架的话题当然也有，写法一样，只是几种看法会对立起来、允许的态度里会出现"敌意"。
+        它是这套写法能表达的一种情况，不是默认情况。
+      </p>
+    </div>
+  </div>
+
+  <h3>5. 圈子说话的习惯</h3>
+
+  <p>
+    这个圈子特有的黑话、梗、口头禅、怎么称呼彼此。决定产出像不像圈内人。
+  </p>
+
+  <h3>6. 话题例帖</h3>
+
+  <p>
+    这个话题下典型帖子的实例，按角度或看法分组。
+  </p>
+
+  <p>
+    作用跟第 4 章角色的例帖库一样，分工不同：<strong>角色例帖定"这个人说话的声音"，
+    话题例帖定"这个圈子聊这件事的样子"</strong>。
+  </p>
+
+  <p>
+    这一栏特别值钱：写一批路人内容的时候，大模型<strong>看不到任何角色的例帖</strong>，
+    话题例帖是它唯一的语言样板。
+  </p>
+
+  <h2>指定某个人怎么聊</h2>
+
+  <p>
+    默认情况下，程序靠账号的圈子标签自动推断他跟话题的关系：自己圈子的话题友好聊、
+    对头圈子的话题来踩、沾边的算路人围观。
+  </p>
+
+  <p>推断有时候不对，或者你就是想定死。所以可以<strong>点名</strong>：</p>
+
+  <ul>
+    <li><strong>指定他持哪种看法</strong>——从你上面写的几种看法里选一个。</li>
+    <li><strong>指定他完全不聊这个话题</strong>。</li>
+  </ul>
+
+  <p>被点名的人有三个变化：</p>
+
+  <ul>
+    <li>不再走自动推断，照你规定的来</li>
+    <li>标签对不上也算有资格（<strong>你点名了就是资格</strong>）</li>
+    <li>排人的时候优先排他进去</li>
+  </ul>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 11v5.5M12 7.8v.2"/></svg>
+    <div>
+      <div class="t-note-title">管不到老陈</div>
+      <p style="margin:0">
+        指定看法对<strong>加班小王和路人</strong>是硬性的——程序分内容时直接照规定来。<br>
+        但老陈是纯 LLM，他的帖子是自己现场写的、不从库存里领，
+        所以指定看法管不到他写什么（那是他人设文件的事），只影响他写完之后被归到哪个话题名下。
+      </p>
+    </div>
+  </div>
+
+  <h2>一时话题怎么来</h2>
+
+  <p>两条路，都能用，写出来的是同一种东西。</p>
+
+  <h3>你自己建</h3>
+
+  <p>
+    在话题面板点新建，填名字、简介、热度，然后照上面那几栏把资料写上。
+  </p>
+
+  <h3>让程序建</h3>
+
+  <p>
+    去<strong>排程</strong>工作区的时间轴，点「排一段剧情」——后面「排一段剧情」那章专门讲这个按钮。
+  </p>
+
+  <p>
+    程序会派一个导演读一遍世界现状——谁最近在忙什么、有什么话题正热、谁跟谁有过节——
+    然后写出接下来该发生的事。<strong>如果那件事显然会被大家聊起来，它会顺手把话题也建出来</strong>，
+    而且是<strong>连整份资料一起建</strong>：背景、常聊的角度、几种看法带占比、谁会聊。
+  </p>
+
+  <p>
+    这样建出来的话题当场就能用，不用你补课。你随时可以在话题面板改它写的东西。
+  </p>
+
+  <div class="t-note t-note--good">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m8.2 12.3 2.6 2.6 5-5.4"/></svg>
+    <div>
+      <p style="margin:0">
+        两边写的是同一种文件，<strong>谁后改听谁的</strong>。程序建的你能改，你建的它不会动。
+      </p>
+    </div>
+  </div>
+
+  <h2>一时话题会自己凉</h2>
+
+  <p>建出来之后，不用你管，它自己会走完一生：</p>
+
+  <ol>
+    <li><strong>刚起来</strong>——有人开始聊</li>
+    <li><strong>正热</strong>——聊的人最多，这时候的帖子最容易被配上回复</li>
+    <li><strong>热度按世界时间往下掉</strong>——聊的人越来越少</li>
+    <li><strong>低到一定程度就退潮</strong>——没人再聊，剩下没发的内容也作废</li>
+  </ol>
+
+  <p>
+    这是对的：真实的热点就是这样，几天就过去了。
+  </p>
+
+  <div class="t-note t-note--warn">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
+    <div>
+      <div class="t-note-title">你建的一时话题也会凉</div>
+      <p style="margin:0">
+        想保住一个话题，去话题面板<strong>把热度拨上去</strong>——拨一次等于重新开始倒计时。
+        或者去<strong>调参</strong>面板把衰减调慢。<br>
+        导演也能把已经凉掉的话题<strong>复活</strong>（比如这事又有后续了）。
+      </p>
+    </div>
+  </div>
+
+  <p>长期话题不会凉，它们一直在。</p>
+
+  <h2>话题和帖子怎么对上</h2>
+
+  <p>
+    加班小王的帖子是照着话题写的，所以天生就知道属于哪个话题。
+  </p>
+
+  <p>
+    但老陈是自己想写什么写什么的，他不填表。所以他发完之后，
+    程序<strong>就近判断</strong>这条属于哪个话题：正文里出现了话题名、或者话题的关键词，
+    就归到那个话题下。都对不上，就归到他自己的主场话题。
+  </p>
+
+  <p>
+    这件事有实际影响：<strong>归对了话题，别人才可能来回他</strong>——
+    因为排回复的人是按话题挑的。
+  </p>
+
+  <h2>建世界时，话题该怎么起手</h2>
+
+  <ul>
+    <li><strong>先建三五个长期话题</strong>，覆盖这个社区日常聊的东西。</li>
+    <li><strong>每个都把"谁会聊"填上</strong>，不填等于没建。</li>
+    <li><strong>先写背景介绍就够开跑了</strong>，角度和看法可以之后补。</li>
+    <li><strong>跑一段，看产出</strong>——发现十条帖子全在聊同一件事，就去补"常聊的角度"；
+        发现大家口吻都一个样，就去补"话题例帖"。</li>
+  </ul>
+
+  <p>
+    跟前面几章一个道理：<strong>先写少，跑起来，看哪不对再回来补</strong>。
+    真跑出来的东西会告诉你缺什么，比凭空想准得多。
+  </p>
+
+  <nav id="t-pager"></nav>
+</main>
+</div>
+
+<script src="../../assets/i18n.zh.js"></script>
+<script src="../../assets/i18n.js"></script>
+<script src="../../assets/chapters.js"></script>
+<script src="../../assets/icons.js"></script>
+<script src="../../assets/background.js"></script>
+<script src="../../assets/tutorial.js"></script>
+<script src="../../assets/panels.js"></script>
+</body>
+</html>
