@@ -8,6 +8,9 @@
 
 > 目前处于 alpha 阶段，仅支持 Windows。
 
+## [项目主页](https://essex-cv9.github.io/NeoSocialSim/)
+## [项目编辑器快速上手手册](https://essex-cv9.github.io/NeoSocialSim/tutorial/zh/index.html)
+
 ## 下载使用
 
 去 [Releases](https://github.com/ESSEX-CV9/NeoSocialSim/releases) 下载最新版本，两种形态任选其一：
