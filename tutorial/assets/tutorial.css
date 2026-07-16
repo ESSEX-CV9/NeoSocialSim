@@ -8,6 +8,40 @@
 html { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 
+/* ---------------- 开场与转场（与项目主页同一套） ----------------
+   开场：一片"眼皮"掀开 + 内容由糊到清；离开本页时糊掉，跳转看起来像闭眼再睁眼。
+   注意：filter 会给 fixed 后代造包含块，而侧栏是 sticky、背景层是 fixed——
+   所以 .focus-in 跑完由脚本摘掉，不留残余的 filter。 */
+
+#blink {
+  position: fixed; inset: 0; z-index: 200; pointer-events: none;
+  background: var(--page);
+  animation: eyelid 0.85s var(--ease) forwards;
+}
+@keyframes eyelid {
+  0%   { clip-path: inset(0 0 0 0); }
+  45%  { clip-path: inset(0 0 0 0); }
+  100% { clip-path: inset(50% 0 50% 0); opacity: 0; }
+}
+
+.focus-in { animation: focusIn 0.9s var(--ease) both; }
+@keyframes focusIn {
+  0%   { filter: blur(18px); opacity: 0; transform: scale(1.02); }
+  60%  { filter: blur(3px); opacity: 1; }
+  100% { filter: blur(0); opacity: 1; transform: none; }
+}
+
+body.leaving { animation: focusOut 0.28s var(--ease) forwards; }
+@keyframes focusOut { to { filter: blur(16px); opacity: 0; transform: scale(0.99); } }
+
+/* 支持跨文档视图转场的浏览器直接接管，更顺 */
+@view-transition { navigation: auto; }
+
+@media (prefers-reduced-motion: reduce) {
+  #blink, .focus-in, body.leaving { animation: none !important; }
+  @view-transition { navigation: none; }
+}
+
 body {
   margin: 0;
   font-family: var(--font-ui);
@@ -51,21 +85,39 @@ svg { width: 16px; height: 16px; flex: none; }
   backdrop-filter: blur(18px) saturate(1.2);
 }
 
-/* 字标：logo 图标 + 站名，点回项目主页 */
+/* 字标两半各去各处：logo+站名 → 项目主页；「模拟器手册」→ 手册首页。 */
 .t-wordmark {
   display: flex; align-items: center; gap: 7px;
   font-weight: 680; font-size: 15px; letter-spacing: -0.01em;
-  color: var(--text); text-decoration: none; white-space: nowrap;
+  color: var(--text); white-space: nowrap;
+}
+.t-wordmark-main {
+  display: flex; align-items: center; gap: 7px;
+  color: var(--text); text-decoration: none;
 }
 .t-wordmark .mark {
   width: 24px; height: 24px; border-radius: var(--r-xs); flex: none;
   transition: transform 0.4s var(--ease-spring);
 }
-.t-wordmark:hover .mark { transform: rotate(-8deg) scale(1.1); }
+.t-wordmark-main:hover .mark { transform: rotate(-8deg) scale(1.1); }
 .t-wordmark .sub {
   font-weight: 500; font-size: 12.5px; color: var(--text-dim);
   padding-left: 7px; border-left: 1px solid var(--border-2);
+  text-decoration: none; transition: color 0.2s var(--ease);
 }
+.t-wordmark .sub:hover { color: var(--accent); }
+
+/* 侧栏顶上：回手册首页（那张章节地图） */
+.t-back {
+  display: inline-flex; align-items: center; gap: 5px;
+  margin-bottom: var(--s3); padding: 4px 8px 4px 5px;
+  border-radius: var(--r-sm);
+  color: var(--text-dim); text-decoration: none;
+  font-size: 12px; font-weight: 560;
+  transition: background 0.18s var(--ease), color 0.18s var(--ease);
+}
+.t-back:hover { background: var(--glass-2); color: var(--text); }
+.t-back svg { width: 14px; height: 14px; }
 
 .t-header-spacer { flex: 1; }
 .t-header-tools { display: flex; align-items: center; gap: var(--s2); }

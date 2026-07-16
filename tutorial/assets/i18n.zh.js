@@ -13,6 +13,7 @@ window.TUT_MESSAGES.zh = {
   'nav.progress.sub': '读完一章自动打钩。进度只存在你自己的浏览器里。',
   'nav.progress.count': '{done}/{total} 章',
   'nav.advanced': '进阶',
+  'nav.allChapters': '全部章节',
   'nav.preface': '序',
   'nav.prev': '上一章',
   'nav.next': '下一章',

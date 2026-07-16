@@ -64,14 +64,16 @@
       (document.getElementById('t-sidebar')
         ? '<button class="ui-iconbtn t-burger" id="t-burger" aria-label="' + t('nav.open') + '" aria-expanded="false">' + icon('menu') + '</button>'
         : '') +
-      // 字标点回项目主页（手册在站点的 tutorial/ 下，主页在上一级）。
-      // 指到 index.html 而不是目录：file:// 没有「目录默认找 index.html」这回事，
+      // 字标两半各去各处：logo 与站名回项目主页，「模拟器手册」回手册首页。
+      // 一律指到 index.html 而不是目录：file:// 没有「目录默认找 index.html」这回事，
       // 指目录的话，从硬盘打开时会看到一个文件夹列表。
-      '<a class="t-wordmark" href="' + tutorialRoot + '../index.html">' +
-        '<img class="mark" src="' + tutorialRoot + '../assets/logo.png" alt="" width="24" height="24" draggable="false">' +
-        '<span>' + t('site.wordmark') + '</span>' +
-        '<span class="sub">' + t('site.name') + '</span>' +
-      '</a>' +
+      '<span class="t-wordmark">' +
+        '<a class="t-wordmark-main" href="' + tutorialRoot + '../index.html">' +
+          '<img class="mark" src="' + tutorialRoot + '../assets/logo.png" alt="" width="24" height="24" draggable="false">' +
+          '<span>' + t('site.wordmark') + '</span>' +
+        '</a>' +
+        '<a class="sub" href="' + localeBase + 'index.html">' + t('site.name') + '</a>' +
+      '</span>' +
       '<span class="t-header-spacer"></span>' +
       '<span class="t-header-tools">' + langBtn +
         '<span class="t-pop-host">' +
@@ -177,6 +179,10 @@
 
     host.className = 't-sidebar' + (host.classList.contains('is-open') ? ' is-open' : '');
     host.innerHTML =
+      // 回手册首页（那张章节地图）——读到一半想看看还有什么章，从这走。
+      '<a class="t-back" href="' + localeBase + 'index.html">' +
+        icon('arrowLeft') + t('nav.allChapters') +
+      '</a>' +
       '<div class="t-progress-head">' +
         '<div class="t-progress-title">' + t('nav.progress.title') + ' · ' + t('nav.progress.count', { done: done, total: total }) + '</div>' +
         '<div class="t-progress-sub">' + t('nav.progress.sub') + '</div>' +
@@ -277,6 +283,47 @@
     }
   }
 
+  // ---- 开场与转场 ----
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function playIntro() {
+    if (reduceMotion) return;
+    // 眼皮：动完撤掉，否则会挡住整页的点击
+    var lid = document.createElement('div');
+    lid.id = 'blink';
+    document.body.appendChild(lid);
+    lid.addEventListener('animationend', function () { lid.remove(); });
+    setTimeout(function () { if (lid.parentNode) lid.remove(); }, 1400); // 动画没触发也兜住
+
+    // 内容由糊到清；跑完摘类，免得残留的 filter 影响侧栏 sticky
+    var host = document.querySelector('.t-layout') || document.querySelector('.t-index');
+    if (!host) return;
+    host.classList.add('focus-in');
+    host.addEventListener('animationend', function once(e) {
+      if (e.target !== host) return; // 别被子元素的动画误触
+      host.classList.remove('focus-in');
+      host.removeEventListener('animationend', once);
+    });
+  }
+
+  /** 站内跳转先"闭眼"。浏览器原生视图转场能接管时不做，免得两套打架。 */
+  function wireLeave() {
+    if (reduceMotion || document.startViewTransition) return;
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest('a');
+      if (!a) return;
+      var href = a.getAttribute('href') || '';
+      if (a.target === '_blank' || a.hasAttribute('download')) return;
+      if (!href || href.charAt(0) === '#') return;
+      if (/^(https?:)?\/\//.test(href) && a.origin !== location.origin) return; // 外链照旧
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+      e.preventDefault();
+      document.body.classList.add('leaving');
+      var to = a.href;
+      setTimeout(function () { location.href = to; }, 250);
+    });
+  }
+
   // ---- 起 ----
   document.documentElement.setAttribute('lang', I18N.htmlLang);
   // 站标由外壳注入，章节页不用各写一行。
@@ -298,6 +345,8 @@
   renderSidebar();
   renderIndexCards();
   renderPager();
+  playIntro();
+  wireLeave();
 
   window.addEventListener('resize', function () {
     if (window.innerWidth > 900) toggleSidebar(false);
