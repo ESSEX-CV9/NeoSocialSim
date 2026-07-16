@@ -71,6 +71,23 @@ body {
     var(--bg-image) center / cover no-repeat;
 }
 
+/* 手册首页把底图压得更狠：章节页的字有块玻璃兜着，首页的字直接落在图上。
+   这层罩子必须挂在 .t-bg（body 的直接子元素）上，不能挂在 .t-index 里——
+   开场动画给 .t-index 加了 filter，而 filter 会给 fixed 后代造包含块，
+   罩子会被缩进那个 1000px 的盒子里变成中间一条竖带，等动画结束才「啪」地铺满。 */
+body.t-index-page .t-bg[data-bg] {
+  background:
+    /* 首页专用的这层压在上面…… */
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--page) 78%, transparent) 0%,
+      color-mix(in oklab, var(--page) 58%, transparent) 46%,
+      color-mix(in oklab, var(--page) 72%, transparent) 100%),
+    /* ……再叠上章节页那层平铺的 34%，两层加起来才够压住底图 */
+    linear-gradient(color-mix(in oklab, var(--page) 34%, transparent), color-mix(in oklab, var(--page) 34%, transparent)),
+    var(--bg-image) center / cover no-repeat;
+}
+
 /* 图标兜底：不给尺寸的话 SVG 会按 flex 容器撑到巨大（页脚上下章的箭头即栽在这）。 */
 svg { width: 16px; height: 16px; flex: none; }
 
@@ -524,17 +541,6 @@ svg { width: 16px; height: 16px; flex: none; }
    先给一张地图再进正文：上来就是一篇长文，第一眼全是字，会劝退。 */
 
 .t-index { max-width: 1000px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 32px) 96px; }
-
-/* 首页的字直接落在背景图上（不像章节页有块玻璃兜着），得加一层罩子压住底图，
-   否则标题和说明会跟图搅在一起看不清。z-index 与 .t-bg 同级但在其后，故盖在它上面。 */
-.t-index::before {
-  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    color-mix(in oklab, var(--page) 82%, transparent) 0%,
-    color-mix(in oklab, var(--page) 62%, transparent) 46%,
-    color-mix(in oklab, var(--page) 74%, transparent) 100%);
-}
 
 .t-hero {
   max-width: 720px; margin: 0 auto;
