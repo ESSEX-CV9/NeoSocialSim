@@ -65,25 +65,19 @@ body {
   background: var(--canvas);
   pointer-events: none;
 }
+/* 有背景图时压两层暗罩再铺图：上面一层上深下浅的渐变 + 一层平铺的 34%。
+   两层加起来才压得住底图——首页的字直接落在图上，章节页的玻璃面板也因此更透亮好读。
+
+   这两层必须挂在 .t-bg（body 的直接子元素）上，不能挂进 .t-index / .t-layout 里：
+   开场动画给它们加了 filter，而 filter 会给 fixed 后代造包含块，罩子会被缩进那个
+   1000px 的盒子变成中间一条竖带，等动画结束才「啪」地铺满。 */
 .t-bg[data-bg] {
   background:
-    linear-gradient(color-mix(in oklab, var(--page) 34%, transparent), color-mix(in oklab, var(--page) 34%, transparent)),
-    var(--bg-image) center / cover no-repeat;
-}
-
-/* 手册首页把底图压得更狠：章节页的字有块玻璃兜着，首页的字直接落在图上。
-   这层罩子必须挂在 .t-bg（body 的直接子元素）上，不能挂在 .t-index 里——
-   开场动画给 .t-index 加了 filter，而 filter 会给 fixed 后代造包含块，
-   罩子会被缩进那个 1000px 的盒子里变成中间一条竖带，等动画结束才「啪」地铺满。 */
-body.t-index-page .t-bg[data-bg] {
-  background:
-    /* 首页专用的这层压在上面…… */
     linear-gradient(
       180deg,
       color-mix(in oklab, var(--page) 78%, transparent) 0%,
       color-mix(in oklab, var(--page) 58%, transparent) 46%,
       color-mix(in oklab, var(--page) 72%, transparent) 100%),
-    /* ……再叠上章节页那层平铺的 34%，两层加起来才够压住底图 */
     linear-gradient(color-mix(in oklab, var(--page) 34%, transparent), color-mix(in oklab, var(--page) 34%, transparent)),
     var(--bg-image) center / cover no-repeat;
 }
