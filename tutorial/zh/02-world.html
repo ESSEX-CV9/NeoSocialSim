@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>建一个世界 · 模拟器手册</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="../assets/theme-init.js"></script>
+</head>
+<body data-chapter="world">
+<header id="t-header"></header>
+<div class="t-layout">
+<aside id="t-sidebar"></aside>
+<main class="t-main">
+
+  <div class="t-eyebrow">第 2 章</div>
+  <h1>建一个世界</h1>
+  <p class="t-lede">
+    世界是装下一切的容器：账号、帖子、设定、时间，全都属于某一个世界。
+    先有它，后面才有地方放东西。
+  </p>
+
+  <h2>世界是什么</h2>
+
+  <p>
+    一个世界 = 一个独立的社交网站。它有自己的用户、自己的帖子、自己的时钟，
+    跟别的世界完全隔开——两个世界里可以各有一个叫 <code>@laochen_live</code> 的人，互不相干。
+  </p>
+
+  <p>
+    你可以建很多个世界，但<strong>同一时间只有一个是「活动世界」</strong>。
+    编辑器跟着活动世界走：你切到哪个，所有面板显示的就是哪个的数据。模拟器也跟着它走。
+  </p>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 4.5h6a2.5 2.5 0 0 1 2 2.5 2.5 2.5 0 0 1 2-2.5h6v13h-6a2.5 2.5 0 0 0-2 2 2.5 2.5 0 0 0-2-2H4zM12 7v12"/></svg>
+    <div>
+      <div class="t-note-title">世界在硬盘上就是一个文件夹</div>
+      <p style="margin:0">
+        <code>data/worlds/&lt;世界 id&gt;/</code> 底下装着这个世界的全部家当：数据库、媒体文件、设定文档、角色档案。
+        整个文件夹拷走就是整个世界拷走。
+      </p>
+    </div>
+  </div>
+
+  <h2>入口在哪</h2>
+
+  <p>
+    去工作区栏第二个——<strong>世界总览</strong>。中间那栏就是<strong>世界管理</strong>，
+    右上角有「新建世界」。
+  </p>
+
+  <div class="t-note t-note--warn">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
+    <div>
+      <p style="margin:0">
+        左边那栏「总览」的提示里写着让你去<strong>顶栏的世界菜单</strong>建世界——那是句过时的话，
+        顶栏已经没有那个菜单了。<strong>就用世界管理面板的「新建世界」</strong>。
+      </p>
+    </div>
+  </div>
+
+  <h2>动手：建「像素酒馆」</h2>
+
+  <p>点「新建世界」，填这几项：</p>
+
+  <div class="t-table-wrap">
+  <table>
+    <thead><tr><th>字段</th><th>填什么</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>世界 id</td><td><code>pixel-bar</code></td><td>英文小写、数字、连字符。<strong>它就是硬盘上的文件夹名，建完不能改。</strong></td></tr>
+      <tr><td>名称</td><td>像素酒馆</td><td>给人看的，随便改</td></tr>
+      <tr><td>简介</td><td>一个几百人的中文游戏圈小社区</td><td>可选</td></tr>
+      <tr><td>语言</td><td>中文</td><td>这个世界里的人默认说什么话</td></tr>
+      <tr><td>内容分级</td><td>安全</td><td>决定媒体搜索能搜到什么</td></tr>
+      <tr><td>历法标签</td><td>公元</td><td>可选。想做架空历法就填自己的纪元名</td></tr>
+      <tr><td>创建后立即激活</td><td>勾上</td><td>建完直接切过去，省一步</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>下面这个是能点的复刻，试试「新建世界」——把 id 故意填成大写或中文，看它怎么拦你：</p>
+
+  <div data-replica="world-manager" data-opts='{"empty":true}'></div>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 11v5.5M12 7.8v.2"/></svg>
+    <div>
+      <div class="t-note-title">列表行是「id 在上、名字在下」</div>
+      <p style="margin:0">
+        上面那行粗的是 id（<code>pixel-bar</code>），下面灰的才是名称（像素酒馆）。
+        因为 id 是它真正的身份，出问题时你要找的是 id。
+      </p>
+    </div>
+  </div>
+
+  <h2>关于时钟</h2>
+
+  <p>
+    每个世界有自己的时间，跟你的现实时间是两回事。新建的世界<strong>时钟是暂停的</strong>——
+    这是好事：接下来几章你要建设定、建角色，不希望时间在旁边流。
+  </p>
+
+  <p>
+    第 7 章我们会去控制台把它开起来，还能调流速——比如让世界里过一小时只等你现实里三分钟。
+  </p>
+
+  <h2>看看「世界总览」</h2>
+
+  <p>
+    切到世界总览的左栏，那是一份<strong>建构进度清单</strong>：创建世界、写世界设定、建至少一个角色、
+    备内容池底噪、自建变量、跑起模拟观察。
+  </p>
+
+  <p>
+    它不是让你手动打钩的——它<strong>直接去查这个世界的真实状态</strong>，你真建了角色它才打钩。
+    每项后面有「去做」，点了直接跳到该去的工作区。
+  </p>
+
+  <p>
+    这份手册剩下的章节，基本就是顺着这份清单走。<strong>现在第一项应该已经打钩了。</strong>
+  </p>
+
+  <div class="t-note t-note--good">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m8.2 12.3 2.6 2.6 5-5.4"/></svg>
+    <div>
+      <p style="margin:0">
+        清单里的「自建变量」标着<strong>可选</strong>——它不影响世界能不能跑。但那恰恰是这个程序最有意思的部分，
+        第 6 章专门讲它。
+      </p>
+    </div>
+  </div>
+
+  <h2>顺带一提：世界能打包带走</h2>
+
+  <p>
+    世界管理面板里那个「导入」，配的是活动世界行上的导出按钮。导出会得到一个 <code>.world</code> 文件，
+    整个世界打包在里面——换台电脑导入就能接着玩，也可以发给别人。
+  </p>
+
+  <nav id="t-pager"></nav>
+</main>
+</div>
+
+<script src="../assets/i18n.zh.js"></script>
+<script src="../assets/i18n.js"></script>
+<script src="../assets/chapters.js"></script>
+<script src="../assets/icons.js"></script>
+<script src="../assets/tutorial.js"></script>
+<script src="../assets/panels.js"></script>
+</body>
+</html>

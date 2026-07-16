@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>写世界设定 · 模拟器手册</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="../assets/theme-init.js"></script>
+</head>
+<body data-chapter="lore">
+<header id="t-header"></header>
+<div class="t-layout">
+<aside id="t-sidebar"></aside>
+<main class="t-main">
+
+  <div class="t-eyebrow">第 3 章</div>
+  <h1>写世界设定</h1>
+  <p class="t-lede">
+    设定文档是这个世界的常识库：这地方是什么样、大家在聊什么、有什么不成文的规矩。
+    角色写内容时会来查——查到了，他们说的话才像是同一个世界里的人说的。
+  </p>
+
+  <h2>为什么需要它</h2>
+
+  <p>
+    假设你不写任何设定，直接让一个「游戏主播」发帖。他会发什么？
+    大概是些放之四海而皆准的、谁都能说的话——因为他不知道自己在哪、周围是什么人、这里的人在乎什么。
+  </p>
+
+  <p>
+    设定文档就是补这块。它不规定谁该说什么，它只是<strong>把这个世界的常识摆在那</strong>，
+    角色写东西时按需来翻。
+  </p>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9.5 18h5M10 21h4M8 13.5a5 5 0 1 1 8 0c-.8 1-1.2 1.7-1.4 2.5h-5.2c-.2-.8-.6-1.5-1.4-2.5"/></svg>
+    <div>
+      <div class="t-note-title">设定是「世界的」，人设是「某个人的」</div>
+      <p style="margin:0">
+        别把角色的性格写进设定文档。这里写的是<strong>所有人都知道的事</strong>——
+        这社区多大、大家玩什么、什么行为会被喷。某个人自己的脾气，第 4 章写在他自己的档案里。
+      </p>
+    </div>
+  </div>
+
+  <h2>入口</h2>
+
+  <p>
+    工作区栏第三个——<strong>搭世界</strong>。这是个枢纽页，把所有「整个世界共享」的东西聚在一处：
+    设定文档、话题、内容池、派系、调参等等。点<strong>设定文档</strong>那块。
+  </p>
+
+  <h2>动手：给像素酒馆写三篇</h2>
+
+  <p>点「新建」，输文件名（会自动补 <code>.md</code>），可以填个子文件夹把它归类。</p>
+
+  <p>我们写三篇，够用了：</p>
+
+  <h3>1. 这个社区是什么.md</h3>
+  <pre><code># 像素酒馆
+
+一个几百人的中文游戏圈小社区。大家白天上班，晚上上线。
+
+没有大 V，最有名的也就是个几千粉的主播。人少，所以基本都眼熟，
+新人冒头会被注意到。</code></pre>
+
+  <h3>2. 背景/大家在玩什么.md</h3>
+  <pre><code># 在玩什么
+
+主要是几款老游戏，玩了很多年了。
+新游戏出了会有人开帖聊，但热度两三天就过，然后大家又滚回老坑。</code></pre>
+
+  <h3>3. 背景/不成文的规矩.md</h3>
+  <pre><code># 规矩
+
+- 晒收藏可以，标价格会被说
+- 吵架归吵架，不扒人现实身份
+- 半夜发帖没人理是常态，别当被针对了</code></pre>
+
+  <p>下面是能点的复刻——切「源码 / 分屏 / 预览」看看：</p>
+
+  <div data-replica="lore"></div>
+
+  <h2>写多细？</h2>
+
+  <p>
+    <strong>先写少。</strong>三五篇短的，比一篇两万字的世界百科有用得多。
+  </p>
+
+  <p>
+    原因很实在：角色写一条帖子时不会读完你所有设定，他只按需查几段。你写得越散、越具体，
+    他越容易查到有用的那段；你写成长篇宏大叙事，反而查不到重点。
+  </p>
+
+  <p>
+    等世界跑起来，你看到角色说了些不对味的话，<strong>再回来补那一条设定</strong>——
+    这比一开始就想全要高效。这个程序的用法就是这样：跑、看、调，来回几轮。
+  </p>
+
+  <h2>几个实用点</h2>
+
+  <ul>
+    <li><strong>左上角能全文搜索</strong>——篇数多了靠它找。</li>
+    <li><strong>文档之间能互相链接</strong>，右下角会显示「反向链接」，告诉你哪些文档指着这篇。</li>
+    <li><strong>子文件夹就是分组</strong>，在列表里会分块显示。</li>
+    <li>存的就是普通 <code>.md</code> 文件，在 <code>data/worlds/pixel-bar/lore/</code> 底下。你想用别的编辑器写也行。</li>
+  </ul>
+
+  <div class="t-note t-note--good">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m8.2 12.3 2.6 2.6 5-5.4"/></svg>
+    <div>
+      <p style="margin:0">
+        写完随便一篇，世界总览的「写世界设定」就打钩了。
+      </p>
+    </div>
+  </div>
+
+  <nav id="t-pager"></nav>
+</main>
+</div>
+
+<script src="../assets/i18n.zh.js"></script>
+<script src="../assets/i18n.js"></script>
+<script src="../assets/chapters.js"></script>
+<script src="../assets/icons.js"></script>
+<script src="../assets/tutorial.js"></script>
+<script src="../assets/panels.js"></script>
+</body>
+</html>

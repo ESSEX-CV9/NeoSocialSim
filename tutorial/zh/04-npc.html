@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>建第一个角色 · 模拟器手册</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="../assets/theme-init.js"></script>
+</head>
+<body data-chapter="npc">
+<header id="t-header"></header>
+<div class="t-layout">
+<aside id="t-sidebar"></aside>
+<main class="t-main">
+
+  <div class="t-eyebrow">第 4 章</div>
+  <h1>建第一个角色</h1>
+  <p class="t-lede">
+    现在给这个世界放个人进去。这一章建老陈——那个不温不火的游戏主播。
+  </p>
+
+  <h2>入口</h2>
+
+  <p>
+    工作区栏第四个——<strong>建角色</strong>。左边是账号列表，点「新建账号」。
+  </p>
+
+  <h2>动手：建 @laochen_live</h2>
+
+  <p>建号只要两个字段：</p>
+
+  <ul>
+    <li><strong>handle</strong>：<code>laochen_live</code>——就是 @ 后面那个，全站唯一</li>
+    <li><strong>昵称</strong>：老陈直播间——显示的名字，随时能改</li>
+  </ul>
+
+  <div class="t-note t-note--warn">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
+    <div>
+      <div class="t-note-title">名字要像真人，程序会拦你</div>
+      <p style="margin:0">
+        handle 里含 <code>bot</code>、<code>npc</code>、<code>sim</code>，或者是 <code>user001</code> 这种机械序号，会被<strong>直接拒绝</strong>。
+        因为这是个模拟真实社交网络的程序——真实网络里没人叫 <code>npc_003</code>。
+      </p>
+    </div>
+  </div>
+
+  <p>建完，右边出现五个页签。下面这个能点，切着看看：</p>
+
+  <div data-replica="npc"></div>
+
+  <h2>五个页签分别管什么</h2>
+
+  <h3>身份</h3>
+  <p>
+    他在网站上的门面：昵称、简介、头像、横幅、认证标。就是真人注册完会去填的那些。
+    <strong>这些是给别人看的</strong>，不影响他怎么想事情。
+  </p>
+
+  <h3>数值</h3>
+  <p>这页最重要的是<strong>驱动模式</strong>——决定这个角色的内容由谁产出：</p>
+
+  <div class="t-table-wrap">
+  <table>
+    <thead><tr><th>模式</th><th>怎么产内容</th><th>花不花钱</th><th>用在谁身上</th></tr></thead>
+    <tbody>
+      <tr><td><strong>纯 LLM</strong></td><td>大模型自己写，发不发、发什么、配不配图全归它</td><td>贵</td><td>主角。你真想看他说话的那几个</td></tr>
+      <tr><td><strong>半 LLM</strong></td><td>引擎决定「现在该发条什么样的」，大模型负责措辞</td><td>中</td><td>熟人。有存在感但不必事事自主</td></tr>
+      <tr><td><strong>纯模拟</strong></td><td>完全不调大模型，按模板拼句</td><td>不花钱</td><td>人口底噪。让世界不至于只有三个人</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>
+    老陈是主角，选<strong>纯 LLM</strong>。
+  </p>
+
+  <p>
+    这页还有兴趣（他关心什么话题）、圈子、发帖档位（话痨还是潜水）、关注名单等等。
+  </p>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 11v5.5M12 7.8v.2"/></svg>
+    <div>
+      <p style="margin:0">
+        <strong>没接大模型也能建纯 LLM 角色</strong>，只是他暂时不会说话。第 7 章我们先用纯模拟的角色把世界跑起来，
+        接大模型放在进阶章。
+      </p>
+    </div>
+  </div>
+
+  <h3>人设RP</h3>
+  <p>
+    他是谁、什么脾气、怎么说话。这页有两块：
+  </p>
+
+  <p>
+    <strong>人设</strong>——一段散文，写他这个人。别写成简历，写成你跟朋友介绍他时会说的话：
+  </p>
+
+  <pre><code>直播打游戏五年了，嘴碎，爱吐槽，但心不坏。
+粉丝三千出头，一直没火，自己也认了。
+被人怼会怼回去，但事后会觉得没必要。</code></pre>
+
+  <p>
+    <strong>例帖库</strong>——几条他真会发的帖子，按体裁分组（顶层帖 / 回复 / 私信…）。
+  </p>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9.5 18h5M10 21h4M8 13.5a5 5 0 1 1 8 0c-.8 1-1.2 1.7-1.4 2.5h-5.2c-.2-.8-.6-1.5-1.4-2.5"/></svg>
+    <div>
+      <div class="t-note-title">例帖比人设描述管用得多</div>
+      <p style="margin:0">
+        「嘴碎爱吐槽」是你的<strong>概括</strong>，模型得自己猜那是什么样。
+        但一条真实的<code>「又是被血月支配的一晚，第七次了，不打了」</code>——语气、长度、标不标点、用不用表情，全在里面了。
+        <strong>人设写三行，例帖写十条</strong>，比反过来强。
+      </p>
+    </div>
+  </div>
+
+  <h3>生活线</h3>
+  <p>
+    他这阵子在忙什么——最近换了新设备、在冲某个成就、跟谁闹了别扭。
+    写内容时会读，让他的帖子前后连得上，而不是每条都像刚出生。
+  </p>
+
+  <h3>媒体</h3>
+  <p>给他备的图。发帖配图时从这里挑。</p>
+
+  <h2>再建两个</h2>
+
+  <p>照同样的路子，把另外两个也建了——世界里只有一个人不成社区：</p>
+
+  <div class="t-table-wrap">
+  <table>
+    <thead><tr><th>handle</th><th>昵称</th><th>驱动模式</th><th>人设一句话</th></tr></thead>
+    <tbody>
+      <tr><td><code>mocha_figure</code></td><td>摩卡</td><td>半 LLM</td><td>手办收藏宅，晒柜狂魔，对灯光和摆位有执念</td></tr>
+      <tr><td><code>xiaowang_ot</code></td><td>加班小王</td><td>纯模拟</td><td>上班族玩家，十一点后才上线，话不多</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>
+    三个人、三种驱动模式——这正好是个能跑起来的最小社区：一个主角、一个熟人、一个底噪。
+  </p>
+
+  <div class="t-note t-note--good">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m8.2 12.3 2.6 2.6 5-5.4"/></svg>
+    <div>
+      <p style="margin:0">
+        建完一个，世界总览的「建至少一个角色」就打钩了。
+      </p>
+    </div>
+  </div>
+
+  <h2>顺带看一眼「社交图谱」</h2>
+
+  <p>
+    建角色工作区最右边那栏是社交图谱——谁关注谁，画成一张网。现在是三个孤零零的点，
+    因为还没人关注谁。等世界跑一阵，或者你在数值页填了关注名单，这张网才长出来。
+  </p>
+
+  <nav id="t-pager"></nav>
+</main>
+</div>
+
+<script src="../assets/i18n.zh.js"></script>
+<script src="../assets/i18n.js"></script>
+<script src="../assets/chapters.js"></script>
+<script src="../assets/icons.js"></script>
+<script src="../assets/tutorial.js"></script>
+<script src="../assets/panels.js"></script>
+</body>
+</html>

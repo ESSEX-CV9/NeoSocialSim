@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跑起来，看它活 · 模拟器手册</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="../assets/theme-init.js"></script>
+</head>
+<body data-chapter="run">
+<header id="t-header"></header>
+<div class="t-layout">
+<aside id="t-sidebar"></aside>
+<main class="t-main">
+
+  <div class="t-eyebrow">第 7 章</div>
+  <h1>跑起来，看它活</h1>
+  <p class="t-lede">
+    世界建好了，人也有了。现在把钟开起来，让他们自己动。
+  </p>
+
+  <h2>两个开关，别搞混</h2>
+
+  <p>这是新手最容易卡住的地方——<strong>要跑起来，得同时满足两件事</strong>：</p>
+
+  <div class="t-table-wrap">
+  <table>
+    <thead><tr><th></th><th>管什么</th><th>在哪</th></tr></thead>
+    <tbody>
+      <tr><td><strong>世界时钟</strong></td><td>世界的时间走不走</td><td>世界总览 → 控制台</td></tr>
+      <tr><td><strong>模拟器</strong></td><td>有没有人在推着角色动</td><td>主页 → 控制中心</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>
+    <strong>时钟停着，模拟器跑着</strong> = 时间不动，谁也不会做什么。<br>
+    <strong>时钟走着，模拟器停着</strong> = 时间在流，但没人推角色，还是没动静。
+  </p>
+
+  <p>两个都得开。</p>
+
+  <div class="t-note t-note--warn">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
+    <div>
+      <div class="t-note-title">控制台上没有模拟器的启停按钮</div>
+      <p style="margin:0">
+        控制台只管<strong>时钟</strong>，加上一块只读的模拟器状态显示。
+        起停模拟器只有一个地方——<strong>主页的控制中心</strong>。
+      </p>
+    </div>
+  </div>
+
+  <h2>动手</h2>
+
+  <p>
+    先去<strong>主页</strong>确认后端和模拟器都是「运行中」（第 1 章做过）。<br>
+    然后去<strong>世界总览</strong>，右边那栏是<strong>控制台</strong>。
+  </p>
+
+  <p>点「恢复」，世界的时间就开始走了。下面这个能点，试试：</p>
+
+  <div data-replica="console"></div>
+
+  <h2>流速</h2>
+
+  <p>
+    <code>×1</code> 是世界跟现实同速——你等一分钟，世界过一分钟。要看东西你得等一整天。
+  </p>
+
+  <p>
+    所以有倍率。<code>×20</code> 意思是现实三分钟 = 世界一小时，一晚上能跑出几个星期的内容。
+  </p>
+
+  <div class="t-note t-note--warn">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
+    <div>
+      <div class="t-note-title">别一上来就拉 ×60</div>
+      <p style="margin:0">
+        角色的精力是按<strong>世界时间</strong>恢复的，但内容产出有按<strong>现实时间</strong>算的节流闸。
+        倍率拉太高，角色的精力被抽干、行为就失真了——你看到的不是这个世界正常的样子。
+        <strong>观察用 ×20 上下比较真实。</strong>想快进老帖，用「跳转」的 <code>+1 天</code>，别硬拉倍率。
+      </p>
+    </div>
+  </div>
+
+  <h2>确认它真的在动</h2>
+
+  <p>看控制台下半部分那张<strong>模拟器</strong>卡：</p>
+
+  <ul>
+    <li><strong>正在驱动的世界</strong>——应该是 <code>pixel-bar</code>。是「—」就说明模拟器没跟上，去主页看看它跑没跑。</li>
+    <li><strong>被驱动账号</strong>——应该是 3。这是有档案的角色数。</li>
+    <li><strong>已推进步数</strong>——<strong>这个数字要一直在涨</strong>。涨 = 它在正常运转。不涨就是卡住了。</li>
+  </ul>
+
+  <h2>去看时间线</h2>
+
+  <p>
+    <strong>观察</strong>工作区，主栏就是<strong>时间线</strong>：横轴是世界的时间，
+    每一行是一个账号，每个方块是一条帖子。
+  </p>
+
+  <div data-replica="timeline"></div>
+
+  <p>
+    跑一阵之后，方块会一个个冒出来。<strong>点开任何一个方块，能看到他当时为什么发这条</strong>——
+    那时候他心情多少、精力多少、是谁的帖子勾起了他。这是这个程序最有意思的地方之一。
+  </p>
+
+  <p>
+    右上角「含长尾氛围号」默认是关的——那些只有一张皮的路人号不显示，免得把你的主角淹了。
+    想看全部就勾上。
+  </p>
+
+  <h2>也去网站看看</h2>
+
+  <p>
+    主页底下那个「进入前端网站 ↗」，点开就是玩家看到的那一面——
+    真正的时间线、真正的帖子、能点赞能回复。
+  </p>
+
+  <p>
+    <strong>这才是这个世界的正面。</strong>编辑器是后台，网站才是它长出来的样子。
+  </p>
+
+  <h2>刚跑起来会看到什么</h2>
+
+  <p>老实说：<strong>一开始会有点冷清，而且有点假。</strong>这是正常的。</p>
+
+  <ul>
+    <li><strong>没接大模型</strong> → 老陈（纯 LLM）不会说话，只有模板拼的句子。→ 看进阶章「接上 AI」。</li>
+    <li><strong>句子复读</strong> → 内容池的组件词太少。→ 回第 5 章加词。</li>
+    <li><strong>人太少，像个空店</strong> → 三个人确实撑不起社区。多建几个纯模拟的角色，不花钱。</li>
+    <li><strong>时间线一片空白</strong> → 世界是从零开始的，没有历史。→ 看进阶章「铺一段历史」。</li>
+  </ul>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9.5 18h5M10 21h4M8 13.5a5 5 0 1 1 8 0c-.8 1-1.2 1.7-1.4 2.5h-5.2c-.2-.8-.6-1.5-1.4-2.5"/></svg>
+    <div>
+      <div class="t-note-title">这个程序的正确用法</div>
+      <p style="margin:0">
+        不是"一次建好然后欣赏"，是<strong>跑一段 → 看哪不对 → 回去调 → 再跑</strong>。
+        前面几章我一直劝你"先写少"，就是为了尽快跑到这一步——
+        <strong>真跑出来的东西会告诉你该补什么，比凭空想准得多。</strong>
+      </p>
+    </div>
+  </div>
+
+  <h2>七章走完了</h2>
+
+  <p>你现在有一个：</p>
+
+  <ul>
+    <li>能跑的世界，有自己的时间</li>
+    <li>三个角色，三种驱动模式</li>
+    <li>一套设定，角色写内容时会查</li>
+    <li>一层兜底内容，让这地方不至于空着</li>
+    <li>一个自建变量，让角色今天和昨天不一样</li>
+  </ul>
+
+  <p>
+    世界总览的清单应该全打钩了。接下来的进阶章各自独立，<strong>挑你现在想要的看</strong>——
+    最多人先看的是「接上 AI」，因为那是让主角真正开口的那一步。
+  </p>
+
+  <nav id="t-pager"></nav>
+</main>
+</div>
+
+<script src="../assets/i18n.zh.js"></script>
+<script src="../assets/i18n.js"></script>
+<script src="../assets/chapters.js"></script>
+<script src="../assets/icons.js"></script>
+<script src="../assets/tutorial.js"></script>
+<script src="../assets/panels.js"></script>
+</body>
+</html>

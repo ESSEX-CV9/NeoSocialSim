@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>给角色装上会变的状态 · 模拟器手册</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="../assets/theme-init.js"></script>
+</head>
+<body data-chapter="variables">
+<header id="t-header"></header>
+<div class="t-layout">
+<aside id="t-sidebar"></aside>
+<main class="t-main">
+
+  <div class="t-eyebrow">第 6 章 ★</div>
+  <h1>给角色装上会变的状态</h1>
+  <p class="t-lede">
+    到这为止，老陈是个固定的人——你写死了他的性格，他每天都一样。
+    这一章让他<strong>今天和昨天不一样</strong>：心情会坏、精力会耗尽、对某个人的好感会涨。
+    这是整个程序最核心的机制。
+  </p>
+
+  <h2>问题在哪</h2>
+
+  <p>
+    人设是静态的。你写「嘴碎，爱吐槽，但心不坏」，他就永远嘴碎爱吐槽——
+    凌晨三点也嘴碎，刚被人怼完也心不坏。
+  </p>
+
+  <p>
+    真人不是这样。真人半夜发的帖跟中午发的不一样，被怼完的语气跟刚睡醒不一样。
+    <strong>差别不在他是谁，在他此刻处于什么状态。</strong>
+  </p>
+
+  <h2>变量就是这个"此刻的状态"</h2>
+
+  <p>
+    一个变量 = 一个会变的数（或一个会变的词），加上<strong>「它是多少时，该往人设里加什么话」</strong>。
+  </p>
+
+  <p>比如「心情」这个变量，范围 -100 到 100，你给它分几档：</p>
+
+  <div class="t-table-wrap">
+  <table>
+    <thead><tr><th>档</th><th>范围</th><th>这档的提示词</th></tr></thead>
+    <tbody>
+      <tr><td>低落</td><td>-100 ~ -40</td><td>你今天心情很差。话少，语气冲，别人说什么都懒得接。</td></tr>
+      <tr><td>平常</td><td>-40 ~ 30</td><td>（不写 = 这档不往人设里加话）</td></tr>
+      <tr><td>高兴</td><td>30 ~ 100</td><td>你今天心情很好。愿意多聊两句，看谁都顺眼。</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>
+    然后世界跑起来的时候：老陈的心情掉到 -60 了 → 引擎发现落在「低落」档 →
+    <strong>把那段话拼进他这次的人设卡</strong> → 大模型带着"你今天心情很差"去写这条帖。
+  </p>
+
+  <p>
+    他还是老陈，但今晚的老陈跟昨晚的老陈说话不一样了。
+  </p>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9.5 18h5M10 21h4M8 13.5a5 5 0 1 1 8 0c-.8 1-1.2 1.7-1.4 2.5h-5.2c-.2-.8-.6-1.5-1.4-2.5"/></svg>
+    <div>
+      <div class="t-note-title">一句话讲清这个机制</div>
+      <p style="margin:0">
+        变量是<strong>数字和话之间的翻译器</strong>。引擎那边好算的是数字（心情 -60），
+        大模型那边能读的是话（"你今天心情很差"）。分档提示词就是这两边的转换表。
+      </p>
+    </div>
+  </div>
+
+  <h2>面板</h2>
+
+  <p>
+    去<strong>建角色</strong>工作区，中间那栏就是<strong>变量</strong>。
+    左列是变量清单，分两组——<strong>本世界</strong>（你自建的）在上，<strong>内置</strong>在下。
+  </p>
+
+  <p>下面这个能点。<strong>拖「试一个值」那根滑杆</strong>，看绿框跟着跳到不同的档：</p>
+
+  <div data-replica="variables"></div>
+
+  <p>
+    那根滑杆就是这一章的全部：<strong>值 → 命中某一档 → 那一档的话进人设</strong>。绿框告诉你此刻命中的是哪档。
+  </p>
+
+  <h2>内置的 17 个变量</h2>
+
+  <p>程序自带 17 个，分三类。看清它们的区别很重要，因为<strong>类型决定了你能改什么</strong>：</p>
+
+  <h3>随世界运行（5 个）</h3>
+  <p>
+    <strong>心情、精力、自信、无聊、易燃度</strong>。
+  </p>
+  <p>
+    这些是<strong>真的会自己动</strong>的——发生了事就变（被夸了心情涨、熬夜了精力掉），
+    没事的时候慢慢回到基线（心情会平复，精力会恢复）。
+  </p>
+  <p>这类你能改范围、基线、怎么回落、以及分档提示词。</p>
+
+  <h3>档案算出（10 个）</h3>
+  <p>
+    <strong>好斗度、黑话浓度、自我评价、玻璃心、社交需求、找事倾向、耐心、站队倾向、守序度、善恶度</strong>。
+  </p>
+  <p>
+    这些不随世界跑，是<strong>从角色档案算出来的</strong>——他是那样的人，所以这个数是那个值。
+    面板会告诉你「这个变量的值来自角色设定」，数值要改去<strong>角色档案</strong>改，这里<strong>只能编辑提示词</strong>。
+  </p>
+
+  <h3>对某人（2 个）</h3>
+  <p>
+    <strong>好感、熟悉度</strong>。
+  </p>
+  <p>
+    这两个特殊：不是"老陈的好感是 50"，而是<strong>"老陈对摩卡的好感是 50"</strong>——
+    每一对人各有一份。所以老陈跟摩卡说话和跟小王说话，人设卡里加的话不一样。
+  </p>
+
+  <h2>看懂那行黄字</h2>
+
+  <p>
+    左列有些变量下面有黄字：<strong>「还有 2 档没写提示词」</strong>。
+  </p>
+
+  <p>
+    这不是错误，是提醒。<strong>没写提示词的档 = 值落在这里时不往人设加话</strong>。
+    很多时候这正是你要的——「心情平常」那档就该什么都不加，因为平常就是没什么好说的。
+  </p>
+
+  <p>
+    但如果一个变量<strong>一档都没写</strong>，面板会说「还没写提示词」，那这个变量目前
+    <strong>只驱动引擎、完全不影响角色说话</strong>。它还是有用（引擎拿它算行为），只是没接上语言那头。
+  </p>
+
+  <h2>动手：给像素酒馆加一个自己的变量</h2>
+
+  <p>
+    内置那 17 个是通用的。但每个世界都有自己特有的状态——这就是「自建变量」。
+  </p>
+
+  <p>
+    给像素酒馆加个<strong>「今天穿什么」</strong>。点左上「新建」：
+  </p>
+
+  <div class="t-table-wrap">
+  <table>
+    <thead><tr><th>填什么</th><th>值</th></tr></thead>
+    <tbody>
+      <tr><td>显示名</td><td>今天穿什么</td></tr>
+      <tr><td>类型</td><td><strong>文本型</strong>（不是数值——它的值是词，不是数）</td></tr>
+      <tr><td>候选值</td><td>睡衣 / 常服 / 出门装</td></tr>
+      <tr><td>初始值</td><td>留空 = 用第一个候选值</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>然后给需要的值写提示词——<strong>不必每个都写</strong>：</p>
+
+  <pre><code>睡衣   → 你现在穿着睡衣，刚从床上爬起来。
+常服   → （不写）
+出门装 → 你今天出了门，穿得整齐。</code></pre>
+
+  <p>
+    在上面那个面板的左列点「今天穿什么」看看——文本型变量长这样：不是分档梯子，
+    是<strong>一个值一段话</strong>。虚线框的就是还没写的。
+  </p>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 11v5.5M12 7.8v.2"/></svg>
+    <div>
+      <div class="t-note-title">文本型候选值可以留空</div>
+      <p style="margin:0">
+        一个候选值都不填 = 这是个<strong>开放文本</strong>，谁往里写什么都行。
+        适合"最近在忙什么"这种没法穷举的东西。
+      </p>
+    </div>
+  </div>
+
+  <h2>三个作用范围</h2>
+
+  <p>每个变量都能定它管谁——面板里的「适用范围」：</p>
+
+  <ul>
+    <li><strong>全部角色</strong>——这世界里人人都有</li>
+    <li><strong>指定名单</strong>——只有名单上的人有。比如「今天穿什么」也许只对会露脸的角色有意义</li>
+  </ul>
+
+  <p>
+    再往下还有一层：<strong>按角色定制</strong>。同一个变量，给某一个人单独改候选值、初始值或提示词，
+    只影响他一个。比如老陈的「心情低落」那档，你想给他写得更冲一点——就在这定制，不动别人的。
+  </p>
+
+  <h2>「AI 可调」是什么</h2>
+
+  <p>
+    数值型变量有个「AI 可调」开关。打开后，<strong>大模型写完内容可以回过头调这个数</strong>——
+    它刚写完一条被人怼的回复，可以顺手把心情往下压一格。
+  </p>
+
+  <p>
+    调多少不是它随便说的，你给它一把<strong>幅度梯子</strong>（比如"小幅 = 5、中幅 = 15、大幅 = 30"），
+    它只能按这个刻度调。这样它能表达"这事让我挺不爽"，但不能一步把心情打到 -100。
+  </p>
+
+  <h2>为什么这章是核心</h2>
+
+  <p>
+    因为<strong>它是"角色活着"和"角色是个模板"的分界线</strong>。
+  </p>
+
+  <p>
+    没有变量，你的角色是一段固定的人设描述，每次都拿同一段话去写内容——写十条帖也就是同一个人说十遍类似的话。
+  </p>
+
+  <p>
+    有了变量，同一个人设会因为此刻的状态被拼成<strong>不同的人设卡</strong>：
+    深夜+精力低+刚被怼 拼出来的老陈，和 下午+精力满+刚被夸 拼出来的老陈，是两种语气。
+    <strong>而这一切是世界跑出来的，不是你写出来的。</strong>
+  </p>
+
+  <div class="t-note t-note--good">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m8.2 12.3 2.6 2.6 5-5.4"/></svg>
+    <div>
+      <p style="margin:0">
+        建了一个自己的变量，世界总览的「自建变量」就打钩了——虽然它标着「可选」。
+      </p>
+    </div>
+  </div>
+
+  <h2>想直接看效果？</h2>
+
+  <p>
+    去<strong>预览</strong>工作区。那里能<strong>拨着变量看人设卡怎么变</strong>——
+    左边拖滑杆，右边实时显示拼出来的完整提示词。改完变量不确定对不对，来这看一眼最快。
+  </p>
+
+  <nav id="t-pager"></nav>
+</main>
+</div>
+
+<script src="../assets/i18n.zh.js"></script>
+<script src="../assets/i18n.js"></script>
+<script src="../assets/chapters.js"></script>
+<script src="../assets/icons.js"></script>
+<script src="../assets/tutorial.js"></script>
+<script src="../assets/panels.js"></script>
+</body>
+</html>

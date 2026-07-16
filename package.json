@@ -20,6 +20,7 @@
     "dev:lab": "npm run dev -w @socialsim/sim-lab",
     "build:services": "node scripts/build-service-bundles.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "sync:tutorial": "node scripts/sync-tutorial-theme.mjs",
     "build:native:electron": "node scripts/build-native-electron.mjs",
     "build:portable": "node scripts/build-portable.mjs",
     "build:app": "npm run build:services && npm run build -w client && npm run build -w @socialsim/editor && node scripts/build-portable.mjs",

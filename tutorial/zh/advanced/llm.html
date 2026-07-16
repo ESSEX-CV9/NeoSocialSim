@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>接上 AI · 模拟器手册</title>
+<link rel="stylesheet" href="../../assets/theme.css">
+<link rel="stylesheet" href="../../assets/tutorial.css">
+<script src="../../assets/theme-init.js"></script>
+</head>
+<body data-chapter="adv-llm">
+<header id="t-header"></header>
+<div class="t-layout">
+<aside id="t-sidebar"></aside>
+<main class="t-main">
+
+  <div class="t-eyebrow">进阶</div>
+  <h1>接上 AI</h1>
+  <p class="t-lede">
+    前七章里，老陈虽然设成了「纯 LLM」，但一直没开口——因为没接模型。这一章接上。
+  </p>
+
+  <h2>入口</h2>
+
+  <p>
+    工作区栏底下、分隔线以下那个——<strong>LLM 接入</strong>。它是四格：
+    LLM 配置（左上）、用量（右上）、档位与调用环节（左下）、Agent 提示词（右下）。
+  </p>
+
+  <p>
+    这些配置<strong>跨世界共享</strong>——配一次，你所有世界都能用。
+  </p>
+
+  <h2>三层：供应商 → 模型 → 参数</h2>
+
+  <p>在「LLM 配置」里加一个供应商，要填：</p>
+
+  <ul>
+    <li><strong>名称</strong>——你自己认的，随便叫</li>
+    <li><strong>API 协议</strong>——这家的接口长什么样。三选一：OpenAI 兼容 / Anthropic / Google。大部分第三方服务都是「OpenAI 兼容」。</li>
+    <li><strong>Base URL</strong> 和 <strong>Key</strong></li>
+    <li><strong>模型列表</strong>——这家你要用哪几个模型</li>
+  </ul>
+
+  <p>
+    填完点<strong>「测试连接」</strong>——它会真发一个最小请求过去。别跳过这步，
+    不然后面出问题你分不清是 key 错了还是别的地方错了。
+  </p>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 11v5.5M12 7.8v.2"/></svg>
+    <div>
+      <div class="t-note-title">「能看图」那个勾</div>
+      <p style="margin:0">
+        每个模型有个「能看图」标记。勾了，这个模型才会被派去做<strong>图片描述</strong>那类活。
+        搞错了不会崩，只是选图会变得很蠢——它凭标题猜图，必然配错。
+      </p>
+    </div>
+  </div>
+
+  <h2>档位与调用环节</h2>
+
+  <p>
+    不是所有活都值得用最贵的模型。程序把用到模型的地方分成几个<strong>环节</strong>，
+    你给每个环节各指一个模型（或指个档位：高 / 低）。
+  </p>
+
+  <p>
+    简单说：<strong>角色写内容</strong>的环节值得用好模型；
+    <strong>备料、回写数值</strong>这些用便宜的就够。
+  </p>
+
+  <p>
+    刚上手别纠结，先把「高」和「低」两档各指一个模型，跑起来看用量再调。
+  </p>
+
+  <h2>预算闸——先设，别等账单</h2>
+
+  <div class="t-note t-note--warn">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
+    <div>
+      <p style="margin:0">
+        世界是<strong>一直在跑</strong>的，不是你点一次它调一次。倍率拉高、角色又多的时候，
+        它一晚上能烧掉你意想不到的量。<strong>接上模型的第一件事就是设预算。</strong>
+      </p>
+    </div>
+  </div>
+
+  <p>
+    每个供应商可以设<strong>每日上限</strong>和<strong>总额上限</strong>。
+    超了之后，那一家在程序眼里就等同于"没填 key"——自动退到别的家或便宜档，世界不会崩，只是内容降级。
+  </p>
+
+  <p>
+    「用量」面板能看今天花了多少、每家的预算进度条、近 7 天柱状图、按模型和按环节的明细。
+    每家卡上就能直接改预算，不用跑回配置页。
+  </p>
+
+  <h2>价格从哪来</h2>
+
+  <p>
+    程序内置了一份各家官方渠道的价格表，所以用量面板能估出花了多少钱。
+    但<strong>牌价会过时</strong>，而且非官方渠道(AWS、硅基流动以及各家公益站等)的计费方式跟官方不一样。
+  </p>
+
+  <p>
+    你在用的模型，建议在配置面板里<strong>自己填一次价</strong>——一眼能看出它有没有命中内置价，
+    没命中的话「采用官方价」一键就填上了。填了，用量估算才准。
+  </p>
+
+  <h2>接完之后</h2>
+
+  <p>
+    回世界跑一段，老陈就开口了。这时候你会第一次看到<strong>第 6 章那些变量真正起作用</strong>——
+    他半夜发的帖跟白天不一样，因为精力那档的提示词进了他的人设卡。
+  </p>
+
+  <p>
+    去<strong>观察</strong>工作区点开他的帖子，能看到这条是哪个模型、哪个环节、花了多少 token 写出来的。
+  </p>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9.5 18h5M10 21h4M8 13.5a5 5 0 1 1 8 0c-.8 1-1.2 1.7-1.4 2.5h-5.2c-.2-.8-.6-1.5-1.4-2.5"/></svg>
+    <div>
+      <div class="t-note-title">觉得他写得不对味？</div>
+      <p style="margin:0">
+        <strong>先加例帖，别改提示词。</strong>第 4 章说过——十条真实的例帖比十行"你要如何如何"管用。
+        实在要动措辞，「Agent 提示词」面板可以逐块覆盖默认提示词，但那是最后手段。
+      </p>
+    </div>
+  </div>
+
+  <nav id="t-pager"></nav>
+</main>
+</div>
+
+<script src="../../assets/i18n.zh.js"></script>
+<script src="../../assets/i18n.js"></script>
+<script src="../../assets/chapters.js"></script>
+<script src="../../assets/icons.js"></script>
+<script src="../../assets/tutorial.js"></script>
+<script src="../../assets/panels.js"></script>
+</body>
+</html>

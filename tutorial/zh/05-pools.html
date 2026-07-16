@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>备内容池底噪 · 模拟器手册</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="../assets/theme-init.js"></script>
+</head>
+<body data-chapter="pools">
+<header id="t-header"></header>
+<div class="t-layout">
+<aside id="t-sidebar"></aside>
+<main class="t-main">
+
+  <div class="t-eyebrow">第 5 章</div>
+  <h1>备内容池底噪</h1>
+  <p class="t-lede">
+    不是所有帖子都值得花钱让大模型写。内容池是最廉价的那一层——按模板拼句，零成本，
+    用来填满时间线上那些"有人说了句话但不重要"的位置。
+  </p>
+
+  <h2>为什么要有这层</h2>
+
+  <p>
+    真实的社交网站里，绝大部分内容是<strong>没人在意的</strong>。刷时间线时你眼睛扫过去的九成帖子，
+    看完就忘了——但它们必须在那，不然那地方看着就不像个活的社区，像个只有三个人的聊天室。
+  </p>
+
+  <p>
+    让大模型去写这些帖子，钱烧得冤。所以有内容池：<strong>用模板拼出这些无关紧要的话</strong>，
+    把钱省给真正重要的内容。
+  </p>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9.5 18h5M10 21h4M8 13.5a5 5 0 1 1 8 0c-.8 1-1.2 1.7-1.4 2.5h-5.2c-.2-.8-.6-1.5-1.4-2.5"/></svg>
+    <div>
+      <div class="t-note-title">它还是兜底</div>
+      <p style="margin:0">
+        大模型没接、超预算了、调用失败了——内容池顶上，世界不会因此停摆。
+        这也是为什么<strong>它是必做项</strong>，哪怕你打算全用大模型。
+      </p>
+    </div>
+  </div>
+
+  <h2>三层：组件 → 语法 → 池</h2>
+
+  <p>入口在<strong>搭世界</strong>枢纽里的「内容池」。面板顶上有三个页签，这是三层，从下往上搭：</p>
+
+  <h3>组件 = 可替换的词库</h3>
+  <p>一堆同类的词，随便挑一个用。比如：</p>
+  <pre><code>语气词：  哈哈 / 草 / 服了 / 绷不住了
+游戏名：  那个老游戏 / 新出的那个 / 我那个本命
+时间词：  刚刚 / 昨晚 / 今天下午</code></pre>
+
+  <h3>语法 = 句子骨架</h3>
+  <p>一个句子，中间留槽，槽里填组件名：</p>
+  <pre><code>{时间词}又打了两把{游戏名}，{语气词}</code></pre>
+  <p>拼出来就是「昨晚又打了两把那个老游戏，草」「刚刚又打了两把新出的那个，服了」……</p>
+
+  <h3>池 = 按维度组合的成品袋</h3>
+  <p>
+    把几条语法装一起，贴上标签说明这袋子是干嘛的——比如「体裁=顶层帖、语气=随意」。
+    引擎要一条随口水贴时，就来这个袋子里摸一条。
+  </p>
+
+  <p>下面能点，切三个页签看看它们的关系：</p>
+
+  <div data-replica="pools"></div>
+
+  <h2>「全局」和「世界」两层</h2>
+
+  <p>
+    编辑器里每一项都能选<strong>所在层</strong>：
+  </p>
+
+  <ul>
+    <li><strong>全局</strong>——所有世界共享。像「语气词」这种通用东西放这，建新世界不用重写。</li>
+    <li><strong>世界</strong>——只属于像素酒馆。跟这个社区特有的东西放这。</li>
+  </ul>
+
+  <p>
+    列表里全局的条目会标个「全局」小标。改全局的东西会影响你所有世界，改之前看一眼标。
+  </p>
+
+  <h2>动手：够用就行</h2>
+
+  <p>
+    <strong>别在这一章花太多时间。</strong>建两三个组件、一两条语法、一个池，让世界总览打上钩就够了。
+  </p>
+
+  <p>
+    理由跟设定文档一样：等世界跑起来，你会看到时间线上那些拼出来的句子——
+    哪句假、哪句复读，一眼就看出来了，<strong>那时候回来补比现在凭空想高效得多</strong>。
+  </p>
+
+  <div class="t-note t-note--warn">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
+    <div>
+      <div class="t-note-title">最容易翻车的地方：复读</div>
+      <p style="margin:0">
+        组件里的词太少，拼出来的句子就那么几种，刷两页就看见重复的了。
+        <strong>宁可少几条语法，也要让每个组件里的词多一些</strong>——组合数是乘出来的，
+        三个组件各 10 个词，就是一千种。
+      </p>
+    </div>
+  </div>
+
+  <h2>底噪归谁说</h2>
+
+  <p>
+    你可能会问：这些拼出来的句子，是谁发的？
+  </p>
+
+  <p>
+    主要是<strong>纯模拟</strong>的角色——像加班小王。另外世界跑起来后，程序还会按需现造一些"路人号"，
+    他们只有一张皮（头像、昵称、handle），没有内心，专门负责让这地方看着人多。
+  </p>
+
+  <p>
+    你的主角（纯 LLM）<strong>完全不碰内容池</strong>——他说的每句话都是自己写的。这是分工：
+    钱花在你真正在意的那几个人身上。
+  </p>
+
+  <nav id="t-pager"></nav>
+</main>
+</div>
+
+<script src="../assets/i18n.zh.js"></script>
+<script src="../assets/i18n.js"></script>
+<script src="../assets/chapters.js"></script>
+<script src="../assets/icons.js"></script>
+<script src="../assets/tutorial.js"></script>
+<script src="../assets/panels.js"></script>
+</body>
+</html>

@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>看懂观察面 · 模拟器手册</title>
+<link rel="stylesheet" href="../../assets/theme.css">
+<link rel="stylesheet" href="../../assets/tutorial.css">
+<script src="../../assets/theme-init.js"></script>
+</head>
+<body data-chapter="adv-observe">
+<header id="t-header"></header>
+<div class="t-layout">
+<aside id="t-sidebar"></aside>
+<main class="t-main">
+
+  <div class="t-eyebrow">进阶</div>
+  <h1>看懂观察面</h1>
+  <p class="t-lede">
+    世界跑起来之后，你早晚会问一句："他<strong>为什么</strong>发这条？"
+    这一章讲怎么找答案。
+  </p>
+
+  <h2>观察工作区</h2>
+
+  <p>四栏，各管一件事：</p>
+
+  <div class="t-table-wrap">
+  <table>
+    <thead><tr><th>栏</th><th>回答什么问题</th></tr></thead>
+    <tbody>
+      <tr><td><strong>时间轴</strong></td><td>谁在什么时候说了什么</td></tr>
+      <tr><td><strong>账号列表</strong></td><td>这世界里都有谁（含现造的路人号）</td></tr>
+      <tr><td><strong>库存</strong></td><td>预生成的内容还剩多少没用</td></tr>
+      <tr><td><strong>数据统计</strong></td><td>这世界的体量：多少号、多少帖、多少互动</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>点开一个方块</h2>
+
+  <p>
+    时间轴上每个方块是一条帖子。<strong>点开它，就是"为什么"的答案</strong>——
+    他当时心情多少、精力多少、是谁的帖勾起了他、走的哪条路径产出的。
+  </p>
+
+  <div data-replica="timeline"></div>
+
+  <p>
+    这是你调世界最主要的工具。看到一条不对味的帖，别急着改人设——先点开看它是怎么来的。
+    多半你会发现问题在别处：可能是某个变量的档没写提示词，可能是他压根没读到该读的设定。
+  </p>
+
+  <h2>Agent 记录</h2>
+
+  <p>
+    接了大模型之后，每次调用都有记录：<strong>喂进去的完整提示词、它的回复、调了什么工具、花了多少</strong>。
+  </p>
+
+  <p>
+    这是最硬的证据。你觉得"他不该这么说"的时候，去看那次调用的提示词——
+    通常你会发现，<strong>换你是那个模型，读了那段提示词，你也会那么说</strong>。问题在输入，不在模型。
+  </p>
+
+  <h2>提示词预览——不用跑就能看</h2>
+
+  <p>
+    <strong>预览</strong>工作区。这里能<strong>拨着变量看人设卡怎么变</strong>：
+    左边拖滑杆（心情 -60、精力 20…），右边实时显示拼出来的完整提示词。
+  </p>
+
+  <p>
+    改完第 6 章那些变量，来这看一眼最快——不用等世界真跑到那个状态。
+  </p>
+
+  <h2>社交图谱</h2>
+
+  <p>
+    <strong>建角色</strong>工作区最右栏。谁关注谁，画成一张网。
+  </p>
+
+  <ul>
+    <li>点越大 = 粉丝越多</li>
+    <li>蓝点是虚拟角色，绿点是真人</li>
+    <li>边越粗 = 这两人互动越密</li>
+    <li>点一个点，左边的角色编辑器跟着跳过去</li>
+  </ul>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9.5 18h5M10 21h4M8 13.5a5 5 0 1 1 8 0c-.8 1-1.2 1.7-1.4 2.5h-5.2c-.2-.8-.6-1.5-1.4-2.5"/></svg>
+    <div>
+      <div class="t-note-title">互动密 ≠ 关系好</div>
+      <p style="margin:0">
+        最粗的那条边可能是<strong>两个天天吵架的人</strong>。图谱显示的是"多常打交道"，
+        不是"关系好不好"。要看关系好不好，去看他俩的「好感」变量。
+      </p>
+    </div>
+  </div>
+
+  <h2>数据统计</h2>
+
+  <p>
+    账号数、帖子数、互动数、时间跨度、各种 Top 榜。
+  </p>
+
+  <p>
+    最有用的看法是<strong>看比例</strong>：如果 90% 的帖子来自 3 个号，那这世界的人口结构就不对——
+    真实社区是长尾的，绝大多数人很少发言。
+  </p>
+
+  <h2>库存</h2>
+
+  <p>
+    程序会<strong>提前批量生成</strong>一些内容存着（一次调用产一批，比一条一调便宜得多），
+    到该发的时候拿出来用。这栏就是看这个仓库。
+  </p>
+
+  <p>
+    库存见底了，说明世界跑得比补货快，时间线会开始变稀。
+    某条内容你觉得不错但已经用过了，可以让它「强制再次使用」。
+  </p>
+
+  <h2>调世界的正确顺序</h2>
+
+  <p>看到不对劲的东西，按这个顺序查：</p>
+
+  <ol>
+    <li><strong>点开那条帖</strong>，看它当时是什么状态、走的哪条路径</li>
+    <li><strong>看 Agent 记录</strong>，读喂进去的提示词——十有八九答案在这</li>
+    <li><strong>去预览面板</strong>，拨到那个状态，看人设卡拼出来长什么样</li>
+    <li>确定是哪一块的问题，<strong>再回去改那一块</strong>——设定、例帖、变量分档、还是内容池</li>
+  </ol>
+
+  <div class="t-note t-note--good">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m8.2 12.3 2.6 2.6 5-5.4"/></svg>
+    <div>
+      <p style="margin:0">
+        <strong>别跳过第 1、2 步直接改。</strong>凭感觉改人设是最常见的弯路——
+        很多时候人设根本没问题，是别的地方漏了。
+      </p>
+    </div>
+  </div>
+
+  <h2>手册到这就完了</h2>
+
+  <p>
+    剩下的事没法写成教程了：<strong>去跑，去看，去调。</strong>
+    这个程序的乐趣本来就在这——你搭好一个地方，然后看它长出你没预料到的东西。
+  </p>
+
+  <nav id="t-pager"></nav>
+</main>
+</div>
+
+<script src="../../assets/i18n.zh.js"></script>
+<script src="../../assets/i18n.js"></script>
+<script src="../../assets/chapters.js"></script>
+<script src="../../assets/icons.js"></script>
+<script src="../../assets/tutorial.js"></script>
+<script src="../../assets/panels.js"></script>
+</body>
+</html>

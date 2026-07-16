@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>排一段剧情 · 模拟器手册</title>
+<link rel="stylesheet" href="../../assets/theme.css">
+<link rel="stylesheet" href="../../assets/tutorial.css">
+<script src="../../assets/theme-init.js"></script>
+</head>
+<body data-chapter="adv-story">
+<header id="t-header"></header>
+<div class="t-layout">
+<aside id="t-sidebar"></aside>
+<main class="t-main">
+
+  <div class="t-eyebrow">进阶</div>
+  <h1>排一段剧情</h1>
+  <p class="t-lede">
+    角色会自己发帖聊天，但世界里不会自己"出事"。这一章讲怎么让事情发生——
+    以及怎么让它发生得<strong>不像你安排的</strong>。
+  </p>
+
+  <h2>先说清楚：你不是在写剧本</h2>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9.5 18h5M10 21h4M8 13.5a5 5 0 1 1 8 0c-.8 1-1.2 1.7-1.4 2.5h-5.2c-.2-.8-.6-1.5-1.4-2.5"/></svg>
+    <div>
+      <p style="margin:0">
+        你写的是<strong>「发生了什么事」</strong>，不是「谁该说什么」。
+        事情摆在那，角色<strong>各自按自己的性格去反应</strong>——这才是你想看的东西。
+        如果你连反应都写了，那就是你在自己写小说，模拟器没参与。
+      </p>
+    </div>
+  </div>
+
+  <h2>旁白</h2>
+
+  <p>
+    <strong>排程</strong>工作区的时间轴，可以切到剧情维度。在那写<strong>旁白</strong>：
+    某个时刻，世界上发生了某件事。
+  </p>
+
+  <p>比如给像素酒馆写一条：</p>
+
+  <pre><code>3 月 20 日晚上八点——
+那款老游戏突然更新，把大家玩了三年的一个套路砍了。
+公告发得很随便，没有补偿。</code></pre>
+
+  <p>
+    然后角色们会各自反应：老陈可能开直播骂一小时，摩卡可能无所谓（他玩的不是这个），
+    加班小王可能明天才发现。<strong>这些不是你写的。</strong>
+  </p>
+
+  <h2>预埋</h2>
+
+  <p>
+    旁白可以写在<strong>未来</strong>。写好放那，到点自动生效。
+  </p>
+
+  <p>
+    重要的是：<strong>没到点之前，角色完全看不见它</strong>。你可以提前一个月把事排好，
+    角色不会未卜先知。
+  </p>
+
+  <h2>剧情推演——让程序当导演</h2>
+
+  <p>
+    时间轴上有个「排一段剧情」。点它，程序会派一个<strong>导演</strong>去看这个世界的现状——
+    谁最近在忙什么、有什么话题正热、谁跟谁有过节——然后<strong>自己写出接下来该发生的事</strong>。
+  </p>
+
+  <p>
+    它写的旁白会打个标记（时间轴上有个 ✦ 徽章），你随时能改能删。
+    值得上热搜的事，它还会顺手建成一个话题。
+  </p>
+
+  <p>
+    你可以给它一句<strong>引导语</strong>——"最近太平了，来点事"、"让老陈和摩卡有点摩擦"——
+    它按这个方向编，但具体怎么编归它。
+  </p>
+
+  <h2>自动导演</h2>
+
+  <p>
+    上面那个是手动点一次跑一次。<strong>自动导演</strong>是让它<strong>自己定期跑</strong>——
+    时间轴剧情维度的左栏能开。
+  </p>
+
+  <p>
+    开了之后，它会隔一段世界时间自己醒一次，看看世界闷不闷，该出事就出事。
+    你可以给它写一句长期<strong>方针</strong>，比如"这个社区整体是平和的，别老是撕逼"。
+  </p>
+
+  <div class="t-note t-note--warn">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
+    <div>
+      <div class="t-note-title">默认是关的，开之前想清楚</div>
+      <p style="margin:0">
+        它会花钱（每次推演是一次不便宜的调用），而且它<strong>会真的改变你的世界</strong>。
+        建议先手动点几次、看看它写出来的东西合不合你口味，再决定要不要放它自动跑。
+        它有每日次数上限和最小间隔，不会失控。
+      </p>
+    </div>
+  </div>
+
+  <h2>话题</h2>
+
+  <p>
+    话题是<strong>内容的组织方式</strong>——大家在聊什么。分两种：
+  </p>
+
+  <ul>
+    <li><strong>长期话题</strong>——这社区一直在聊的，比如"那款老游戏"、"手办晒柜"</li>
+    <li><strong>一时话题</strong>——突然火起来的事，比如上面那个"砍套路风波"</li>
+  </ul>
+
+  <p>
+    一时话题<strong>会自己降温</strong>：热度按世界时间衰减，低到一定程度自动退潮，没人再聊。
+    这是对的——真实的热点就是这样。想保住它，去话题面板拨热度。
+  </p>
+
+  <h2>顺手一提：你的动静也能变成事</h2>
+
+  <p>
+    如果你自己下场发了条帖（见「自己下场」那章），程序可以<strong>把它升格成世界事件</strong>——
+    让大家真的来聊你说的事。
+  </p>
+
+  <p>
+    这个默认很克制，得过好几道闸（你得有粉丝、得有真实互动、还有冷却）。
+    因为一个真人随口一说就上热搜，那也太假了。
+  </p>
+
+  <nav id="t-pager"></nav>
+</main>
+</div>
+
+<script src="../../assets/i18n.zh.js"></script>
+<script src="../../assets/i18n.js"></script>
+<script src="../../assets/chapters.js"></script>
+<script src="../../assets/icons.js"></script>
+<script src="../../assets/tutorial.js"></script>
+<script src="../../assets/panels.js"></script>
+</body>
+</html>

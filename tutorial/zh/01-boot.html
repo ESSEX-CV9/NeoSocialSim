@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>把系统起起来 · 模拟器手册</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="../assets/theme-init.js"></script>
+</head>
+<body data-chapter="boot">
+<header id="t-header"></header>
+<div class="t-layout">
+<aside id="t-sidebar"></aside>
+<main class="t-main">
+
+  <div class="t-eyebrow">第 1 章</div>
+  <h1>把系统起起来</h1>
+  <p class="t-lede">
+    编辑器打开了，但世界还没在跑。这一章把后端和模拟器点起来——之后所有面板才有数据可显示。
+  </p>
+
+  <h2>去「主页」</h2>
+
+  <p>
+    左边工作区栏最上面那个就是<strong>主页</strong>，编辑器的运维台。所有程序的启停都在这。
+  </p>
+
+  <p>
+    默认你会看到两张卡：
+  </p>
+
+  <ul>
+    <li><strong>后端服务器</strong>——地基。世界的数据全在它那，别的都依赖它。</li>
+    <li><strong>模拟器层</strong>——让角色动起来的引擎。它需要后端先起来，所以后端没跑的时候它的启动键是灰的。</li>
+  </ul>
+
+  <div class="t-note">
+    <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="1.8" cx="12" cy="12" r="8.5"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 11v5.5M12 7.8v.2"/></svg>
+    <div>
+      <div class="t-note-title">「前端网站」那张卡去哪了？</div>
+      <p style="margin:0">
+        默认不显示——因为编辑器会自己把网站带起来，你不用管它。只有你在设置里关掉了「由编辑器提供前端」，
+        它才会作为一张单独的卡出现，交给你手动启停。
+      </p>
+    </div>
+  </div>
+
+  <h2>动手：点亮两张卡</h2>
+
+  <p>
+    先点<strong>后端服务器</strong>的「启动」，等状态从「启动中」变成「运行中」。
+    然后模拟器的「启动」就不灰了，再点它。
+  </p>
+
+  <p>
+    嫌麻烦就直接点上面的「<strong>▶ 全部启动</strong>」，它会按依赖顺序挨个起。
+  </p>
+
+  <p>下面这个可以真的点：</p>
+
+  <div data-replica="control-center"></div>
+
+  <p>
+    顶上那个 <code>0/2</code> 是健康条，两个都跑起来就变成 <code>2/2 · 运行中 · 核心服务已就绪</code>。
+    看到这个，就说明地基好了。
+  </p>
+
+  <h2>模拟器：只能有一个</h2>
+
+  <div class="t-note t-note--warn">
+    <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5 2.8 20h18.4zM12 10v4.2M12 17.2v.2"/></svg>
+    <div>
+      <div class="t-note-title">卡上写着「只允许一个实例」，这不是客套话</div>
+      <p style="margin:0">
+        两个模拟器同时驱动同一个世界，会互相抢着改同一批角色的状态，把数据搅乱。
+        如果你之前在命令行里手动起过模拟器，先把那个关掉再用这里的按钮。
+      </p>
+    </div>
+  </div>
+
+  <h2>「后端起来后自动启动」</h2>
+
+  <p>
+    模拟器卡上有这么个开关。打开之后，以后你开编辑器、后端一就绪，模拟器自己就跟上了，不用每次手点。
+  </p>
+
+  <p>
+    <strong>建议现在先别开。</strong>接下来几章我们要建世界、建角色，这期间没必要让模拟器在旁边空转。
+    等第 7 章真要跑了再开也不迟。
+  </p>
+
+  <h2>底下那条「进入前端网站 ↗」</h2>
+
+  <p>
+    点它会用你的浏览器打开这个社交网站——就是玩家（和你）看到的那一面。
+    现在点开会是空的，因为世界还没建。第 7 章我们会回来看它。
+  </p>
+
+  <h2>这一章你做了什么</h2>
+
+  <ul>
+    <li>后端服务器跑起来了——有地方存数据了</li>
+    <li>模拟器跑起来了——但它现在无事可做，因为还没有世界</li>
+  </ul>
+
+  <p>下一章就建那个世界。</p>
+
+  <nav id="t-pager"></nav>
+</main>
+</div>
+
+<script src="../assets/i18n.zh.js"></script>
+<script src="../assets/i18n.js"></script>
+<script src="../assets/chapters.js"></script>
+<script src="../assets/icons.js"></script>
+<script src="../assets/tutorial.js"></script>
+<script src="../assets/panels.js"></script>
+</body>
+</html>

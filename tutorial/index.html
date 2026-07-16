@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NeoSocialSim · 模拟器手册</title>
+<link rel="stylesheet" href="assets/theme.css">
+<link rel="stylesheet" href="assets/tutorial.css">
+<script src="assets/theme-init.js"></script>
+<!-- 落地页只负责把人送进某一门语言的目录。加语言时在这里加一个入口。 -->
+<script>
+  (function () {
+    var LOCALES = ['zh'];
+    var want = (navigator.language || 'zh').toLowerCase();
+    var hit = LOCALES.filter(function (l) { return want.indexOf(l) === 0; })[0] || LOCALES[0];
+    location.replace(hit + '/index.html');
+  })();
+</script>
+</head>
+<body>
+<div class="t-hero">
+  <h1>NeoSocialSim 模拟器手册</h1>
+  <p>正在带你进入手册…</p>
+  <div class="t-hero-actions">
+    <a class="ui-btn ui-btn--primary" href="zh/index.html">中文手册</a>
+  </div>
+</div>
+</body>
+</html>

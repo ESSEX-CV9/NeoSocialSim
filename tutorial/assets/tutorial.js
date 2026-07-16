@@ -1,0 +1,197 @@
+/* ============================================================
+   教程站外壳 —— 页头、侧栏目录、阅读进度、上下章、主题与语言切换。
+   每个章节页只写自己的正文，外壳全由这里注入：加一章不用碰任何别的页面。
+   路径全部从本脚本自己的 src 推出来，所以同一份文件在 zh/ 和 zh/advanced/
+   两层深度都对，GitHub Pages 与本地直接双击打开（file://）也都对。
+   ============================================================ */
+(function () {
+  'use strict';
+
+  var I18N = window.TUT_I18N;
+  var CH = window.TUT_CHAPTERS;
+  var t = I18N.t;
+  var icon = window.tutIcon;
+
+  // ---- 路径 ----
+  var assetsDir = (function () {
+    var s = document.currentScript || (function () {
+      var all = document.getElementsByTagName('script');
+      return all[all.length - 1];
+    })();
+    return s.src.replace(/[^/]*$/, ''); // .../tutorial/assets/
+  })();
+  var tutorialRoot = assetsDir.replace(/assets\/$/, ''); // .../tutorial/
+  var localeBase = tutorialRoot + I18N.locale + '/'; // .../tutorial/zh/
+
+  function hrefFor(ch) { return localeBase + ch.file; }
+
+  // ---- 阅读进度（只存本机） ----
+  var READ_KEY = 'tut.read';
+
+  function readSet() {
+    try {
+      var raw = localStorage.getItem(READ_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch (e) { return []; }
+  }
+  function markRead(key) {
+    var s = readSet();
+    if (s.indexOf(key) !== -1) return;
+    s.push(key);
+    try { localStorage.setItem(READ_KEY, JSON.stringify(s)); } catch (e) { /* 存不下就不存 */ }
+    renderSidebar();
+  }
+  function resetRead() {
+    try { localStorage.removeItem(READ_KEY); } catch (e) { /* noop */ }
+    renderSidebar();
+  }
+
+  var currentKey = document.body.getAttribute('data-chapter') || '';
+
+  // ---- 页头 ----
+  function renderHeader() {
+    var host = document.getElementById('t-header');
+    if (!host) return;
+    var mode = document.documentElement.getAttribute('data-mode');
+    var langBtn = I18N.locales.length > 1
+      ? '<button class="ui-iconbtn" id="t-lang" title="' + t('lang.switch') + '" aria-label="' + t('lang.switch') + '">' +
+        '<span style="font-size:11px;font-weight:700">' + I18N.locale.toUpperCase() + '</span></button>'
+      : '';
+
+    host.className = 't-header';
+    host.innerHTML =
+      '<button class="ui-iconbtn t-burger" id="t-burger" aria-label="' + t('nav.open') + '" aria-expanded="false">' + icon('menu') + '</button>' +
+      '<a class="t-wordmark" href="' + hrefFor(CH.main[0]) + '">' +
+        '<span class="mark">N</span><span>' + t('site.wordmark') + '</span>' +
+        '<span class="sub">' + t('site.name') + '</span>' +
+      '</a>' +
+      '<span class="t-header-spacer"></span>' +
+      '<span class="t-header-tools">' + langBtn +
+        '<button class="ui-iconbtn" id="t-mode" title="' + t(mode === 'dark' ? 'theme.toLight' : 'theme.toDark') + '" ' +
+          'aria-label="' + t(mode === 'dark' ? 'theme.toLight' : 'theme.toDark') + '">' +
+          icon(mode === 'dark' ? 'sun' : 'moon') +
+        '</button>' +
+      '</span>';
+
+    document.getElementById('t-mode').addEventListener('click', function () {
+      var next = document.documentElement.getAttribute('data-mode') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-mode', next);
+      try { localStorage.setItem('tut.mode', next); } catch (e) { /* noop */ }
+      renderHeader();
+    });
+
+    var lang = document.getElementById('t-lang');
+    if (lang) {
+      lang.addEventListener('click', function () {
+        var ids = I18N.locales.map(function (l) { return l.id; });
+        var next = ids[(ids.indexOf(I18N.locale) + 1) % ids.length];
+        location.href = I18N.urlForLocale(next);
+      });
+    }
+
+    var burger = document.getElementById('t-burger');
+    if (burger) burger.addEventListener('click', function () { toggleSidebar(true); });
+  }
+
+  // ---- 侧栏 ----
+  function tocRow(ch, read) {
+    var isCur = ch.key === currentKey;
+    var isDone = read.indexOf(ch.key) !== -1;
+    var n = CH.numberOf(ch.key);
+    return '<li><a href="' + hrefFor(ch) + '"' +
+      (isCur ? ' aria-current="page"' : '') +
+      (isDone ? ' class="is-done"' : '') + '>' +
+      '<span class="tick">' + icon(isDone ? 'checkCircle' : 'circle') + '</span>' +
+      (n ? '<span class="num">' + n + '</span>' : '') +
+      '<span class="label">' + t('ch.' + ch.key + '.title') + (ch.star ? ' ★' : '') + '</span>' +
+      '</a></li>';
+  }
+
+  function renderSidebar() {
+    var host = document.getElementById('t-sidebar');
+    if (!host) return;
+    var read = readSet();
+    var total = CH.main.length;
+    var done = CH.main.filter(function (c) { return read.indexOf(c.key) !== -1; }).length;
+    var pct = total ? Math.round((done / total) * 100) : 0;
+
+    host.className = 't-sidebar' + (host.classList.contains('is-open') ? ' is-open' : '');
+    host.innerHTML =
+      '<div class="t-progress-head">' +
+        '<div class="t-progress-title">' + t('nav.progress.title') + ' · ' + t('nav.progress.count', { done: done, total: total }) + '</div>' +
+        '<div class="t-progress-sub">' + t('nav.progress.sub') + '</div>' +
+        '<div class="t-progress-bar"><div class="t-progress-fill" style="width:' + pct + '%"></div></div>' +
+      '</div>' +
+      '<ul class="t-toc">' + CH.main.map(function (c) { return tocRow(c, read); }).join('') + '</ul>' +
+      '<div class="t-toc-sep">' + t('nav.advanced') + '</div>' +
+      '<ul class="t-toc">' + CH.advanced.map(function (c) { return tocRow(c, read); }).join('') + '</ul>' +
+      (done ? '<button class="ui-btn ui-btn--sm ui-btn--ghost" id="t-reset" style="margin-top:16px;width:100%">' + t('nav.reset') + '</button>' : '');
+
+    var reset = document.getElementById('t-reset');
+    if (reset) reset.addEventListener('click', resetRead);
+  }
+
+  function toggleSidebar(open) {
+    var side = document.getElementById('t-sidebar');
+    if (!side) return;
+    side.classList.toggle('is-open', open);
+    var burger = document.getElementById('t-burger');
+    if (burger) burger.setAttribute('aria-expanded', open ? 'true' : 'false');
+
+    var scrim = document.getElementById('t-scrim');
+    if (open && !scrim) {
+      scrim = document.createElement('button');
+      scrim.id = 't-scrim';
+      scrim.className = 't-scrim';
+      scrim.setAttribute('aria-label', t('nav.close'));
+      scrim.addEventListener('click', function () { toggleSidebar(false); });
+      document.body.appendChild(scrim);
+    } else if (!open && scrim) {
+      scrim.remove();
+    }
+  }
+
+  // ---- 上下章 ----
+  function renderPager() {
+    var host = document.getElementById('t-pager');
+    if (!host) return;
+    var nb = CH.neighbors(currentKey);
+    host.className = 't-pager';
+    var html = '';
+    if (nb.prev) {
+      html += '<a href="' + hrefFor(nb.prev) + '"><span class="dir">' + icon('arrowLeft') + ' ' + t('nav.prev') + '</span>' +
+        '<span class="name">' + t('ch.' + nb.prev.key + '.title') + '</span></a>';
+    }
+    if (nb.next) {
+      html += '<a class="next" href="' + hrefFor(nb.next) + '"><span class="dir">' + t('nav.next') + ' ' + icon('arrowRight') + '</span>' +
+        '<span class="name">' + t('ch.' + nb.next.key + '.title') + '</span></a>';
+    }
+    host.innerHTML = html;
+
+    // 读到页脚 = 这章读完了 → 自动打钩
+    if (currentKey && 'IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        if (entries.some(function (e) { return e.isIntersecting; })) {
+          markRead(currentKey);
+          io.disconnect();
+        }
+      }, { rootMargin: '0px 0px -10% 0px' });
+      io.observe(host);
+    } else {
+      markRead(currentKey);
+    }
+  }
+
+  // ---- 起 ----
+  document.documentElement.setAttribute('lang', I18N.htmlLang);
+  renderHeader();
+  renderSidebar();
+  renderPager();
+
+  window.addEventListener('resize', function () {
+    if (window.innerWidth > 900) toggleSidebar(false);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') toggleSidebar(false);
+  });
+})();
