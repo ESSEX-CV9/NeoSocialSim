@@ -32,7 +32,6 @@ export function serviceEnv(id: ServiceId, ports: PortMap, opts: ServiceEnvOpts =
   const api = `http://127.0.0.1:${ports.server}`;
   const control = `http://127.0.0.1:${ports.simulator}`;
   const trace = `http://127.0.0.1:${ports.editor}`;
-  const web = `http://localhost:${ports.client}`;
   // 数据目录：server/simulator/editor 三后端都读 SOCIALSIM_DATA_DIR（client 不需要）。
   const data = dataDir ? { SOCIALSIM_DATA_DIR: dataDir } : {};
   switch (id) {
@@ -50,11 +49,12 @@ export function serviceEnv(id: ServiceId, ports: PortMap, opts: ServiceEnvOpts =
     case 'simulator':
       return { SOCIALSIM_CONTROL_PORT: String(ports.simulator), SOCIALSIM_API_URL: api, SOCIALSIM_TRACE_SINK_URL: trace, ...data };
     case 'editor':
+      // 不注入网站地址：网站在哪取决于「后端托管前端」开关，而该开关随时可拨、
+      // 这里的 env 却在 fork 那刻就烘死了。由 renderer 现算（state/site-url.ts）。
       return {
         EDITOR_BACKEND_PORT: String(ports.editor),
         SOCIALSIM_API_URL: api,
         SOCIALSIM_CONTROL_URL: control,
-        SOCIALSIM_WEB_URL: web,
         ...data,
       };
     default:

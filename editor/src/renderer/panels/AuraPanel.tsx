@@ -3,6 +3,7 @@ import type { AuraTier, PlayerFactVisibility, PlayerProfile } from '@socialsim/s
 import { Button, IconButton, Chip, Checkbox, useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import { infoOn } from '../state/info-store.js';
+import { currentSiteOrigin } from '../state/site-url.js';
 import { useActiveWorld } from '../hooks/useActiveWorld.js';
 import { IdentityTab } from './npc/IdentityTab.js';
 
@@ -318,8 +319,11 @@ export function AuraPanel(_props: PanelProps) {
     try {
       const r = await fetch(`${backend}/api/players/${id}/login-ticket`, { method: 'POST' });
       if (!r.ok) { setErr(t('aura.err.loginTicket', { status: r.status })); return; }
-      const { url } = (await r.json()) as { url?: string };
-      if (url) await window.editor.openExternal(url);
+      const { token } = (await r.json()) as { token?: string };
+      if (!token) { setErr(t('aura.err.loginTicket', { status: 502 })); return; }
+      // 网站在哪按「后端托管前端」开关现算——后端不掺和（见 state/site-url.ts）。
+      const origin = await currentSiteOrigin();
+      await window.editor.openExternal(`${origin}/#login=${encodeURIComponent(token)}`);
     } catch (e) {
       setErr(String(e instanceof Error ? e.message : e));
     }

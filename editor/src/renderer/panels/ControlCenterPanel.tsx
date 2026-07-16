@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useI18n, Toggle } from '@socialsim/ui';
 import { BackgroundSetting } from '../shell/BackgroundSetting.js';
 import { infoOn } from '../state/info-store.js';
+import { sitePortOf } from '../state/site-url.js';
 import { socialAdmin } from './social-admin-api.js';
 import {
   DEFAULT_PORTS,
@@ -109,8 +110,8 @@ export function ControlCenterPanel(): ReactNode {
   }, []);
 
   const running = services.filter((s) => statuses[s.id]?.status === 'running').length;
-  // 后端托管前端时网站在后端端口上，否则在 client(vite) 端口上。
-  const sitePort = serveClient ? ports.server : ports.client;
+  // 网站在哪：单点判定，与真人玩家面板的「进去玩」同一口径（state/site-url.ts）。
+  const sitePort = sitePortOf({ ports, serveClientFromBackend: serveClient });
 
   return (
     <div className="relative h-full flex flex-col min-h-0 text-(--text)">

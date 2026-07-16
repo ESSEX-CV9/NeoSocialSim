@@ -46,7 +46,8 @@ async function detect(backend: string): Promise<{ worldName: string | null; chec
   const traceN = ((trace as { events?: unknown[] } | null)?.events ?? []).length;
 
   const checks: Check[] = [
-    { key: 'world', done: !!meta?.id },
+    // 入口 = 总览工作区的「世界管理」面板底部「新建世界」（顶栏世界菜单早已退役）。
+    { key: 'world', done: !!meta?.id, go: 'overview' },
     { key: 'lore', done: loreN > 0, go: 'world' },
     { key: 'npc', done: npcN > 0, go: 'npc' },
     { key: 'pools', done: poolN > 0, go: 'world' },

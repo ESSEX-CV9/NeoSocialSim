@@ -21,7 +21,7 @@
 // 前置（本脚本只组装，不替你构建；缺产物会报错给出命令）：
 //   npm run build:services · npm run build:native:electron · npm run build -w client · npm run build -w @socialsim/editor
 
-import { cpSync, mkdirSync, rmSync, existsSync, copyFileSync, renameSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, existsSync, copyFileSync, renameSync, readFileSync } from 'node:fs';
 import { resolve, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -74,9 +74,26 @@ cpSync(electronDist, out, { recursive: true });
 renameSync(join(out, 'electron.exe'), join(out, 'SocialSim Studio.exe'));
 rmSync(join(res, 'default_app.asar'), { force: true }); // 换成我们自己的 resources/app
 
-console.log('写入 exe 图标（rcedit）…');
+console.log('写入 exe 图标与版本戳（rcedit）…');
+// 版本戳：不写的话 exe 会保留 Electron 运行时自己的版本资源（文件属性/任务管理器里显示
+// 「Electron 33.x」而不是本程序），因为这个 exe 本来就是 electron.exe 改名来的。
+const { version: appVersion } = JSON.parse(readFileSync(resolve(root, 'editor/package.json'), 'utf8'));
+// Windows 版本资源要求四段 x.x.x.x；package.json 是三段语义化版本，补一段 0。
+const fileVersion = `${appVersion.split('-')[0]}.0`;
 const { rcedit } = await import('rcedit');
-await rcedit(join(out, 'SocialSim Studio.exe'), { icon: resolve(root, 'editor/build/icon.ico') });
+await rcedit(join(out, 'SocialSim Studio.exe'), {
+  icon: resolve(root, 'editor/build/icon.ico'),
+  'file-version': fileVersion,
+  'product-version': appVersion,
+  'version-string': {
+    FileDescription: 'SocialSim Studio',
+    ProductName: 'SocialSim Studio',
+    CompanyName: 'SocialSim',
+    LegalCopyright: `Copyright © ${new Date().getFullYear()} SocialSim · AGPL-3.0`,
+    OriginalFilename: 'SocialSim Studio.exe',
+    InternalName: 'SocialSim Studio',
+  },
+});
 
 console.log('放入 editor 产物（resources/app）…');
 const appDir = join(res, 'app');

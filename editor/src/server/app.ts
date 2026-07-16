@@ -49,9 +49,6 @@ export const DATA_DIR = process.env.SOCIALSIM_DATA_DIR ?? path.resolve(__dirname
 export const SIM_CONTROL = (process.env.SOCIALSIM_CONTROL_URL ?? 'http://127.0.0.1:5177').replace(/\/$/, '');
 /** 社交站 admin key（与社交站同源，基础设施配置）：代理建号 / 写 NPC 档案等 admin 端点时携带。 */
 export const ADMIN_KEY = process.env.SOCIALSIM_ADMIN_KEY ?? 'dev-admin-key';
-/** 社交站【前端】地址（玩家浏览器打开的网页；非 API :3000）：真人「进去玩」拼登录 URL 用。
- *  用 localhost（Vite 绑 IPv6 localhost，见 CLAUDE.md 环境注意）。 */
-export const WEB_URL = (process.env.SOCIALSIM_WEB_URL ?? 'http://localhost:5173').replace(/\/$/, '');
 
 /** 携带 admin key 调社交站 admin 端点。返回 { status, json }，社交站不可达回 502。 */
 async function adminFetch(
@@ -1195,17 +1192,19 @@ export async function buildEditorApp(): Promise<FastifyInstance> {
     (req, reply) => adminFetch('/api/admin/users', { method: 'POST', body: { ...(req.body ?? {}), isBot: false } }, reply),
   );
 
-  // 免密「进去玩」：为该账号换一张 login-as 票，拼成社交站前端登录 URL 返回，供 renderer 打开系统浏览器。
+  // 免密「进去玩」：为该账号换一张 login-as 票返回。
+  // 只给票不给 URL——网站在哪由 renderer 按「后端托管前端」开关现算（state/site-url.ts）。
+  // 后端不掺和这件事：它的环境变量是 fork 那刻烘死的，托管开关却能随时拨。
   app.post<{ Params: { userId: string } }>(
     '/api/players/:userId/login-ticket',
-    { schema: { tags: ['players'], summary: '取该账号的免密登录 URL（login-as 票据 → 前端 #login）', operationId: 'playerLoginTicket' } },
+    { schema: { tags: ['players'], summary: '取该账号的免密登录票据（login-as，供前端 #login 使用）', operationId: 'playerLoginTicket' } },
     async (req, reply) => {
       const token = await loginAsToken(Number(req.params.userId));
       if (!token) {
         reply.status(502);
         return { error: 'login-as failed' };
       }
-      return { url: `${WEB_URL}/#login=${encodeURIComponent(token)}` };
+      return { token };
     },
   );
 
