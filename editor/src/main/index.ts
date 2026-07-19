@@ -190,7 +190,9 @@ async function switchLaunchMode(next: LaunchMode): Promise<{ ok: boolean; mode: 
   // 2) 换原生模块 ABI。
   const swap = swapNativeAbi(roots.nativeRoot, next);
   if (!swap.ok) {
-    startBackend(); // 换失败：按旧模式把后端拉回来，别把 App 撂在无后端态
+    // 换失败：按旧模式把编辑器后端 + 刚停掉的社交站后端都拉回来，别把 App 撂在社交后端 down 的状态。
+    startBackend();
+    void manager?.start('server');
     return { ok: false, mode: launchMode, reason: swap.reason ?? 'ABI_SWAP_FAILED' };
   }
   // 3) 落新模式，按新模式重起后端 + 社交站。

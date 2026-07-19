@@ -161,6 +161,8 @@ export const messages: Messages = {
     "npc.new.create": "创建账号",
     "npc.new.needFields": "需填 handle 与昵称。",
     "npc.new.createFail": "建号失败：{error}",
+    "npc.new.profileFail": "账号已建，但写档案失败：{error}",
+    "npc.new.adopted": "该账号已存在，已接管为角色。",
     "npc.tab.identity": "身份",
     "npc.tab.numbers": "数值",
     "npc.tab.rp": "人设RP",
@@ -632,6 +634,7 @@ export const messages: Messages = {
     'factions.rivals': '对家',
     'factions.noRivals': '（无——不与任何圈子对立）',
     'factions.remove': '移除',
+    'factions.removeFaction': '删除这个派系',
     'factions.addRival.ph': '+ 对家圈子',
     'factions.addFaction.ph': '添加一个派系（一般不用——派系来自角色圈子标签）',
     'factions.add': '添加',
@@ -765,6 +768,7 @@ export const messages: Messages = {
     'variables.new.values.ph': '逗号分隔，如：常服, 旗袍, 浴衣',
     'variables.new.enumNote': '创建后在右侧改候选值、初始值、更新规则，再按值写提示词。',
     'variables.new.note': '创建后在右侧配基线、公式、AI 刻度，再分档写提示词。',
+    'variables.new.keyTaken': '这个 ID 已被占用，换一个（想改现有变量请在左侧选它编辑）。',
     'variables.new.create': '创建',
 
     // ---- NPC 变量页运行值区（VariablesSection） ----
@@ -999,7 +1003,7 @@ export const messages: Messages = {
     'graph.refresh': '刷新',
     'graph.backendDown': '编辑器后端 / 社交站不可达：{err}',
     'graph.empty': '这个世界还没有账号。建号后，关注关系会在这里连成网。',
-    'graph.tooltip.stats': '粉丝 {followers} · 关注 {following} · 帖 {posts} · 互动权重 {weight}（点击＝设为当前角色）',
+    'graph.tooltip.stats': '真实关注数 {followers} · 关注 {following} · 帖 {posts} · 互动权重 {weight}（点击＝设为当前角色）',
 
     // ---- 预览器（PreviewerPanel） ----
     'previewer.title': '预览器',
@@ -1087,6 +1091,8 @@ export const messages: Messages = {
     'agentprompts.layer.global': '全局',
     'agentprompts.layer.world': '当前世界',
     'agentprompts.editLayer': '编辑层',
+    'agentprompts.switchDiscard.warn': '当前层有未保存的改动，切换会丢弃它们。',
+    'agentprompts.switchDiscard.confirm': '切换并丢弃',
     'agentprompts.import': '导入',
     'agentprompts.export': '导出',
     'agentprompts.btn.saving': '保存中…',
@@ -2150,6 +2156,8 @@ export const messages: Messages = {
     "npc.new.create": "Create account",
     "npc.new.needFields": "handle and display name are required.",
     "npc.new.createFail": "Failed to create: {error}",
+    "npc.new.profileFail": "Account created, but saving its profile failed: {error}",
+    "npc.new.adopted": "That account already existed — adopted it as a character.",
     "npc.tab.identity": "Identity",
     "npc.tab.numbers": "Numbers",
     "npc.tab.rp": "Persona / RP",
@@ -2621,6 +2629,7 @@ export const messages: Messages = {
     'factions.rivals': 'Rivals',
     'factions.noRivals': '(none — not rival to any circle)',
     'factions.remove': 'Remove',
+    'factions.removeFaction': 'Delete this faction',
     'factions.addRival.ph': '+ rival circle',
     'factions.addFaction.ph': 'Add a faction (rarely needed — factions come from character circle tags)',
     'factions.add': 'Add',
@@ -2754,6 +2763,7 @@ export const messages: Messages = {
     'variables.new.values.ph': 'Comma-separated, e.g. casual, qipao, yukata',
     'variables.new.enumNote': 'After creation, edit candidate values / initial value / update rule on the right, then write prompt text per value.',
     'variables.new.note': 'After creation, set baseline / formula / AI scale on the right, then split bands and write prompt text.',
+    'variables.new.keyTaken': 'That ID is already taken — pick another (to edit an existing variable, select it on the left).',
     'variables.new.create': 'Create',
 
     // ---- NPC variables page runtime section (VariablesSection) ----
@@ -2988,7 +2998,7 @@ export const messages: Messages = {
     'graph.refresh': 'Refresh',
     'graph.backendDown': 'Editor backend / social site unreachable: {err}',
     'graph.empty': 'This world has no accounts yet. Once accounts are created, their follow relationships will form a network here.',
-    'graph.tooltip.stats': 'Followers {followers} · Following {following} · Posts {posts} · Interaction weight {weight} (click = set as current character)',
+    'graph.tooltip.stats': 'Real follows {followers} · Following {following} · Posts {posts} · Interaction weight {weight} (click = set as current character)',
 
     // ---- Previewer (PreviewerPanel) ----
     'previewer.title': 'Previewer',
@@ -3076,6 +3086,8 @@ export const messages: Messages = {
     'agentprompts.layer.global': 'Global',
     'agentprompts.layer.world': 'Current world',
     'agentprompts.editLayer': 'Edit layer',
+    'agentprompts.switchDiscard.warn': 'This layer has unsaved changes; switching will discard them.',
+    'agentprompts.switchDiscard.confirm': 'Switch and discard',
     'agentprompts.import': 'Import',
     'agentprompts.export': 'Export',
     'agentprompts.btn.saving': 'Saving…',

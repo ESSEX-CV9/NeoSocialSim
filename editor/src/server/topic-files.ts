@@ -74,9 +74,10 @@ function normalizeDossier(raw: TopicDossier): TopicDossier {
     .filter((p) => p?.handle?.trim())
     .map((p) => {
       const viewpoint = p.viewpoint === null ? null : p.viewpoint?.trim() || null;
-      if (viewpoint !== null && !vpNames.has(viewpoint)) throw new Error(`指定给 @${p.handle} 的看法「${viewpoint}」在本话题的典型看法里不存在`);
       return { handle: p.handle.trim().replace(/^@/, ''), viewpoint };
-    });
+    })
+    // 自愈：指向已被删（desc 清空即剔除）的看法的 pin 直接丢弃，不阻断保存；保留其它有效 pin。
+    .filter((p) => p.viewpoint === null || vpNames.has(p.viewpoint));
   const seen = new Set<string>();
   for (const p of pins) {
     const k = p.handle.toLowerCase();

@@ -64,9 +64,13 @@ export function FactionsPanel(_props: PanelProps) {
     setRivalDraft((d) => ({ ...d, [faction]: '' }));
   };
   const removeRival = (faction: string, rival: string): void => {
+    // 删光对家不删派系——派系是独立概念（可被话题/受众引用），没有对家照样成立。删派系走显式入口。
     const cur = (rivals[faction] ?? []).filter((r) => r !== rival);
+    setR({ ...rivals, [faction]: cur });
+  };
+  const removeFaction = (faction: string): void => {
     const next = { ...rivals };
-    if (cur.length) next[faction] = cur; else delete next[faction];
+    delete next[faction];
     setR(next);
   };
   const addFaction = (): void => {
@@ -89,13 +93,11 @@ export function FactionsPanel(_props: PanelProps) {
   const save = async (): Promise<void> => {
     setSaving(true);
     try {
-      // 只存有对家的派系（空列表不落盘，保持文件干净）。
-      const payload: Record<string, string[]> = {};
-      for (const [k, v] of Object.entries(rivals)) if (v.length) payload[k] = v;
+      // 原样落盘（含无对家的空派系）——空派系是有效实体，可被话题/受众引用，不因"没对家"被剔。
       const r = await fetch(`${backend}/api/factions`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rivals: payload }),
+        body: JSON.stringify({ rivals }),
       });
       if (!r.ok) {
         const j = (await r.json().catch(() => ({}))) as { error?: string };
@@ -150,6 +152,11 @@ export function FactionsPanel(_props: PanelProps) {
                   <i className="ri-group-line text-(--text-faint) text-[13px]" />
                   <span className="text-xs font-semibold">{f}</span>
                   {!inProfiles && <span className="text-[10px] text-(--text-faint)" title={t('factions.noChar.title')}>{t('factions.noChar')}</span>}
+                  {f in rivals && (
+                    <button onClick={() => removeFaction(f)} className="ml-auto text-(--text-faint) hover:text-(--crit) cursor-pointer" title={t('factions.removeFaction')}>
+                      <i className="ri-delete-bin-line text-[12px]" />
+                    </button>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[11px] text-(--text-dim)">{t('factions.rivals')}</span>

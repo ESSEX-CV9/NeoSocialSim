@@ -79,27 +79,27 @@ export function VariablesSection({ handle, vars, onReloadValues }: {
   async function saveOverride(key: string, ov: VariableCardOverride): Promise<string | null> {
     const overrides = { ...(file.overrides ?? {}) };
     if (Object.keys(ov).length) overrides[key] = ov; else delete overrides[key];
-    return saveFile({ overrides, cards: file.cards ?? {}, extra: file.extra ?? '' });
+    return saveFile({ overrides, cards: file.cards ?? {}, extra: extraDraft ?? file.extra ?? '' });
   }
   async function clearOverride(key: string): Promise<void> {
     const overrides = { ...(file.overrides ?? {}) };
     delete overrides[key];
-    await saveFile({ overrides, cards: file.cards ?? {}, extra: file.extra ?? '' });
+    await saveFile({ overrides, cards: file.cards ?? {}, extra: extraDraft ?? file.extra ?? '' });
     setEditing(null);
   }
   async function savePrivate(key: string, card: VariableCard): Promise<string | null> {
     const cards = { ...(file.cards ?? {}), [key]: card };
-    return saveFile({ overrides: file.overrides ?? {}, cards, extra: file.extra ?? '' });
+    return saveFile({ overrides: file.overrides ?? {}, cards, extra: extraDraft ?? file.extra ?? '' });
   }
   async function deletePrivate(key: string): Promise<void> {
     const cards = { ...(file.cards ?? {}) };
     delete cards[key];
-    await saveFile({ overrides: file.overrides ?? {}, cards, extra: file.extra ?? '' });
+    await saveFile({ overrides: file.overrides ?? {}, cards, extra: extraDraft ?? file.extra ?? '' });
     setEditing(null);
   }
 
   async function saveExtra(): Promise<void> {
-    const err = await saveFile({ overrides: file.overrides ?? {}, cards: file.cards ?? {}, extra: extraDraft ?? '' });
+    const err = await saveFile({ overrides: file.overrides ?? {}, cards: file.cards ?? {}, extra: extraDraft ?? file.extra ?? '' });
     setExtraMsg(err ?? t('npc.vars.extraSaved'));
   }
 
@@ -178,7 +178,7 @@ export function VariablesSection({ handle, vars, onReloadValues }: {
       <div className="border-t border-(--border) pt-2">
         <div className="flex items-center gap-2 mb-1">
           <span className="text-[11px] text-(--text-dim) tracking-wide">{t('npc.vars.extraHeader')}</span>
-          <Button size="sm" icon="ri-save-line" className="ml-auto" onClick={() => void saveExtra()}>{t('npc.vars.extraSave')}</Button>
+          <Button size="sm" icon="ri-save-line" className="ml-auto" disabled={extraDraft === null || extraDraft === (file.extra ?? '')} onClick={() => void saveExtra()}>{t('npc.vars.extraSave')}</Button>
           {extraMsg && <span className="text-[11px] text-(--text-dim)">{extraMsg}</span>}
         </div>
         <textarea className="ui-input w-full min-h-14 resize-y" placeholder={t('npc.vars.extraPh')} value={extra} onChange={(e) => setExtraDraft(e.target.value)} />
@@ -187,6 +187,7 @@ export function VariablesSection({ handle, vars, onReloadValues }: {
       {newOpen && (
         <NewVariableModal
           titleKey="npc.vars.newPrivate.title"
+          takenKeys={[...privateKeys, ...vars.map((v) => v.key)]}
           onCreate={(key, card) => { setNewOpen(false); void savePrivate(key, card).then((err) => { if (!err) setEditing({ kind: 'private', key }); }); }}
           onClose={() => setNewOpen(false)}
         />

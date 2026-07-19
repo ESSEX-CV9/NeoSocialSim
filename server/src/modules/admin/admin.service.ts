@@ -541,8 +541,10 @@ export class AdminService {
     if (input.providers) {
       existing.providers = input.providers.map(p => {
         if (p.apiKey.includes('...')) {
+          // 收到打码 key：只能从已存的同 id provider 还原真 key；还原不到就清空，
+          // 绝不把掩码串（sk-xxxx...yyyy）当真 key 落盘损坏配置。
           const old = existing.providers.find(op => op.id === p.id);
-          if (old) p.apiKey = old.apiKey;
+          p.apiKey = old ? old.apiKey : '';
         }
         return p;
       });
@@ -676,7 +678,7 @@ export class AdminService {
     }
   }
 
-  async fetchModels(source: string, apiKey: string, baseUrl?: string, providerId?: string): Promise<string[]> {
+  async fetchModels(source: string, apiKey: string, baseUrl?: string, providerId?: string): Promise<{ models: string[]; error?: string }> {
     // apiKey 打码（含 ...）或空时，按 providerId 取服务端已存的真 key（GET 出去的 key 是打码的，已存 provider 无需重输）。
     if ((!apiKey || apiKey.includes('...')) && providerId) {
       const stored = this.readRawConfig().providers.find(p => p.id === providerId);
@@ -689,29 +691,29 @@ export class AdminService {
         case 'deepseek': {
           const url = (baseUrl || (source === 'deepseek' ? 'https://api.deepseek.com' : 'https://api.openai.com')) + '/v1/models';
           const res = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } });
-          if (!res.ok) throw new Error(`${res.status}`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
           const data = await res.json() as { data: Array<{ id: string }> };
-          return data.data.map(m => m.id).sort();
+          return { models: data.data.map(m => m.id).sort() };
         }
         case 'anthropic': {
           const url = (baseUrl || 'https://api.anthropic.com') + '/v1/models';
           const res = await fetch(url, { headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' } });
-          if (!res.ok) throw new Error(`${res.status}`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
           const data = await res.json() as { data: Array<{ id: string }> };
-          return data.data.map(m => m.id).sort();
+          return { models: data.data.map(m => m.id).sort() };
         }
         case 'google': {
           const url = `${baseUrl || 'https://generativelanguage.googleapis.com'}/v1beta/models?key=${apiKey}`;
           const res = await fetch(url);
-          if (!res.ok) throw new Error(`${res.status}`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
           const data = await res.json() as { models: Array<{ name: string }> };
-          return data.models.map(m => m.name.replace('models/', '')).sort();
+          return { models: data.models.map(m => m.name.replace('models/', '')).sort() };
         }
         default:
-          return [];
+          return { models: [], error: `不认识的协议来源：${source}` };
       }
-    } catch {
-      return [];
+    } catch (err) {
+      return { models: [], error: String(err instanceof Error ? err.message : err) };
     }
   }
 

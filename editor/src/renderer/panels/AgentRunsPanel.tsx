@@ -3,6 +3,7 @@ import { useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import { formatSimTime } from './trace-meta.js';
 import { infoOn } from '../state/info-store.js';
+import { useActiveWorld } from '../hooks/useActiveWorld.js';
 
 /**
  * Agent 记录面板（重建"看 agent 怎么跑"，设计 docs/llm-layer/m5-context-assembly.md §9 /
@@ -112,11 +113,17 @@ export function AgentRunsPanel(_props: PanelProps) {
   const [selId, setSelId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const backend = window.editor.backendUrl;
+  const worldId = useActiveWorld().id;
 
+  // 记录类型筛选（kind）或活动世界（worldId）变化都要把翻页/选中/列表清干净：
+  // 后端 /api/agent-logs 跟随活动世界，切世界后旧世界翻出的 older 若与新世界 rows 拼接会混显，
+  // selId 也可能指向只存在于旧 older 的 id 致右详情显示上个世界内容。清空后由轮询重新拉当前世界最新页。
   useEffect(() => {
     setOlder([]);
     setNoMore(false);
-  }, [kind]);
+    setSelId(null);
+    setRows([]);
+  }, [kind, worldId]);
 
   useEffect(() => {
     let alive = true;
@@ -142,7 +149,7 @@ export function AgentRunsPanel(_props: PanelProps) {
       alive = false;
       clearInterval(timer);
     };
-  }, [backend, kind]);
+  }, [backend, kind, worldId]);
 
   /** 轮询头部（最新一页）+ 手动翻出的更早页合并去重。 */
   const merged = useMemo(() => {

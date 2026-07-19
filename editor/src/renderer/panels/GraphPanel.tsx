@@ -3,6 +3,7 @@ import { Button, Checkbox, useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import { infoOn } from '../state/info-store.js';
 import { setFocusNpc } from '../state/focus-store.js';
+import { useActiveWorld } from '../hooks/useActiveWorld.js';
 
 /**
  * 社交图谱面板（docs/editor-current-state.md 缺口清单，动线②建角色）：账号为节点、关注关系为边的
@@ -83,7 +84,9 @@ export function GraphPanel(_props: PanelProps) {
     }
   }, [backend]);
 
-  useEffect(() => { void reload(); }, [reload]);
+  // 跟随活动世界：切到新/导入世界（外壳未必重挂本面板）时重拉，否则一直画上个世界的节点。
+  const worldId = useActiveWorld().id;
+  useEffect(() => { void reload(); }, [reload, worldId]);
 
   /** 一步力模拟：全对斥力 + 边弹簧 + 向心。 */
   const simStep = useCallback((): void => {

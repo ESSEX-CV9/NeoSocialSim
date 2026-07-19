@@ -193,7 +193,13 @@ export async function saveEntry(dataDir: string, worldId: string, input: SaveInp
   }
 
   await mkdir(path.dirname(full), { recursive: true });
-  await writeFile(full, JSON.stringify({ [input.key]: body }, null, 2), 'utf-8');
+  // 保留原文件里非目标键（如 _note 等非数组元数据、同文件的兄弟条目），只更新目标 key（参照 deleteEntry）。
+  let obj: Record<string, unknown> = {};
+  if (existsSync(full)) {
+    try { obj = await readJsonFile(full); } catch { obj = {}; }
+  }
+  obj[input.key] = body;
+  await writeFile(full, JSON.stringify(obj, null, 2), 'utf-8');
 }
 
 function denormalizePoolBody(entry: Record<string, unknown>): Record<string, unknown> {

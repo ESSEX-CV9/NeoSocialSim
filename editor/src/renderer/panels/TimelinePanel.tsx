@@ -230,8 +230,11 @@ export function TimelinePanel(_props: PanelProps) {
     return (await r.json()) as TimelineResult;
   }
 
-  /** 加载某时间窗口的完整内容（顶层帖 + 回复 + 互动 + roster），并入既有数据（按 id/key 去重）。 */
-  async function loadWindow(from: number, to: number): Promise<void> {
+  /**
+   * 加载某时间窗口的完整内容（顶层帖 + 回复 + 互动 + roster），并入既有数据（按 id/key 去重）。
+   * 返回是否成功——跟随态据此决定是否推进覆盖水位，失败则不推进、下轮重试补取本窗口。
+   */
+  async function loadWindow(from: number, to: number): Promise<boolean> {
     try {
       const r = await fetchTimeline({ from, to });
       if (r.accounts.length) setRoster(r.accounts.map((a) => ({ id: a.id, handle: a.handle, displayName: a.displayName })));
@@ -239,8 +242,10 @@ export function TimelinePanel(_props: PanelProps) {
       addPosts(r.posts);
       ingestInteractions(r.interactions);
       setError(null);
+      return true;
     } catch (e) {
       setError(String(e));
+      return false;
     }
   }
 
@@ -425,8 +430,9 @@ export function TimelinePanel(_props: PanelProps) {
           const now = simNow();
           const from = coverToRef.current ?? now - rightMsOf();
           if (now - from >= 1000) {
-            coverToRef.current = now;
-            await loadWindow(from, now);
+            // 水位只在窗口成功 ingest 后才推进；失败则原地不动，下轮从同一 from 重试补取，绝不漏段。
+            const ok = await loadWindow(from, now);
+            if (ok) coverToRef.current = now;
           }
           void refreshStory(); // 剧情数据（旁白/生活线/意向）随轮询整取整换
           void refreshScheduled(); // 排程帖随轮询整取整换（模拟器发出后从待发列表消失）

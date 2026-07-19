@@ -30,22 +30,26 @@ function fmtTime(ms: number): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-/** 读旁白（解析为运行时形态，时间为模拟毫秒）。无文件返回空列表。 */
-export async function readNarrative(dataDir: string, worldId: string): Promise<{ events: NarrativeEvent[] }> {
+/**
+ * 读原始 doc，拆成可解析的事件与无法解析的原始条目。后者（缺 title/text/startsAt 的坏条目）
+ * 写回时原样保留，避免作者在面板保存（GET 已过滤→改一条→PUT 整表替换）时静默删除它们。
+ */
+async function readRawEvents(dataDir: string, worldId: string): Promise<{ events: NarrativeEvent[]; preserved: Record<string, unknown>[] }> {
   let raw: string;
   try {
     raw = (await readFile(filePath(dataDir, worldId), 'utf-8')).replace(/^﻿/, '');
   } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return { events: [] };
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return { events: [], preserved: [] };
     throw err;
   }
   const doc = yaml.load(raw) as { events?: Array<Record<string, unknown>> } | null;
   const events: NarrativeEvent[] = [];
+  const preserved: Record<string, unknown>[] = [];
   for (const ev of doc?.events ?? []) {
     const startsAt = parseTime(ev.startsAt);
     const title = typeof ev.title === 'string' ? ev.title.trim() : '';
     const text = typeof ev.text === 'string' ? ev.text.trim() : '';
-    if (startsAt === null || !title || !text) continue; // 与模拟器加载同口径：坏条目跳过
+    if (startsAt === null || !title || !text) { preserved.push(ev); continue; } // 坏条目：不进正常消费，但原样留着写回
     const endsAt = parseTime(ev.endsAt);
     events.push({
       id: typeof ev.id === 'string' && ev.id.trim() ? ev.id.trim() : title,
@@ -57,7 +61,12 @@ export async function readNarrative(dataDir: string, worldId: string): Promise<{
       ...(ev.source === 'agent' ? { source: 'agent' as const } : {}),
     });
   }
-  return { events };
+  return { events, preserved };
+}
+
+/** 读旁白（解析为运行时形态，时间为模拟毫秒）。无文件返回空列表。 */
+export async function readNarrative(dataDir: string, worldId: string): Promise<{ events: NarrativeEvent[] }> {
+  return { events: (await readRawEvents(dataDir, worldId)).events };
 }
 
 /** 校验并写旁白（整文件替换；时间序列化为可读字符串）。返回写后的读回结果。 */
@@ -74,18 +83,22 @@ export async function writeNarrative(
     if (seen.has(ev.id)) throw new Error(`旁白事件 id 重复：${ev.id}`);
     seen.add(ev.id);
   }
+  const preserved = (await readRawEvents(dataDir, worldId)).preserved; // 保存不静默删除解析器判「坏」的旧条目
   const doc = {
-    events: [...events]
-      .sort((a, b) => a.startsAt - b.startsAt)
-      .map((ev) => ({
-        id: ev.id,
-        title: ev.title,
-        text: ev.text,
-        startsAt: fmtTime(ev.startsAt),
-        ...(ev.endsAt !== undefined ? { endsAt: fmtTime(ev.endsAt) } : {}),
-        ...(ev.involves?.length ? { involves: ev.involves } : {}),
-        ...(ev.source === 'agent' ? { source: 'agent' } : {}),
-      })),
+    events: [
+      ...[...events]
+        .sort((a, b) => a.startsAt - b.startsAt)
+        .map((ev) => ({
+          id: ev.id,
+          title: ev.title,
+          text: ev.text,
+          startsAt: fmtTime(ev.startsAt),
+          ...(ev.endsAt !== undefined ? { endsAt: fmtTime(ev.endsAt) } : {}),
+          ...(ev.involves?.length ? { involves: ev.involves } : {}),
+          ...(ev.source === 'agent' ? { source: 'agent' } : {}),
+        })),
+      ...preserved,
+    ],
   };
   const file = filePath(dataDir, worldId);
   await mkdir(dirname(file), { recursive: true });

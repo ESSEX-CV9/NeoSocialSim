@@ -3,6 +3,7 @@ import { useI18n, Toggle } from '@socialsim/ui';
 import { BackgroundSetting } from '../shell/BackgroundSetting.js';
 import { infoOn } from '../state/info-store.js';
 import { sitePortOf } from '../state/site-url.js';
+import { useActiveWorld } from '../hooks/useActiveWorld.js';
 import { socialAdmin } from './social-admin-api.js';
 import {
   DEFAULT_PORTS,
@@ -109,7 +110,8 @@ export function ControlCenterPanel(): ReactNode {
     };
   }, []);
 
-  const running = services.filter((s) => statuses[s.id]?.status === 'running').length;
+  // 托管前端时 client 不算在服务总数里，running 也须同口径排除它，否则外部残留的 vite 进程会让占比超 100%。
+  const running = services.filter((s) => statuses[s.id]?.status === 'running' && !(serveClient && s.id === 'client')).length;
   // 网站在哪：单点判定，与真人玩家面板的「进去玩」同一口径（state/site-url.ts）。
   const sitePort = sitePortOf({ ports, serveClientFromBackend: serveClient });
 
@@ -765,10 +767,12 @@ export function WorldsView() {
     }
   };
 
+  // 跟随活动世界：从 WorldManager 切世界后重新拉取，否则卡片与快照/基线/复原/复制会打在过期的旧世界上。
+  const activeId = useActiveWorld().id;
   useEffect(() => {
     void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [activeId]);
 
   const run = async (fn: () => Promise<void>, stopsSim = false) => {
     setBusy(true);

@@ -303,6 +303,15 @@ export function AuraPanel(_props: PanelProps) {
     };
   }, [refresh]);
 
+  // 切活动世界：未保存的光环改动属于旧世界，若留着 dirtyRef 会挡住刷新、保存时写进新世界的 aura.json。
+  // 故切世界即丢弃未保存改动并重拉新世界的档位。
+  useEffect(() => {
+    setDirty(false);
+    dirtyRef.current = false;
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [world.id]);
+
   if (!entries) return <div className="p-3 text-xs text-(--text-dim)">{err ?? t('aura.loading')}</div>;
 
   const setEntry = (next: Record<string, AuraTier>): void => { setEntries(next); setDirty(true); };

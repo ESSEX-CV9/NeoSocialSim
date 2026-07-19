@@ -99,22 +99,65 @@ function NewAccount({ onCreated }: { onCreated: (handle: string) => void }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  /** 给某账号写一份最小默认档案（pure_sim，其余字段由 server 端 upsert 补默认）——
+   *  没有档案的账号不会出现在「角色」列表里，也不弹五个页签，故建号/接管都必须补这一步。 */
+  async function ensureProfile(userId: number): Promise<boolean> {
+    const res = await api(`/api/npc-profiles/${userId}`, 'PUT', { drivingMode: 'pure_sim' });
+    if (!res.ok) {
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      setMsg(t('npc.new.profileFail', { error: d.error ?? res.status }));
+      return false;
+    }
+    return true;
+  }
+
+  /** 建号返回 409（handle 已存在）时，查回该账号 userId 以便接管——多因旧版本建号漏写档案留下的「幽灵号」。 */
+  async function lookupUserId(h: string): Promise<number | null> {
+    const res = await api('/api/players', 'GET');
+    if (!res.ok) return null;
+    const { users } = (await res.json().catch(() => ({}))) as { users?: { id: number; handle: string }[] };
+    return users?.find((u) => u.handle.toLowerCase() === h.toLowerCase())?.id ?? null;
+  }
+
   async function create(): Promise<void> {
-    if (!handle.trim() || !displayName.trim()) {
+    const h = handle.trim();
+    if (!h || !displayName.trim()) {
       setMsg(t('npc.new.needFields'));
       return;
     }
     setBusy(true);
     setMsg(null);
     try {
-      const res = await api('/api/npc-accounts', 'POST', { handle: handle.trim(), displayName: displayName.trim() });
+      const res = await api('/api/npc-accounts', 'POST', { handle: h, displayName: displayName.trim() });
       const data = (await res.json().catch(() => ({}))) as { id?: number; error?: string };
-      if (!res.ok || typeof data.id !== 'number') {
-        setMsg(t('npc.new.createFail', { error: data.error ?? res.status }));
+
+      if (res.ok && typeof data.id === 'number') {
+        // 建号成功：立刻补默认档案，否则账号在列表里不可见、五个页签也不弹（旧重构漏掉这步是根因）。
+        if (!(await ensureProfile(data.id))) return;
+        await reloadNpcProfiles();
+        onCreated(h);
         return;
       }
-      await reloadNpcProfiles();
-      onCreated(handle.trim());
+
+      // handle 已存在：账号在 world.db 里真的建出来了（可能是先前版本漏写档案的幽灵号）——接管它而非报错卡住。
+      if (res.status === 409) {
+        const userId = await lookupUserId(h);
+        if (userId == null) {
+          setMsg(t('npc.new.createFail', { error: data.error ?? res.status }));
+          return;
+        }
+        // 已有正经档案就直接选中（不能用默认档覆盖它，会抹掉已配置的驱动模式/数值）；无档案才补默认接管。
+        const profRes = await api('/api/npc-profiles', 'GET');
+        const { profiles: cur } = (await profRes.json().catch(() => ({}))) as { profiles?: NpcProfile[] };
+        const already = (cur ?? []).some((p) => p.userId === userId);
+        if (!already && !(await ensureProfile(userId))) return;
+        await reloadNpcProfiles();
+        setMsg(t('npc.new.adopted'));
+        onCreated(h);
+        return;
+      }
+
+      setMsg(t('npc.new.createFail', { error: data.error ?? res.status }));
     } finally {
       setBusy(false);
     }

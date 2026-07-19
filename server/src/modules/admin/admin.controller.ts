@@ -212,8 +212,8 @@ export class AdminController {
     req: FastifyRequest<{ Body: { source: string; apiKey: string; baseUrl?: string; providerId?: string } }>,
     reply: FastifyReply,
   ) => {
-    const models = await this.service.fetchModels(req.body.source, req.body.apiKey, req.body.baseUrl, req.body.providerId);
-    reply.send({ models });
+    const result = await this.service.fetchModels(req.body.source, req.body.apiKey, req.body.baseUrl, req.body.providerId);
+    reply.send(result); // { models, error? }：真实失败原因透传给前端，别一律显示「返回为空」
   };
 
   testLlm = async (

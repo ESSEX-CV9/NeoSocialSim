@@ -165,7 +165,11 @@ export function TopicsPanel(_props: PanelProps) {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ dossier: { lifespan: 'topical' }, fewshot: [] }),
-                  }).then(() => reload())}>
+                  }).then(async (r) => {
+                    if (!r.ok) { setErr(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `backend ${r.status}`); return; }
+                    setErr(null);
+                    await reload();
+                  })}>
                   {t('topics.createDossier')}
                 </Button>
               </div>
@@ -256,6 +260,10 @@ function DossierEditor({ backend, entry, onSaved, onDeleted }: { backend: string
         body: JSON.stringify({ dossier: dz, fewshot: rows }),
       });
       if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `backend ${r.status}`);
+      // 用服务端返回的规范化结果回填本地态（后端会剔空行/trim），否则 dirty 永不清。
+      const saved = (await r.json()) as DossierEntry;
+      setDz(deep(saved.dossier));
+      setRows(deep(saved.fewshot));
       setMsg(t('topics.dossier.saved'));
       onSaved();
     } catch (e) {

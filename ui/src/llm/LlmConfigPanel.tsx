@@ -554,9 +554,14 @@ export function LlmConfigPanel({ api, activeWorld, locale }: { api: LlmConfigApi
     setBusy(true);
     setNotice(null);
     try {
+      // 只覆盖本面板拥有的 providers/usdToCny；先拉最新带上 highModel/lowModel/roles/media 一起整存，
+      // 不覆盖「档位与调用环节」面板刚存的档位/环节/看图改动（与 LlmRolesPanel.onSaveGlobal 对称）。
+      const latest = await api.getConfig().catch(() => cfg);
       await api.saveConfig({
-        providers: cfg.providers, highModel: cfg.highModel, lowModel: cfg.lowModel, roles: cfg.roles ?? {}, media: cfg.media ?? {},
-        ...(cfg.usdToCny !== undefined ? { usdToCny: cfg.usdToCny } : {}),
+        ...latest,
+        providers: cfg.providers,
+        // 总是发汇率：清空即发 0，服务端归一化把非正数丢弃、回落默认（否则 ...latest 会把旧值带回、永远重置不掉）。
+        usdToCny: cfg.usdToCny ?? 0,
       });
       setDirty(false);
       setNotice({ kind: 'ok', text: t('notice.saved') });

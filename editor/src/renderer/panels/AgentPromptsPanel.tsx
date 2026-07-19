@@ -81,6 +81,8 @@ export function AgentPromptsPanel(_props: PanelProps) {
   const [schema, setSchema] = useState<AgentPromptSchema | null>(null);
   const [schemaErr, setSchemaErr] = useState<string | null>(null);
   const [layer, setLayer] = useState<Layer>('world');
+  // 切层会丢弃当前层未保存的改动，故 dirty 时先挡一道确认（no-native-dialogs：内联确认条，非 window.confirm）。
+  const [pendingLayer, setPendingLayer] = useState<Layer | null>(null);
   const [file, setFile] = useState<AgentPromptsFile>({ version: 1, agents: {} });
   const [agentId, setAgentId] = useState<string>('ca');
   const [dirty, setDirty] = useState(false);
@@ -208,7 +210,7 @@ export function AgentPromptsPanel(_props: PanelProps) {
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-(--border) bg-(--glass-2) backdrop-blur-md">
         <Segmented
           value={layer}
-          onChange={setLayer}
+          onChange={(next: Layer) => { if (next !== layer && dirty) setPendingLayer(next); else setLayer(next); }}
           options={LAYER_IDS.map((l) => ({ value: l, label: t(`agentprompts.layer.${l}`) }))}
         />
         <span className="text-(--text-dim)">{t('agentprompts.editLayer')}</span>
@@ -231,6 +233,17 @@ export function AgentPromptsPanel(_props: PanelProps) {
           <input ref={importRef} type="file" accept="application/json" className="hidden" onChange={importFile} />
         </div>
       </div>
+
+      {/* 切层丢弃确认条（有未保存改动时） */}
+      {pendingLayer && (
+        <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-(--border) bg-(--warn)/10 text-(--text)">
+          <span className="text-(--warn)">{t('agentprompts.switchDiscard.warn')}</span>
+          <Button size="sm" variant="primary" className="ml-auto" onClick={() => { const next = pendingLayer; setPendingLayer(null); setLayer(next); }}>
+            {t('agentprompts.switchDiscard.confirm')}
+          </Button>
+          <Button size="sm" onClick={() => setPendingLayer(null)}>{t('bridge.cancel')}</Button>
+        </div>
+      )}
 
       {/* agent 选择 */}
       {(schema?.agents.length ?? 0) > 0 && (

@@ -3,6 +3,7 @@ import { Button, useI18n } from '@socialsim/ui';
 import type { PanelProps } from './types.js';
 import { DRIVING_MODES, type PersonaDim, type PersonaDimBand } from '@socialsim/shared';
 import { useNpcProfiles, reloadNpcProfiles } from '../state/npc-bus.js';
+import { useActiveWorld } from '../hooks/useActiveWorld.js';
 import { usePromptPreview, runPromptPreview, runPromptForReal, useStatusPreview, runStatusPreview } from '../state/prompt-preview-bus.js';
 
 /**
@@ -45,7 +46,9 @@ export function PromptPreviewPanel(_props: PanelProps) {
   };
   const defaultTask = t('promptpreview.defaultTask');
 
-  useEffect(() => { void reloadNpcProfiles(); }, []);
+  // 跟随活动世界：切世界后重拉名册，否则下拉仍列上个世界的 handle、「真跑一次」会打到错世界。
+  const worldId = useActiveWorld().id;
+  useEffect(() => { void reloadNpcProfiles(); }, [worldId]);
   // 档案到位且未选时默认选第一个。
   useEffect(() => {
     if (!handle && profiles?.length) setHandle(profiles[0]!.handle);

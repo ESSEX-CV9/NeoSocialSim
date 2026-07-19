@@ -126,9 +126,14 @@ export function UsagePanel({ api, activeWorld, locale }: { api: LlmConfigApi; ac
   const [rows, setRows] = useState<AggRow[]>([]);
   const [worlds, setWorlds] = useState<string[]>([]);
   const [worldFilter, setWorldFilter] = useState(activeWorld?.id ?? '');
+  // 世界筛选默认跟随活动世界：仅当活动世界真的切换时同步（不覆盖用户在同一世界内的手动选择）。
+  useEffect(() => {
+    setWorldFilter(activeWorld?.id ?? '');
+  }, [activeWorld?.id]);
   const [cfg, setCfg] = useState<LlmConfigFile | null>(null);
   const [table, setTable] = useState<LlmPriceTable | null>(null);
   const [sinceTotals, setSinceTotals] = useState<Record<string, number | null>>({}); // providerId → 累计花销（¥）
+  const [budgetToday, setBudgetToday] = useState<Record<string, number>>({}); // providerId → 今日花销（¥，跨世界全局，供预算判定用）
   const [err, setErr] = useState<string | null>(null);
   // 快捷设预算：每家的编辑草稿（只存改动；空串=不限），保存写回 llm-config（服务端保留掩码 key）。
   const [budgetDrafts, setBudgetDrafts] = useState<Record<string, { daily?: string; total?: string }>>({});
@@ -148,6 +153,21 @@ export function UsagePanel({ api, activeWorld, locale }: { api: LlmConfigApi; ac
       setCfg(config);
       setTable(tbl.entries?.length ? tbl : null);
       setErr(null);
+      // 每日预算判定：花销口径必须与「总额」一致地取跨世界全局值（预算是每供应商全局上限，
+      // 不能被世界筛选压低）。worldFilter 只作用于下方明细展示。世界为空=当前 rows 已是全局，直接复用。
+      const priceTable = tbl.entries?.length ? tbl : null;
+      const budgetRate = config.usdToCny ?? DEFAULT_USD_TO_CNY;
+      const globalRows = worldFilter ? ((await api.getUsage(7)) as UsageResponse).rows ?? [] : (usage.rows ?? []);
+      const dayNow = todayStr();
+      const byProv: Record<string, number> = {};
+      for (const r of globalRows) {
+        if (r.day !== dayNow) continue;
+        const provider = config.providers.find((p) => p.id === r.providerId);
+        const pricing = effectivePricing(provider?.models.find((m) => m.id === r.model), r.model, priceTable);
+        const c = estimateCostCny(r, pricing, budgetRate);
+        if (c !== null) byProv[r.providerId] = (byProv[r.providerId] ?? 0) + c;
+      }
+      setBudgetToday(byProv);
       // 各家总额进度（只查设了总额上限的）。
       const totals: Record<string, number | null> = {};
       await Promise.all(
@@ -243,15 +263,11 @@ export function UsagePanel({ api, activeWorld, locale }: { api: LlmConfigApi; ac
     let todayCny = 0;
     let todayTok = 0;
     let unpricedTok = 0;
-    const byProviderToday = new Map<string, number>();
     for (const r of todayRows) {
       todayTok += r.inputTokens + r.outputTokens;
       const c = costOf(r);
       if (c === null) unpricedTok += r.inputTokens + r.outputTokens;
-      else {
-        todayCny += c;
-        byProviderToday.set(r.providerId, (byProviderToday.get(r.providerId) ?? 0) + c);
-      }
+      else todayCny += c;
     }
     // 近 7 天柱：day → 输入/输出 token（按用量而非钱）。
     const byDay = new Map<string, { input: number; output: number }>();
@@ -275,10 +291,10 @@ export function UsagePanel({ api, activeWorld, locale }: { api: LlmConfigApi; ac
       const ro = byRole.get(r.role) ?? { cny: 0, tok: 0, calls: 0 };
       ro.tok += r.inputTokens + r.outputTokens;
       ro.calls += r.calls;
-      if (c !== null && ro.cny !== null) ro.cny += c;
+      ro.cny = c === null ? null : ro.cny === null ? null : ro.cny + c;
       byRole.set(r.role, ro);
     }
-    return { todayCny, todayTok, unpricedTok, byProviderToday, byDay, byModel, byRole };
+    return { todayCny, todayTok, unpricedTok, byDay, byModel, byRole };
   }, [rows, costOf, today]);
 
   const roleName = (id: string): string => LLM_ROLES.find((r) => r.id === id)?.name ?? id;
@@ -340,7 +356,7 @@ export function UsagePanel({ api, activeWorld, locale }: { api: LlmConfigApi; ac
             <h3 className="text-(--text-dim) font-semibold mb-1.5">{t('providerBudget')}</h3>
             <div className="flex flex-col gap-1.5">
               {cfg.providers.map((p) => {
-                const spent = agg.byProviderToday.get(p.id) ?? 0;
+                const spent = budgetToday[p.id] ?? 0;
                 const daily = p.budget?.dailyCost;
                 const total = p.budget?.totalCost;
                 const since = sinceTotals[p.id];

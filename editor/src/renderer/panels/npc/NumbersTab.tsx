@@ -183,8 +183,9 @@ export function NumbersTab({ profile }: { profile: NpcProfile }) {
         factions,
         ...(follows.length ? { follows } : {}),
         ...(initialRelations.length ? { initialRelations } : {}),
-        // 档案是整替语义：language 面板没有编辑位，不透传会被保存洗掉（follows 同理已随表单带上）。
+        // 档案是整替语义：language / stances 面板没有编辑位，不透传会被保存洗掉（follows 同理已随表单带上）。
         ...(profile.language ? { language: profile.language } : {}),
+        ...(profile.stances ? { stances: profile.stances } : {}),
         poolAffinities,
         chronotype: form.chronotype,
         ...(form.customHours ? { activeHours: form.activeHours } : {}),

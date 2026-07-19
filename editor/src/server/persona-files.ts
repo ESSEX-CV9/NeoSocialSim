@@ -18,8 +18,14 @@ async function readJson<T>(path: string, fallback: T): Promise<T> {
   }
 }
 
+/** handle/target 只允许合法字符，挡住 '../' 之类越界写（与 npc-rp-files 同口径）。 */
+function safeHandle(h: string): string {
+  if (!/^[A-Za-z0-9_]{1,40}$/.test(h)) throw new Error(`非法 handle: ${h}`);
+  return h;
+}
+
 function relationsDir(dataDir: string, worldId: string, handle: string): string {
-  return join(dataDir, 'worlds', worldId, 'npcs', handle, 'relations');
+  return join(dataDir, 'worlds', worldId, 'npcs', safeHandle(handle), 'relations');
 }
 
 /** 读某 NPC 的全部指定对象关系档：对方 handle → （维度 → 分档表）。 */
@@ -52,7 +58,7 @@ export async function writeRelation(
   dims: Record<string, PersonaBand[]>,
 ): Promise<Record<string, Record<string, PersonaBand[]>>> {
   const dir = relationsDir(dataDir, worldId, handle);
-  const file = join(dir, `${target}.json`);
+  const file = join(dir, `${safeHandle(target)}.json`);
   const empty = Object.values(dims ?? {}).every((bands) => (bands ?? []).length === 0);
   if (empty) {
     try { await unlink(file); } catch { /* 不存在即无事 */ }

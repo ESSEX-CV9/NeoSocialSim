@@ -3,7 +3,7 @@
  * data/worlds/<id>/tuning.json（可写，深合并覆盖默认）。面板据此做"分组浏览 + 默认值对照 + 世界级覆盖"。
  * JSON 无 BOM。
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 type Json = unknown;
@@ -38,6 +38,9 @@ export async function writeTuning(dataDir: string, worldId: string, overrides: J
   }
   const file = worldTuningPath(dataDir, worldId);
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, JSON.stringify(overrides, null, 2), 'utf-8');
+  // 原子写：先写 .tmp 再 rename（同目录 rename 原子），模拟器 fs-watch 永不读到半截文件。
+  const tmp = `${file}.tmp`;
+  await writeFile(tmp, JSON.stringify(overrides, null, 2), 'utf-8');
+  await rename(tmp, file);
   return readTuning(dataDir, worldId);
 }

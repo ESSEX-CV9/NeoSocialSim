@@ -26,6 +26,7 @@ export function VariablesPanel(_props: PanelProps) {
   const { view, error } = useVariables();
   const [sel, setSel] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(false);
+  const [newErr, setNewErr] = useState<string | null>(null);
   const [extraDraft, setExtraDraft] = useState<string | null>(null);
   const [extraMsg, setExtraMsg] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
@@ -101,9 +102,10 @@ export function VariablesPanel(_props: PanelProps) {
           <i className="ri-stack-line text-(--accent)" />
           <span className="font-semibold">{t('variables.title')}</span>
           <span className="text-(--text-dim)">{items.length}</span>
-          <Button size="sm" icon="ri-add-line" className="ml-auto" onClick={() => setNewOpen(true)} {...infoOn(t('variables.new.info'))}>{t('variables.new')}</Button>
+          <Button size="sm" icon="ri-add-line" className="ml-auto" onClick={() => { setNewErr(null); setNewOpen(true); }} {...infoOn(t('variables.new.info'))}>{t('variables.new')}</Button>
         </div>
         {error && <p className="px-3 py-1.5 text-(--crit) text-xs">{error}</p>}
+        {newErr && <p className="px-3 py-1.5 text-(--crit) text-xs">{newErr}</p>}
         <div className="px-2 py-1.5 border-b border-(--border)">
           <input
             className="ui-input w-full text-xs"
@@ -161,9 +163,10 @@ export function VariablesPanel(_props: PanelProps) {
       {newOpen && (
         <NewVariableModal
           titleKey="variables.new.title"
+          takenKeys={items.map((it) => it.key)}
           onCreate={(key, card) => {
             setNewOpen(false);
-            void saveCard(key, card).then((err) => { if (!err) setSel(key); });
+            void saveCard(key, card).then((err) => { setNewErr(err); if (!err) setSel(key); });
           }}
           onClose={() => setNewOpen(false)}
         />
@@ -232,6 +235,7 @@ function PerCharacterSection({ varKey, card }: { varKey: string; card: VariableC
             <i className="ri-arrow-left-line" /> @{editing} · {t('variables.percharacter.back')}
           </button>
           <OverrideEditor
+            key={editing}
             base={card}
             override={files?.[editing]?.overrides?.[varKey] ?? {}}
             hasOverride={!!files?.[editing]?.overrides?.[varKey]}
