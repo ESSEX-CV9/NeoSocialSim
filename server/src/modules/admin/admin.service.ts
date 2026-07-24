@@ -9,7 +9,7 @@ import { hashPassword } from '../auth/password.js';
 import { postsRepo } from '../posts/posts.repo.js';
 import { followsRepo } from '../follows/follows.repo.js';
 import { usersRepo } from '../users/users.repo.js';
-import { normalizeLlmConfig, normalizeLlmPolicy, looksLikeBotHandle, type SimulatorHeartbeat, type SimulatorStatus, type LlmConfigFile, type LlmProviderEntry, type LlmWorldPolicy, type LlmPriceTable } from '@socialsim/shared';
+import { normalizeLlmConfig, normalizeLlmPolicy, normalizeOpenAIBaseUrl, looksLikeBotHandle, type SimulatorHeartbeat, type SimulatorStatus, type LlmConfigFile, type LlmProviderEntry, type LlmWorldPolicy, type LlmPriceTable } from '@socialsim/shared';
 import { UsageReader } from './usage-reader.js';
 
 // --- Topic types & repo ---
@@ -651,7 +651,7 @@ export class AdminService {
         };
       } else if (dialect === 'openai-responses') {
         // OpenAI 新版 Responses API（max_output_tokens 下限 16）
-        url = `${baseUrl || 'https://api.openai.com/v1'}/responses`;
+        url = `${normalizeOpenAIBaseUrl(baseUrl) || 'https://api.openai.com/v1'}/responses`;
         init = {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', ...extra },
@@ -659,7 +659,7 @@ export class AdminService {
         };
       } else {
         // openai 兼容协议（DeepSeek/网关都走它）
-        url = `${baseUrl || 'https://api.openai.com/v1'}/chat/completions`;
+        url = `${normalizeOpenAIBaseUrl(baseUrl) || 'https://api.openai.com/v1'}/chat/completions`;
         init = {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', ...extra },
@@ -689,7 +689,9 @@ export class AdminService {
         case 'openai':
         case 'openai-responses': // 模型列表仍走 /v1/models（Responses 只是对话接口不同）
         case 'deepseek': {
-          const url = (baseUrl || (source === 'deepseek' ? 'https://api.deepseek.com' : 'https://api.openai.com')) + '/v1/models';
+          // base 归一化到「含 /v1」后接 /models——与测试连接、运行时 SDK 同一口径（作者填带不带 /v1 都行）。
+          const base = normalizeOpenAIBaseUrl(baseUrl) || (source === 'deepseek' ? 'https://api.deepseek.com/v1' : 'https://api.openai.com/v1');
+          const url = base + '/models';
           const res = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } });
           if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
           const data = await res.json() as { data: Array<{ id: string }> };

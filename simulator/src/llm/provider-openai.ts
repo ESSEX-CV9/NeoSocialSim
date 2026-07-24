@@ -1,5 +1,5 @@
 import OpenAI from 'openai';
-import type { LlmCallParams } from '@socialsim/shared';
+import { normalizeOpenAIBaseUrl, type LlmCallParams } from '@socialsim/shared';
 import type { LLMProvider, LLMMessage, LLMResponse, ToolDefinition, ContentBlock, LlmImage } from './types.js';
 import { toDataUrl, toStrictSchema } from './provider-util.js';
 
@@ -13,10 +13,11 @@ export class OpenAICompatProvider implements LLMProvider {
   private client: OpenAI;
 
   constructor(apiKey: string, baseURL?: string, headers?: Record<string, string>) {
+    const base = normalizeOpenAIBaseUrl(baseURL); // 归一化到「含 /v1」，SDK 再接 /chat/completions（作者填带不带 /v1 都行）
     this.client = new OpenAI({
       apiKey,
       maxRetries: 0, // 重试统一由每请求选项按 call.maxRetries 控制
-      ...(baseURL ? { baseURL } : {}),
+      ...(base ? { baseURL: base } : {}),
       ...(headers && Object.keys(headers).length ? { defaultHeaders: headers } : {}),
     });
   }

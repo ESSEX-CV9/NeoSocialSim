@@ -147,6 +147,18 @@ export interface LlmWorldPolicy {
   media?: LlmMediaSwitches;
 }
 
+/**
+ * openai 兼容协议的 base 归一化：容忍作者填「带/不带 /v1」「带/不带尾斜杠」，
+ * 统一产出「含 /v1、无尾斜杠」的规范 base——openai SDK（运行时真跑）与 /models、/chat/completions、
+ * /responses 端点（拉模型、测试连接）三处按此拼，口径一致。传空返回 undefined，交由各处回落各自官方默认。
+ * 仅 openai 家（openai / openai-responses / deepseek）适用；anthropic / google 的 base 约定不同，别套用。
+ */
+export function normalizeOpenAIBaseUrl(baseUrl?: string): string | undefined {
+  const s = (baseUrl ?? '').trim().replace(/\/+$/, '');
+  if (!s) return undefined;
+  return /\/v1$/i.test(s) ? s : `${s}/v1`;
+}
+
 /** 规范化世界策略文件（simulator 直读与编辑器后端读写共用，单点唯一）。 */
 export function normalizeLlmPolicy(raw: unknown): LlmWorldPolicy {
   const r = (raw ?? {}) as Record<string, unknown>;
