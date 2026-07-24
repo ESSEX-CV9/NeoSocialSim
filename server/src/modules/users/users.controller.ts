@@ -6,6 +6,11 @@ import type { UsersService } from './users.service.js';
 export class UsersController {
   constructor(private readonly service: UsersService) {}
 
+  // 取当前登录用户完整档案（编辑器「进去玩」交接、多账号恢复等只握 token 的场景用）。
+  me = async (req: FastifyRequest, reply: FastifyReply) => {
+    reply.send({ user: this.service.getProfileById(req.user.sub, req.user.sub) });
+  };
+
   getByHandle = async (req: FastifyRequest<{ Params: { handle: string } }>, reply: FastifyReply) => {
     reply.send({ user: this.service.getProfileByHandle(req.params.handle, viewerIdOf(req)) });
   };

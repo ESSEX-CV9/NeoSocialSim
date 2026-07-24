@@ -75,6 +75,22 @@ export function registerUsersRoutes(app: FastifyInstance, deps: UsersRoutesDeps)
     },
     controller.suggested,
   );
+  // 取当前登录用户（静态段优先于 :handle，故 handle="me" 不会误伤）。GET 版此前缺失，
+  // 编辑器「进去玩」交接的 /api/users/me 落到 :handle 查无此人 404、落地即未登录——本路由补齐。
+  app.get(
+    '/api/users/me',
+    {
+      preHandler: deps.requireAuth,
+      schema: {
+        tags: ['users'],
+        summary: '取当前登录用户资料',
+        operationId: 'getMyProfile',
+        security: REQUIRE_JWT,
+        response: { 200: envelope('user', 'UserProfile') },
+      },
+    },
+    controller.me,
+  );
   app.get<{ Params: { handle: string } }>(
     '/api/users/:handle',
     {
